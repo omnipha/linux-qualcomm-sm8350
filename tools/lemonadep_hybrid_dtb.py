@@ -504,6 +504,19 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t};"""
     dts = replace_node(dts, "/soc/qcom,dispcc@af00000", dispcc_new)
 
+    # 7b2. /soc/qcom,gpucc@3d90000 (phandle 0x35): mainline qcom,sm8350-gpucc
+    gpucc_new = """\t\tqcom,gpucc@3d90000 {
+\t\t\tcompatible = "qcom,sm8350-gpucc";
+\t\t\treg = <0x3d90000 0x9000>;
+\t\t\tclocks = <0x701 0x00 0x31 39 0x31 40>;
+\t\t\tclock-names = "bi_tcxo", "gcc_gpu_gpll0_clk_src", "gcc_gpu_gpll0_div_clk_src";
+\t\t\t#clock-cells = <0x01>;
+\t\t\t#reset-cells = <0x01>;
+\t\t\t#power-domain-cells = <0x01>;
+\t\t\tphandle = <0x35>;
+\t\t};"""
+    dts = replace_node(dts, "/soc/qcom,gpucc@3d90000", gpucc_new)
+
     # 7c. /soc/refgen-regulator@88e7000 (phandle 0xe2): mainline qcom,sm8350-refgen-regulator
     def _refgen(blk: str) -> str:
         blk = set_prop(
@@ -959,7 +972,8 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/ssphy@88e8000",
         "/soc/ufshc@1d84000",
         "/soc/ufsphy_mem@1d87000",
-        "/soc/qcom,kgsl-3d0@3d00000",
+        "/soc/qcom,kgsl-iommu@3da0000",
+        "/soc/qcom,gmu@3d69000",
         "/soc/qcom,mdss_mdp@ae00000",
         "/soc/qcom,mdss_dsi_ctrl0@ae94000",
         "/soc/qcom,mdss_dsi_ctrl1@ae96000",
@@ -1083,9 +1097,93 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
                 '"/soc/qcom,pmic_glink/qcom,altmode"',
                 '"/soc/qcom,pmic_glink_legacy_stubs/qcom,altmode"',
             )
+            .replace(
+                '"/soc/qcom,kgsl-3d0@3d00000"',
+                '"/soc/gpu@3d00000"',
+            )
+            .replace(
+                '"/soc/kgsl-smmu@3da0000"',
+                '"/soc/iommu@3da0000"',
+            )
         )
 
     dts = replace_node_body(dts, "/__symbols__", _pmic_glink_syms)
+
+    # Adreno 660 GPU, GMU, and Adreno SMMU (issue #25)
+    adreno_smmu_ml = """\t\tiommu@3da0000 {
+\t\t\tcompatible = "qcom,sm8350-smmu-500", "qcom,adreno-smmu", "qcom,smmu-500", "arm,mmu-500";
+\t\t\treg = <0x3da0000 0x20000>;
+\t\t\t#iommu-cells = <2>;
+\t\t\t#global-interrupts = <2>;
+\t\t\tinterrupts = <0 672 4 0 673 4 0 678 4 0 679 4 0 680 4 0 681 4 0 682 4 0 683 4 0 684 4 0 685 4 0 686 4 0 687 4>;
+\t\t\tclocks = <0x31 42 0x31 43 0x35 0 0x35 16 0x35 4 0x35 20 0x35 18>;
+\t\t\tclock-names = "bus", "iface", "ahb", "hlos1_vote_gpu_smmu", "cx_gmu", "hub_cx_int", "hub_aon";
+\t\t\tpower-domains = <0x35 0>;
+\t\t\tdma-coherent;
+\t\t\tphandle = <0xf0>;
+\t\t};"""
+    dts = replace_node(dts, "/soc/kgsl-smmu@3da0000", adreno_smmu_ml)
+
+    gpu_ml = """\t\tgmu@3d6a000 {
+\t\t\tcompatible = "qcom,adreno-gmu-660.1", "qcom,adreno-gmu";
+\t\t\treg = <0x3d6a000 0x34000 0x3de0000 0x10000 0xb290000 0x10000>;
+\t\t\treg-names = "gmu", "rscc", "gmu_pdc";
+\t\t\tinterrupts = <0 304 4 0 305 4>;
+\t\t\tinterrupt-names = "hfi", "gmu";
+\t\t\tclocks = <0x35 4 0x35 10 0x31 25 0x31 42 0x35 0 0x35 20 0x35 16>;
+\t\t\tclock-names = "gmu", "cxo", "axi", "memnoc", "ahb", "hub", "smmu_vote";
+\t\t\tpower-domains = <0x35 0 0x35 1>;
+\t\t\tpower-domain-names = "cx", "gx";
+\t\t\tiommus = <0xf0 5 0x400>;
+\t\t\toperating-points-v2 = <0x7b1>;
+\t\t\tstatus = "okay";
+\t\t\tphandle = <0x7b0>;
+
+\t\t\topp-table {
+\t\t\t\tcompatible = "operating-points-v2";
+\t\t\t\tphandle = <0x7b1>;
+
+\t\t\t\topp-200000000 {
+\t\t\t\t\topp-hz = /bits/ 64 <200000000>;
+\t\t\t\t\topp-level = <48>;
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
+\t\tgpu@3d00000 {
+\t\t\tcompatible = "qcom,adreno-660.1", "qcom,adreno";
+\t\t\treg = <0x3d00000 0x40000 0x3d9e000 0x1000 0x3d61000 0x800>;
+\t\t\treg-names = "kgsl_3d0_reg_memory", "cx_mem", "cx_dbgc";
+\t\t\tinterrupts = <0 300 4>;
+\t\t\tiommus = <0xf0 0 0x400 0xf0 1 0x400>;
+\t\t\toperating-points-v2 = <0x7b2>;
+\t\t\tqcom,gmu = <0x7b0>;
+\t\t\t#cooling-cells = <2>;
+\t\t\tstatus = "okay";
+\t\t\tphandle = <0x74>;
+
+\t\t\tzap-shader {
+\t\t\t\tmemory-region = <0x29f>;
+\t\t\t\tfirmware-name = "qcom/sm8350/a660_zap.mdt";
+\t\t\t};
+
+\t\t\topp-table {
+\t\t\t\tcompatible = "operating-points-v2";
+\t\t\t\tphandle = <0x7b2>;
+
+\t\t\t\topp-840000000 { opp-hz = /bits/ 64 <840000000>; opp-level = <416>; };
+\t\t\t\topp-778000000 { opp-hz = /bits/ 64 <778000000>; opp-level = <384>; };
+\t\t\t\topp-738000000 { opp-hz = /bits/ 64 <738000000>; opp-level = <320>; };
+\t\t\t\topp-676000000 { opp-hz = /bits/ 64 <676000000>; opp-level = <256>; };
+\t\t\t\topp-608000000 { opp-hz = /bits/ 64 <608000000>; opp-level = <224>; };
+\t\t\t\topp-540000000 { opp-hz = /bits/ 64 <540000000>; opp-level = <192>; };
+\t\t\t\topp-491000000 { opp-hz = /bits/ 64 <491000000>; opp-level = <144>; };
+\t\t\t\topp-443000000 { opp-hz = /bits/ 64 <443000000>; opp-level = <128>; };
+\t\t\t\topp-379000000 { opp-hz = /bits/ 64 <379000000>; opp-level = <80>; };
+\t\t\t\topp-315000000 { opp-hz = /bits/ 64 <315000000>; opp-level = <64>; };
+\t\t\t};
+\t\t};"""
+    dts = replace_node(dts, "/soc/qcom,kgsl-3d0@3d00000", gpu_ml)
 
     # Convert /soc/qcom,qmp-aop@c300000 (phandle 0x02) to mainline qcom,sm8350-aoss-qmp
     # so ADSP remoteproc (qcom_q6v5_pas) can signal load-state via AOSS QMP.
