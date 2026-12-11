@@ -24,7 +24,7 @@ import urllib.request
 
 BOOT_MAGIC = b"ANDROID!"
 VENDOR_BOOT_MAGIC = b"VNDRBOOT"
-BOOT_V3 = struct.Struct("<8s4I1536s")
+BOOT_V3 = struct.Struct("<8s9I1536s")
 VENDOR_BOOT_V3 = struct.Struct("<8s5I2048sI16sIIQ")
 CHUNK_SIZE = 1024 * 1024
 
@@ -84,8 +84,10 @@ def fetch_to_file(src: str, dst: str) -> str:
 
 def validate_boot_v3(path: str, require_panic: bool) -> None:
     raw = open(path, "rb").read(4096)
-    magic, ksz, rsz, os_ver, hdr_sz, cmdline_b = BOOT_V3.unpack_from(raw, 0)
-    hdr_ver = struct.unpack_from("<I", raw, 40)[0]
+    fields = BOOT_V3.unpack_from(raw, 0)
+    magic, ksz, rsz, os_ver, hdr_sz = fields[0:5]
+    hdr_ver = fields[9]
+    cmdline_b = fields[10]
     if magic != BOOT_MAGIC:
         raise ValueError(f"{path}: bad ANDROID! magic")
     if hdr_ver != 3:

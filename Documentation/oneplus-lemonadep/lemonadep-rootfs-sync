@@ -195,6 +195,8 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 		"${ROOT}/etc/systemd/system/deck.service.d"
 
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/systemd-firstboot.service"
+	ln -sf /dev/null "${ROOT}/etc/systemd/system/serial-getty@ttyGS0.service"
+	ln -sf /dev/null "${ROOT}/etc/systemd/system/wpa_supplicant.service"
 
 	if [ -f "${ROOT}/usr/lib/systemd/system/systemd-timesyncd.service" ]; then
 		ln -sf /usr/lib/systemd/system/systemd-timesyncd.service \
@@ -204,8 +206,8 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 	cat > "${ROOT}/etc/systemd/system/lemonadep-early-setup.service" <<'EOF'
 [Unit]
 Description=OnePlus 9 Pro (LE2123) early rootfs setup
-After=local-fs.target systemd-udev-trigger.service
-Before=systemd-modules-load.service lemonadep-wifi-init.service deck.service
+After=local-fs.target systemd-modules-load.service systemd-udev-trigger.service
+Before=lemonadep-wifi-init.service deck.service
 
 [Service]
 Type=oneshot
