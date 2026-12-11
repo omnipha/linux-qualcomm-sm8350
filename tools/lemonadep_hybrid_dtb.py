@@ -177,7 +177,10 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
     dts = insert_before_node(
         dts,
         "/reserved-memory/splash_region",
-        "\t\tramoops@0xE9700000 {\n\t\t\tno-map;\n\t\t\tecc-size = <16>;\n\t\t};\n\n",
+        "\t\tramoops@0xE9700000 {\n\t\t\tno-map;\n\t\t\tecc-size = <16>;\n\t\t};\n\n"
+        "\t\tmemory@9b800000 {\n\t\t\tcompatible = \"qcom,rmtfs-mem\";\n"
+        "\t\t\treg = <0x00 0x9b800000 0x00 0x280000>;\n\t\t\tno-map;\n"
+        "\t\t\tqcom,client-id = <1>;\n\t\t\tqcom,vmid = <15>;\n\t\t};\n\n",
     )
 
     # 2. /cpus: drop downstream power-domains that conflict with mainline PSCI idle
@@ -971,6 +974,8 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/qcom,qup_uart@890000",
         "/soc/i2c@894000",
         "/soc/qcom,lpass@17300000",
+        "/soc/qcom,mss@8a800000",
+        "/soc/qcom,ipa@1e00000",
     ]:
         try:
             dts = replace_node_body(dts, disable_path, _stub_disabled)
@@ -1559,6 +1564,65 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\t};
 \t\t\t\t\t};
 \t\t\t\t};
+\t\t\t};
+\t\t};
+
+\t\tsram-ml@14680000 {
+\t\t\tcompatible = "qcom,imem", "mmio-sram";
+\t\t\treg = <0x14680000 0x3f000>;
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <1>;
+\t\t\tranges = <0 0x14680000 0x3f000>;
+
+\t\t\tmodem-tables@3d000 {
+\t\t\t\treg = <0x3d000 0x2000>;
+\t\t\t\tphandle = <0x7aa>;
+\t\t\t};
+\t\t};
+
+\t\tipa-ml@1e40000 {
+\t\t\tcompatible = "qcom,sm8350-ipa";
+\t\t\tiommus = <0x29 0x5c0 0 0x29 0x5c2 0>;
+\t\t\treg = <0x1e40000 0x8000 0x1e50000 0x4b20 0x1e04000 0x23000>;
+\t\t\treg-names = "ipa-reg", "ipa-shared", "gsi";
+\t\t\tinterrupts-extended = <0x01 0 654 1 0x01 0 432 4 0xcb 0 1 0xcb 1 1>;
+\t\t\tinterrupt-names = "ipa", "gsi", "ipa-clock-query", "ipa-setup-ready";
+\t\t\tclocks = <0x701 12>;
+\t\t\tclock-names = "core";
+\t\t\tinterconnects = <0x8c 5 0 0x8d 1 0 0x91 2 0 0x92 20 0>;
+\t\t\tinterconnect-names = "memory", "config";
+\t\t\tqcom,qmp = <0x02>;
+\t\t\tqcom,smem-states = <0xca 0 0xca 1>;
+\t\t\tqcom,smem-state-names = "ipa-clock-enabled-valid", "ipa-clock-enabled";
+\t\t\tqcom,gsi-loader = "self";
+\t\t\tmemory-region = <0x2d3>;
+\t\t\tsram = <0x7aa>;
+\t\t\tfirmware-name = "qcom/sm8350/ipa_fws.mdt";
+\t\t\tstatus = "okay";
+\t\t};
+
+\t\tremoteproc-ml@4080000 {
+\t\t\tcompatible = "qcom,sm8350-mpss-pas";
+\t\t\treg = <0x4080000 0x10000>;
+\t\t\tinterrupts-extended = <0x01 0 264 1 0xbb 0 1 0xbb 1 1 0xbb 2 1 0xbb 3 1 0xbb 7 1>;
+\t\t\tinterrupt-names = "wdog", "fatal", "ready", "handover", "stop-ack", "shutdown-ack";
+\t\t\tclocks = <0x701 0>;
+\t\t\tclock-names = "xo";
+\t\t\tpower-domains = <0x702 0 0x702 12>;
+\t\t\tpower-domain-names = "cx", "mss";
+\t\t\tinterconnects = <0x8d 0 0 0x8d 1 0>;
+\t\t\tmemory-region = <0xba>;
+\t\t\tqcom,qmp = <0x02>;
+\t\t\tqcom,smem-states = <0xbc 0>;
+\t\t\tqcom,smem-state-names = "stop";
+\t\t\tfirmware-name = "qcom/sm8350/modem.mdt";
+\t\t\tstatus = "okay";
+
+\t\t\tglink-edge {
+\t\t\t\tinterrupts-extended = <0x2d 2 0 1>;
+\t\t\t\tmboxes = <0x2d 2 0>;
+\t\t\t\tlabel = "modem";
+\t\t\t\tqcom,remote-pid = <1>;
 \t\t\t};
 \t\t};
 
