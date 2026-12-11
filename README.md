@@ -20,7 +20,7 @@ The table lists every device tree in this tree. A device tree does not by itself
 
 | Device tree | Model | DT present | Measured |
 |---|---|---|---|
-| `sm8350-oneplus-lemonadep.dts` | `OnePlus 9 Pro 5G (LE2123, lemonadep)` | Yes | Build verified (`#2`); no mainline boot attempted yet |
+| `sm8350-oneplus-lemonadep.dts` | `OnePlus 9 Pro 5G (LE2123, lemonadep)` | Yes | Mainline `7.3.8-g699c33af851f` (`699c33af851f`, `2026-12-11`): USB gadget shell + SSH + fastboot return verified; see [`STATUS.md`](Documentation/oneplus-lemonadep/STATUS.md) |
 
 SoC facts (measured on the OnePlus 9 Pro via adb, 2026-12-11):
 
@@ -31,11 +31,14 @@ SoC facts (measured on the OnePlus 9 Pro via adb, 2026-12-11):
 
 ## Status
 
-No device status document yet; first boot attempt pending. This section and `Documentation/<device>/STATUS.md` will be filled with measured results only (model, kernel version, commit, date) — never untested claims.
+Measured hardware and bring-up status for the OnePlus 9 Pro 5G (`LE2123`, `lemonadep`) is tracked in [`Documentation/oneplus-lemonadep/STATUS.md`](Documentation/oneplus-lemonadep/STATUS.md). Only results measured on the unit are reported (with model, kernel version, commit, and date).
 
-Known from bring-up preparation (2026-12-11):
+Summary (`OnePlus 9 Pro 5G LE2123`, `7.3.8-g699c33af851f`, commit `699c33af851f`, `2026-12-11`):
 
-- A `fastboot boot` test using a Lineage `boot.img` and the installed stock `vendor_boot` ended in XBL RamDump (USB `05c6:900e`). Nothing was flashed; the cause remains unverified. A compatible and tested recovery path is not yet available.
+- First mainline boot verified via both `fastboot boot` and flashed `boot_b` + `vendor_boot_b` using the reproducible stock-`dtb#0` hybrid DTB (`tools/lemonadep_hybrid_dtb.py`) and AVB-preserving v3 `vendor_boot` (`tools/mkvendorboot_dtb_inplace.py`).
+- USB-C peripheral gadget (`1d6b:0104`) provides `/dev/ttyGS0` shell, `usb0` (`172.16.42.1/24`), and Dropbear ED25519 SSH login from host.
+- Automatic return to fastboot (`18d1:d00d`) verified for forced kernel panic (`8.1 s`), userspace watchdog expiry (`42.2 s` with 30 s timer; default `600 s`), deliberate broken boot (`15.1 s`), and `/sbin/lemonadep-reboot-fastboot` (`8.1 s`), with `pstore/ramoops` preserved.
+- Clean return to stock OxygenOS 14 `LE2123_14.0.0.1902(EX01)` verified (`5.4.254-qgki-gd2a1055adeb0`).
 - Stock device tree sources for lemonadep are archived in the `phone-second-life` repository, `devices/mb016/devicetree/`.
 
 ## Related

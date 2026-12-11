@@ -49,7 +49,25 @@ Useful options:
 - `--skip-kernel`: repackage initramfs/`boot.img`/`vendor_boot.img` without recompiling the kernel
 - `--header-version 3|4`: select Android boot/vendor_boot header version (defaults to `3`, matching the measured stock OxygenOS 14 `boot_b.img`/`vendor_boot_b.img` on `LE2123_14.0.0.1902`; header `4` is also supported)
 - `--busybox PATH`: supply an explicit static `aarch64` BusyBox binary
-- `--dropbear PATH --authorized-keys PATH`: embed static `aarch64` Dropbear SSH daemon in initramfs
+- `--dropbear-dir PATH --authorized-keys PATH`: embed an `aarch64` Dropbear SSH root overlay and SSH public key into the initramfs
+- `--dtb PATH --stock-vendor-boot PATH`: pack a stock-`dtb#0` hybrid DTB (`tools/lemonadep_hybrid_dtb.py`) in-place inside the dumped stock v3 `vendor_boot_b.img` via `tools/mkvendorboot_dtb_inplace.py` (preserving `dtb#1..#3` offsets and the stock `AVB0`/`AVBf` descriptor expected by Oplus SM8350 ABL)
+
+### Stock-`dtb#0` Hybrid DTB Workflow (Required by Oplus SM8350 ABL)
+
+```sh
+python3 tools/lemonadep_hybrid_dtb.py \
+  --stock-vendor-boot ~/phone-second-life-data/mb016/partitions-2026-12-11/vendor_boot_b.img \
+  --out-dtb out/lemonadep-hybrid.dtb
+
+./build-lemonadep.sh --skip-kernel \
+  --dtb out/lemonadep-hybrid.dtb \
+  --stock-vendor-boot ~/phone-second-life-data/mb016/partitions-2026-12-11/vendor_boot_b.img \
+  --dropbear-dir out/tools/dropbear-overlay \
+  --authorized-keys ~/.ssh/id_ed25519.pub
+```
+
+> [!NOTE]
+> After `fastboot flash` (or a failed `fastboot boot`), run `fastboot reboot bootloader` before calling `fastboot boot` to avoid SM8350 ABL `Load Error`.
 
 ## 4. Measured Boot Image Parameters (`LE2123_14.0.0.1902`)
 

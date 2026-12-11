@@ -1,0 +1,116 @@
+# Hardware & Bring-Up Status — OnePlus 9 Pro 5G (`LE2123`, `lemonadep`, `SM8350`)
+
+Measured status for the OnePlus 9 Pro 5G test unit (`LE2123` EEA, device `lemonadep`, Qualcomm `SM8350` / `lahaina`, unlocked bootloader `orange`, active slot `_b`).
+
+Every result below was measured on this unit; untested hardware blocks remain `not measured`.
+
+## Verified Baseline
+
+- **Date measured:** `2026-12-11`
+- **Model:** OnePlus 9 Pro 5G (`LE2123`, `lemonadep`, `SM8350`)
+- **Repository commit:** `699c33af851f` (`omnipha/linux-qualcomm-sm8350`, `main`)
+- **Running kernel (`uname -a`):**
+  `Linux (none) 7.3.8-g699c33af851f #1 SMP PREEMPT Fri Dec 11 17:49:34 CET 2026 aarch64 GNU/Linux` (Ubuntu Clang 21.1.8 / LLD 21.1.8)
+- **Tested images (Android boot image header v3, slot `_b`, stock-`dtb#0` hybrid DTB with AVB-preserving v3 `vendor_boot`):**
+  - `Image` (`44,827,136` B): `dc3f53d2e7b0e38d56777780051225e0a82b953b5bb749560d42cba9b7f44433`
+  - `boot.img` (`24,764,416` B, default `lemonadep_watchdog=600`, BusyBox + Dropbear SSH): `13b155379ba588350d941165ca8732de1b176397d257bcc79ef4e82d31faed13`
+  - `vendor_boot.img` (`201,326,592` B, hybrid `dtb#0` in-place + stock `AVB0`/`AVBf`): `b8bf9dda1c3323235b27cb46d9245292464a3c9ace3c493efb32b5646d54d913`
+- **Stock OS return verified (`2026-12-11`):**
+  - Restoring backed-up stock `boot_b.img` + `vendor_boot_b.img` and running `fastboot reboot` returned to OxygenOS 14 `LE2123_14.0.0.1902(EX01)` (`Linux localhost 5.4.254-qgki-gd2a1055adeb0 #1 SMP PREEMPT Mon Oct 27 11:48:37 CST 2025 aarch64 Toybox`, slot `_b`, `verifiedbootstate=orange`, `flash.locked=0`) with ADB ready in `18 s`.
+
+## Automatic Return to Fastboot (`18d1:d00d`)
+
+Mechanism (ported from `omnipha/linux-qualcomm-sm8450`):
+
+- **Kernel panic path:** `drivers/power/reset/nvmem-reboot-mode.c` binds `soc:reboot_reason` (`qcom,reboot-reason`, PMK8350 SDAM2 `sdam@7100` `restart@48`, `mode-bootloader = <0x02>`) and registers an atomic panic notifier (`nvmem_reboot_mode_panic()`). On any kernel panic (with `panic=5` / `oops=panic`), it writes `0x02` (`bootloader`) to PMK8350 SDAM2 before rebooting; `ramoops@e9700000` (`pstore`) preserves console/dmesg across the warm reset.
+- **Userspace watchdog & helper path:** BusyBox `/init` arms a default `600 s` (10 min) timer (`lemonadep_watchdog=600`, disarmed by `touch /run/boot-ok` or `lemonadep_watchdog=0`) and invokes `/sbin/lemonadep-reboot-fastboot` -> `/sbin/reboot-bootloader` (`LINUX_REBOOT_CMD_RESTART2` with `"bootloader"`, fallback `panic=2` + SysRq `c`). If USB UDC setup fails with `panic_on_no_udc=1`, `/init` triggers fastboot return immediately.
+- **Hard-hang / hardware watchdog boundary:** Mainline exposes no active hardware watchdog device (`/sys/class/watchdog` empty; Gunyah/TZ owns the APSS watchdog and `qcom,wdt@17c10000` is not available to non-secure EL1, and `watchdog: Hard watchdog permanently disabled`). An early EL1 hard lockup or XPU security violation (such as accessing an XPU-protected register before `nvmem-reboot-mode` runs) traps into Qualcomm XBL RamDump (`05c6:900e`), which does not auto-reset on its own; from a host connected over USB, sending Qualcomm Sahara `SAHARA_RESET_REQ` (`cmd=0x07`) exits `05c6:900e` and returned this unit to fastboot `18d1:d00d` in ~`20 s` (measured `2026-12-11`), while power + volume hold remains the physical fallback.
+
+### Measured Return Times (`OnePlus 9 Pro 5G LE2123`, `7.3.8-g699c33af851f`, commit `699c33af851f`, `2026-12-11`)
+
+| Scenario | Boot method | Kernel / commit / date | Measured return to `18d1:d00d` | Notes |
+|---|---|---|---|---|
+| Forced kernel panic (`panic=2` + `echo c > /proc/sysrq-trigger`) | `fastboot boot` (hybrid `vendor_boot_b`) | `7.3.8-ga2c2af671e93-dirty` (`2026-12-11`) | `8.1 s` | `dmesg-ramoops-0` (`137,596` B) & `console-ramoops-0` (`197,248` B) preserved in `/sys/fs/pstore` |
+| Forced kernel panic (`panic=2` + `echo c > /proc/sysrq-trigger`) | Flashed `boot_b` + `vendor_boot_b` (`fastboot reboot`) | `7.3.8-g699c33af851f` / `699c33af851f` (`2026-12-11`) | `8.1 s` | Flashed UFS boot up in `10.1 s`; `console-ramoops-0` (`197,351` B) preserved on subsequent boot |
+| Userspace watchdog expiry (`lemonadep_watchdog=30`, no `/run/boot-ok`) | `fastboot boot` | `7.3.8-g699c33af851f` / `699c33af851f` (`2026-12-11`) | `42.2 s` total (`6.1 s` after timer expiry at `+36.1 s`) | Default image arms `lemonadep_watchdog=600` (`sleep 600` verified active on flashed boot) |
+| Deliberate broken boot (`rdinit=/nonexistent`, `panic=5`) | `fastboot boot` | `7.3.8-g699c33af851f` / `699c33af851f` (`2026-12-11`) | `15.1 s` after `Booting OKAY` | `boot.img` sha256 `a110ad52...`; kernel panics before userspace, `nvmem_reboot_mode_panic()` writes `0x02` |
+| Direct userspace helper (`/sbin/lemonadep-reboot-fastboot`) | Flashed `boot_b` + `vendor_boot_b` (`fastboot continue`) | `7.3.8-g699c33af851f` / `699c33af851f` (`2026-12-11`) | `8.1 s` | Invoked over SSH (`root@172.16.42.1`) |
+
+> [!NOTE]
+> SM8350 ABL quirk observed during testing: after `fastboot flash` (or a failed `fastboot boot`), run `fastboot reboot bootloader` before calling `fastboot boot`, otherwise ABL rejects `fastboot boot` with `Failed to load/authenticate boot image: Load Error`.
+
+## First Mainline Boot Evidence (`OnePlus 9 Pro 5G LE2123`, `7.3.8-g699c33af851f`, commit `699c33af851f`, `2026-12-11`)
+
+### SSH Login over USB-C (`172.16.42.1/24`, `rndis_host` + Dropbear ED25519)
+
+```text
+$ ssh -i ~/.ssh/id_ed25519 root@172.16.42.1 'uname -a; id; cat /proc/uptime; ip addr show usb0'
+Linux (none) 7.3.8-g699c33af851f #1 SMP PREEMPT Fri Dec 11 17:49:34 CET 2026 aarch64 GNU/Linux
+uid=0(root) gid=0(root) groups=0(root)
+4.95 35.63
+2: usb0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast qlen 1000
+    link/ether 02:00:00:83:50:01 brd ff:ff:ff:ff:ff:ff
+    inet 172.16.42.1/24 scope global usb0
+       valid_lft forever preferred_lft forever
+```
+
+### USB Gadget Serial Shell (`/dev/ttyACM0` <-> `/dev/ttyGS0`)
+
+```text
+/ # uname -a; ps | grep 'sleep 600'
+Linux (none) 7.3.8-g699c33af851f #1 SMP PREEMPT Fri Dec 11 17:49:34 CET 2026 aarch64 GNU/Linux
+  109 root     sleep 600
+```
+
+### Console Log Excerpt up to Initramfs Shell (serial/vbmeta redacted)
+
+```text
+[    0.296579] probe of 100000.qcom,gcc with driver sm8350-gcc returned 0 after 0 usecs
+[    0.299599] qcom_scm: convention: smc arm 64
+[    0.300161] qcom_scm firmware:scm: qseecom: found qseecom with version 0x1402000
+[    0.300344] probe of firmware:scm with driver qcom_scm returned 0 after 0 usecs
+[    0.326833] probe of b220000.interrupt-controller with driver qcom_pdc returned 0 after 462 usecs
+[    0.353338] probe of 18200000.rsc:regulators-1-ml with driver qcom-rpmh-regulator returned 0 after 2629 usecs
+[    0.354806] probe of 18200000.rsc:regulators-0-ml with driver qcom-rpmh-regulator returned 0 after 4210 usecs
+[    0.359267] arm-smmu 15000000.apps-smmu: probing hardware configuration...
+[    0.359843] arm-smmu 15000000.apps-smmu: 	preserved 0 boot mappings
+[    0.375281] [drm] Initialized simpledrm 1.0.0 for e4d00000.framebuffer on minor 0
+[    0.419740] simple-framebuffer e4d00000.framebuffer: [drm] fb0: simpledrmdrmfb frame buffer device
+[    0.419836] probe of e4d00000.framebuffer with driver simple-framebuffer returned 0 after 44983 usecs
+[    0.427912] spmi_pmic_arb c440000.qcom,spmi: PMIC arbiter version v5 (0x50020000)
+[    0.445776] probe of c440000.qcom,spmi with driver spmi_pmic_arb returned 0 after 17981 usecs
+[    0.451487] probe of a6f8800.usb-ml with driver dwc3-qcom-legacy returned 0 after 3780 usecs
+[    0.611194] probe of c440000.qcom,spmi:qcom,pmk8350@0:sdam@7100 with driver qcom,spmi-sdam returned 0 after 236 usecs
+[    1.044212] probe of f100000.pinctrl with driver sm8350-tlmm returned 0 after 166384 usecs
+[    1.046351] probe of 88e3000.phy-ml with driver qcom-snps-hs-femto-v2-phy returned 0 after 451 usecs
+[    1.113111] probe of a600000.usb with driver dwc3 returned 0 after 61999 usecs
+[    1.114104] probe of soc:reboot_reason with driver nvmem-reboot-mode returned 0 after 130 usecs
+[    2.061306] Freeing unused kernel memory: 896K
+[    2.063667] Run /init as init process
+[    2.110673] initramfs: mounted /proc /sys /dev /dev/pts
+[    2.117669] initramfs: arming userspace fastboot watchdog (30s; touch /run/boot-ok to disarm)
+[    2.220806] probe of gadget.0 with driver configfs-gadget.lemonadep returned 0 after 62776 usecs
+[    2.241941] initramfs: usb gadget bound OK
+[    2.257290] initramfs: dropbear started on 172.16.42.1:22
+[    2.260786] initramfs: starting shell on /dev/ttyGS0
+```
+
+## Hardware Bring-Up Matrix (`OnePlus 9 Pro 5G LE2123`, `7.3.8-g699c33af851f`, `2026-12-11`)
+
+Tracked in issue `#5` bring-up order:
+
+| Hardware block | Status | Measured evidence (`LE2123`, `7.3.8-g699c33af851f`, `2026-12-11`) |
+|---|---|---|
+| Core SoC (GCC, RPMh clk/regulators, PDC, TLMM, SMMU, SPMI/PMK8350 SDAM, `nvmem-reboot-mode`, `ramoops`) | Working | All probe `0`; `reboot_reason` fastboot return and `pstore/ramoops` verified |
+| UFS storage (`ufshc@1d84000`) | not measured | Disabled in initial hybrid DTB bring-up |
+| USB (`a6f8800.usb-ml`, `a600000.usb`, `88e3000.phy-ml`) | Partial (USB 2.0 peripheral gadget working; USB 3.x / host / PD / role-switch not measured) | `1d6b:0104` composite gadget (`ttyGS0` + `usb0` `172.16.42.1/24` + Dropbear SSH) verified via `fastboot boot` and flashed `boot_b` |
+| Display panel & backlight | Partial (`simpledrm` splash framebuffer probed; native MDSS/DSI panel & backlight not measured) | `simple-framebuffer e4d00000.framebuffer` (`1080x2412`) probes `0` (`/dev/dri/card0`, `fb0`) |
+| Touch | not measured | — |
+| Battery / charger / fuel gauge | not measured | — |
+| Thermal | not measured | — |
+| WLAN / BT (`ath11k`) | not measured | — |
+| Audio | not measured | — |
+| Modem / WWAN | not measured | — |
+| GPS | not measured | — |
+| Cameras | not measured | — |
+| Sensors (SLPI / ADSP) | not measured | — |
