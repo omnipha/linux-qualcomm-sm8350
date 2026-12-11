@@ -223,11 +223,13 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
     dts = replace_node_body(dts, "/soc/apps-smmu@15000000", _smmu)
 
     # 7. /soc/qcom,gcc@100000 (phandle 0x31): switch to mainline qcom,gcc-sm8350
+    #    Include UFS symbol clocks (0x731) and USB3 QMP PIPE clock (0x721)
+    #    matching sm8350.dtsi so gcc_usb3_prim_phy_pipe_clk resolves its parent.
     gcc_new = """\t\tqcom,gcc@100000 {
 \t\t\tcompatible = "qcom,gcc-sm8350";
 \t\t\treg = <0x100000 0x1f0000>;
-\t\t\tclocks = <0x701 0x00 0x3be>;
-\t\t\tclock-names = "bi_tcxo", "sleep_clk";
+\t\t\tclocks = <0x701 0x00 0x3be 0x731 0x00 0x731 0x01 0x731 0x02 0x721 0x00>;
+\t\t\tclock-names = "bi_tcxo", "sleep_clk", "ufs_phy_rx_symbol_0_clk", "ufs_phy_rx_symbol_1_clk", "ufs_phy_tx_symbol_0_clk", "usb3_phy_wrapper_gcc_usb30_pipe_clk";
 \t\t\t#clock-cells = <0x01>;
 \t\t\t#reset-cells = <0x01>;
 \t\t\t#power-domain-cells = <0x01>;
@@ -516,6 +518,22 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\tphandle = <0x720>;
 \t\t};
 
+\t\tphy-ml@88e8000 {
+\t\t\tcompatible = "qcom,sm8350-qmp-usb3-dp-phy";
+\t\t\treg = <0x88e8000 0x3000>;
+\t\t\tstatus = "okay";
+\t\t\tclocks = <0x31 187 0x701 0x00 0x31 189 0x31 190>;
+\t\t\tclock-names = "aux", "ref", "com_aux", "usb3_pipe";
+\t\t\tresets = <0x31 28 0x31 30>;
+\t\t\treset-names = "phy", "common";
+\t\t\tvdda-phy-supply = <0x711>;
+\t\t\tvdda-pll-supply = <0x716>;
+\t\t\t#clock-cells = <0x01>;
+\t\t\t#phy-cells = <0x01>;
+\t\t\torientation-switch;
+\t\t\tphandle = <0x721>;
+\t\t};
+
 \t\tusb-ml@a6f8800 {
 \t\t\tcompatible = "qcom,sm8350-dwc3", "qcom,dwc3";
 \t\t\treg = <0xa6f8800 0x400>;
@@ -523,7 +541,6 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t#address-cells = <0x01>;
 \t\t\t#size-cells = <0x01>;
 \t\t\tranges;
-\t\t\tqcom,select-utmi-as-pipe-clk;
 \t\t\tclocks = <0x31 23 0x31 173 0x31 18 0x31 179 0x31 176>;
 \t\t\tclock-names = "cfg_noc", "core", "iface", "sleep", "mock_utmi";
 \t\t\tassigned-clocks = <0x31 176 0x31 173>;
@@ -535,13 +552,15 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 
 \t\t\tusb@a600000 {
 \t\t\t\tcompatible = "snps,dwc3";
-\t\t\t\treg = <0xa600000 0xcd00>;
+\t\t\t\treg = <0xa600000 0xe000>;
 \t\t\t\tinterrupts = <0 133 4>;
 \t\t\t\tiommus = <0x29 0 0>;
-\t\t\t\tdr_mode = "peripheral";
-\t\t\t\tmaximum-speed = "high-speed";
-\t\t\t\tphys = <0x720>;
-\t\t\t\tphy-names = "usb2-phy";
+\t\t\t\tdr_mode = "otg";
+\t\t\t\tusb-role-switch;
+\t\t\t\trole-switch-default-mode = "peripheral";
+\t\t\t\tmaximum-speed = "super-speed";
+\t\t\t\tphys = <0x720>, <0x721 0>;
+\t\t\t\tphy-names = "usb2-phy", "usb3-phy";
 \t\t\t\tsnps,dis_u2_susphy_quirk;
 \t\t\t\tsnps,dis_u3_susphy_quirk;
 \t\t\t\tsnps,dis_enblslpm_quirk;
