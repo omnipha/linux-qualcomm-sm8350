@@ -18,8 +18,8 @@ Kernel source tree for the Qualcomm Snapdragon 888 platform (`SM8350`, Qualcomm 
 - Stock OS: OxygenOS 14 `LE2123_14.0.0.1902(EX01)`, stock kernel `5.4.254-qgki`
 - Fastboot: real bootloader fastboot over USB, USB `18d1:d00d`; Android ADB `22d9:2769`. The device may only enumerate after re-plugging USB.
 - Guarded partitions (never flash/relock without owner approval): `xbl`, `xbl_config`, `abl`, `devcfg`, `modem*`, `efs`, `fsc`, `fsg`, `persist`, `vbmeta` (flashing `vbmeta` with `--disable-verification` is allowed for GSI boot, never relock)
-- Slot layout: A/B, current slot `_b`
-- Android `boot.img` never boots without its matching `vendor_boot` (measured 2026-11/12: XBL RamDump, USB `05c6:900e`)
+- Slot layout: A/B; active slot at measurement: `_b`
+- 2026-12-11: `fastboot boot` of a Lineage `boot.img` with the installed stock `vendor_boot` ended in XBL RamDump (USB `05c6:900e`); cause unverified, nothing flashed. Treat `fastboot boot` as able to land in RamDump; recover with a long power+volume hold.
 
 ## Reporting results
 
