@@ -10,7 +10,7 @@
 #   - sm8350-oneplus-lemonadep.dtb   (device tree blob packed into vendor_boot.img)
 #   - initramfs.cpio.lz4             (generic ramdisk packed into boot.img)
 #   - vendor_ramdisk.cpio.lz4        (vendor ramdisk packed into vendor_boot.img)
-#   - boot.img                       (Android Boot Image, header v3 by default matching stock, or v4)
+#   - boot.img                       (Android Boot Image, header v3 by default matching stock, or v4/v2)
 #   - vendor_boot.img                (Android Vendor Boot Image, header v3 by default, or v4)
 #   - SHA256SUMS                     (reproducible SHA-256 manifest)
 
@@ -28,11 +28,13 @@ DIST_DIR="${DIST_DIR:-}"
 JOBS="${JOBS:-$(nproc)}"
 INITRAMFS="${INITRAMFS:-}"
 VENDOR_RAMDISK="${VENDOR_RAMDISK:-}"
+STOCK_VENDOR_BOOT="${STOCK_VENDOR_BOOT:-}"
+CUSTOM_DTB="${CUSTOM_DTB:-}"
 KERNEL_IMAGE="${KERNEL_IMAGE:-Image}"
 BUSYBOX="${BUSYBOX:-}"
-DROPBEAR="${DROPBEAR:-}"
+DROPBEAR_DIR="${DROPBEAR_DIR:-}"
 SSH_AUTHORIZED_KEYS="${SSH_AUTHORIZED_KEYS:-}"
-DEFAULT_CMDLINE="earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 console=ttyGS0 ignore_loglevel loglevel=8 initcall_debug printk.time=1 clk_ignore_unused pd_ignore_unused nokaslr panic=5 oops=panic"
+DEFAULT_CMDLINE="earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 console=ttyGS0 ignore_loglevel loglevel=8 initcall_debug printk.time=1 clk_ignore_unused pd_ignore_unused nokaslr panic=5 oops=panic lemonadep_watchdog=600"
 CMDLINE="${CMDLINE:-${DEFAULT_CMDLINE}}"
 VENDOR_CMDLINE="${VENDOR_CMDLINE:-${DEFAULT_CMDLINE}}"
 
@@ -40,9 +42,10 @@ CLEAN_BUILD=0
 SKIP_KERNEL=0
 WITH_MODULES=1
 SYNC_DEFCONFIG=0
+DTC_SYMBOLS=0
 
 # Measured on stock OxygenOS 14 boot_b.img / vendor_boot_b.img (LE2123_14.0.0.1902):
-# header_version=3 (override with --header-version 4 if needed), pagesize=4096,
+# header_version=3 (override with --header-version 2|3|4), pagesize=4096,
 # base=0x0, kernel_offset=0x8000, ramdisk_offset=0x1000000, tags_offset=0x100, dtb_offset=0x1f00000.
 BOOT_HEADER_VERSION="${BOOT_HEADER_VERSION:-3}"
 BOOT_PAGE_SIZE=4096
@@ -64,23 +67,20 @@ Options:
   --skip-kernel              Skip kernel/DTB make step (repackage existing OUT_DIR outputs)
   --sync-defconfig           Force re-applying DEFCONFIG before building kernel
   --no-modules               Skip building kernel modules
-  --header-version 3|4       Android boot/vendor_boot header version (default: ${BOOT_HEADER_VERSION})
+  --dtc-symbols              Pass DTC_FLAGS=-@ when compiling DTBs
+  --header-version 2|3|4     Android boot/vendor_boot header version (default: ${BOOT_HEADER_VERSION})
+  --dtb PATH                 Override DTB packed into vendor_boot.img (or v2 boot.img)
+  --stock-vendor-boot PATH   Replace DTB #0 in-place inside stock v3 vendor_boot.img
   --initramfs PATH           Use custom LZ4 cpio initramfs for boot.img
   --vendor-ramdisk PATH      Use custom LZ4 cpio vendor ramdisk for vendor_boot.img
   --kernel NAME              Kernel image to pack into boot.img: Image (default) or Image.gz
   --busybox PATH             Use an explicit aarch64 static busybox binary
-  --dropbear PATH            Include a static aarch64 dropbear binary in initramfs for SSH
+  --dropbear-dir PATH        Copy an arm64 dropbear root overlay dir into initramfs for SSH
   --authorized-keys PATH     Install SSH authorized_keys into initramfs /root/.ssh/authorized_keys
   --out-dir PATH             Kbuild O= directory (default: ${REPO_ROOT}/out)
   --dist-dir PATH            Artifact output directory (default: <out-dir>/dist)
   -j, --jobs N               Parallel make jobs (default: nproc=${JOBS})
   -h, --help                 Show this help and exit
-
-Environment overrides:
-  OUT_DIR, DIST_DIR, JOBS, INITRAMFS, VENDOR_RAMDISK, BUSYBOX, DROPBEAR,
-  SSH_AUTHORIZED_KEYS, CMDLINE, VENDOR_CMDLINE, BOOT_HEADER_VERSION,
-  SOURCE_DATE_EPOCH, KBUILD_BUILD_TIMESTAMP, KBUILD_BUILD_VERSION,
-  KBUILD_BUILD_USER, KBUILD_BUILD_HOST
 EOF
 }
 
@@ -102,8 +102,20 @@ while [ "$#" -gt 0 ]; do
 			WITH_MODULES=0
 			shift
 			;;
+		--dtc-symbols)
+			DTC_SYMBOLS=1
+			shift
+			;;
 		--header-version)
 			BOOT_HEADER_VERSION="$2"
+			shift 2
+			;;
+		--dtb)
+			CUSTOM_DTB="$2"
+			shift 2
+			;;
+		--stock-vendor-boot)
+			STOCK_VENDOR_BOOT="$2"
 			shift 2
 			;;
 		--initramfs)
@@ -122,8 +134,8 @@ while [ "$#" -gt 0 ]; do
 			BUSYBOX="$2"
 			shift 2
 			;;
-		--dropbear)
-			DROPBEAR="$2"
+		--dropbear-dir)
+			DROPBEAR_DIR="$2"
 			shift 2
 			;;
 		--authorized-keys)
@@ -155,9 +167,9 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "${BOOT_HEADER_VERSION}" in
-	3|4) ;;
+	2|3|4) ;;
 	*)
-		echo "ERROR: --header-version must be 3 or 4 (got '${BOOT_HEADER_VERSION}')" >&2
+		echo "ERROR: --header-version must be 2, 3, or 4 (got '${BOOT_HEADER_VERSION}')" >&2
 		exit 1
 		;;
 esac
@@ -289,6 +301,15 @@ resolve_busybox_aarch64() {
 	printf '%s\n' "${cached_bb}"
 }
 
+build_reboot_bootloader_bin() {
+	local out_bin="$1"
+	local src="${REPO_ROOT}/tools/lemonadep_reboot_bootloader.c"
+	[ -f "${src}" ] || { echo "ERROR: missing ${src}" >&2; exit 1; }
+	clang --target=aarch64-linux-gnu -fuse-ld=lld -nostdlib -static -Os \
+		-Wl,--build-id=none "${src}" -o "${out_bin}"
+	chmod 0755 "${out_bin}"
+}
+
 prepare_initramfs() {
 	local out_cpio_lz4="$1"
 	if [ -n "${INITRAMFS}" ]; then
@@ -313,31 +334,41 @@ prepare_initramfs() {
 	[ -f "${gadget_src}" ] || { echo "ERROR: missing ${gadget_src}" >&2; exit 1; }
 	install -m 0755 "${gadget_src}" "${stage}/sbin/gadget-setup.sh"
 
-	if [ -n "${DROPBEAR}" ]; then
-		[ -f "${DROPBEAR}" ] || { echo "ERROR: DROPBEAR not found: ${DROPBEAR}" >&2; exit 1; }
-		install -m 0755 "${DROPBEAR}" "${stage}/sbin/dropbear"
-		cat <<'EOF' > "${stage}/etc/passwd"
-root:x:0:0:root:/root:/bin/sh
+	local rbf_src="${REPO_ROOT}/Documentation/oneplus-lemonadep/lemonadep-reboot-fastboot"
+	[ -f "${rbf_src}" ] || { echo "ERROR: missing ${rbf_src}" >&2; exit 1; }
+	install -m 0755 "${rbf_src}" "${stage}/sbin/lemonadep-reboot-fastboot"
+
+	build_reboot_bootloader_bin "${stage}/sbin/reboot-bootloader"
+
+	cat <<'EOF' > "${stage}/etc/passwd"
+root::0:0:root:/root:/bin/sh
 EOF
-		cat <<'EOF' > "${stage}/etc/group"
+	cat <<'EOF' > "${stage}/etc/group"
 root:x:0:
 EOF
-		cat <<'EOF' > "${stage}/etc/shells"
+	cat <<'EOF' > "${stage}/etc/shells"
 /bin/sh
 EOF
-		if [ -n "${SSH_AUTHORIZED_KEYS}" ]; then
-			[ -f "${SSH_AUTHORIZED_KEYS}" ] || { echo "ERROR: SSH_AUTHORIZED_KEYS not found: ${SSH_AUTHORIZED_KEYS}" >&2; exit 1; }
-			mkdir -p "${stage}/root/.ssh"
-			chmod 0700 "${stage}/root/.ssh"
-			install -m 0600 "${SSH_AUTHORIZED_KEYS}" "${stage}/root/.ssh/authorized_keys"
-		fi
+
+	if [ -n "${DROPBEAR_DIR}" ]; then
+		[ -d "${DROPBEAR_DIR}" ] || { echo "ERROR: DROPBEAR_DIR not found: ${DROPBEAR_DIR}" >&2; exit 1; }
+		cp -a "${DROPBEAR_DIR}/." "${stage}/"
+	fi
+
+	if [ -n "${SSH_AUTHORIZED_KEYS}" ]; then
+		[ -f "${SSH_AUTHORIZED_KEYS}" ] || { echo "ERROR: SSH_AUTHORIZED_KEYS not found: ${SSH_AUTHORIZED_KEYS}" >&2; exit 1; }
+		mkdir -p "${stage}/root/.ssh"
+		chmod 0700 "${stage}/root/.ssh"
+		install -m 0600 "${SSH_AUTHORIZED_KEYS}" "${stage}/root/.ssh/authorized_keys"
 	fi
 
 	cat <<'EOF' > "${stage}/init"
 #!/bin/sh
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Minimal BusyBox initramfs /init for OnePlus 9 Pro 5G (LE2123, lemonadep, SM8350).
+# BusyBox initramfs /init for OnePlus 9 Pro 5G (LE2123, lemonadep, SM8350).
+# Includes automatic fastboot return watchdog (default 600 s, disarmed by /run/boot-ok
+# or lemonadep_watchdog=0) and USB-C gadget console + networking + optional Dropbear SSH.
 
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export HOME=/root
@@ -361,23 +392,90 @@ log_msg() {
 
 log_msg "initramfs: mounted /proc /sys /dev /dev/pts"
 
+# Parse return-path timers and hooks from /proc/cmdline.
+# Default userspace watchdog is 600 s (10 minutes) unless overridden.
+WD_TIMEOUT=600
+UNCOND_REBOOT=0
+PANIC_ON_NO_UDC=0
+for arg in $(cat /proc/cmdline 2>/dev/null || true); do
+	case "${arg}" in
+		lemonadep_watchdog=*)
+			val="${arg#lemonadep_watchdog=}"
+			case "${val}" in
+				''|*[!0-9]*) ;;
+				*) WD_TIMEOUT="${val}" ;;
+			esac
+			;;
+		reboot_bootloader_after=*)
+			val="${arg#reboot_bootloader_after=}"
+			case "${val}" in
+				''|*[!0-9]*) ;;
+				*) UNCOND_REBOOT="${val}" ;;
+			esac
+			;;
+		panic_on_no_udc=1)
+			PANIC_ON_NO_UDC=1
+			;;
+	esac
+done
+
+# Arm userspace watchdog timer immediately so a stalled boot returns to fastboot.
+if [ "${WD_TIMEOUT}" -gt 0 ]; then
+	log_msg "initramfs: arming userspace fastboot watchdog (${WD_TIMEOUT}s; touch /run/boot-ok to disarm)"
+	(
+		sleep "${WD_TIMEOUT}"
+		if [ ! -e /run/boot-ok ]; then
+			log_msg "initramfs: userspace watchdog (${WD_TIMEOUT}s) expired without /run/boot-ok; returning to fastboot"
+			exec /sbin/lemonadep-reboot-fastboot
+		fi
+	) &
+fi
+
+if [ "${UNCOND_REBOOT}" -gt 0 ]; then
+	log_msg "initramfs: scheduling unconditional fastboot return in ${UNCOND_REBOOT}s"
+	(
+		sleep "${UNCOND_REBOOT}"
+		log_msg "initramfs: reboot_bootloader_after=${UNCOND_REBOOT}s expired; returning to fastboot"
+		exec /sbin/lemonadep-reboot-fastboot
+	) &
+fi
+
 mkdir -p /run/pstore
+pstore_count=0
 for f in /sys/fs/pstore/*; do
 	[ -e "$f" ] || continue
 	cp "$f" /run/pstore/ 2>/dev/null || true
 	sz=$(wc -c < "$f" 2>/dev/null || echo 0)
 	log_msg "initramfs: pstore file ${f##*/} (${sz} B)"
+	pstore_count=$((pstore_count + 1))
 done
+if [ "${pstore_count}" -eq 0 ]; then
+	log_msg "initramfs: /sys/fs/pstore empty"
+fi
 
 if /sbin/gadget-setup.sh; then
 	log_msg "initramfs: usb gadget bound OK"
 else
 	log_msg "initramfs: gadget-setup failed (no UDC or configfs error)"
+	if [ "${PANIC_ON_NO_UDC}" -eq 1 ]; then
+		log_msg "initramfs: panic_on_no_udc=1 set; triggering fastboot recovery"
+		dmesg > /run/pstore/live-dmesg.txt 2>/dev/null || true
+		sync
+		sleep 2
+		exec /sbin/lemonadep-reboot-fastboot
+	fi
 fi
 
-if [ -x /sbin/dropbear ]; then
+dmesg > /run/pstore/live-dmesg.txt 2>/dev/null || true
+if command -v httpd >/dev/null 2>&1; then
+	( cd /run/pstore && exec httpd -p 172.16.42.1:8080 -h . ) 2>/dev/null || true
+fi
+
+if [ -x /usr/sbin/dropbear ] || [ -x /sbin/dropbear ]; then
+	DB_BIN="/sbin/dropbear"
+	[ -x /usr/sbin/dropbear ] && DB_BIN="/usr/sbin/dropbear"
 	mkdir -p /etc/dropbear
-	/sbin/dropbear -R -B -E -p 172.16.42.1:22 >/run/dropbear.log 2>&1 || true
+	"${DB_BIN}" -R -B -E -p 172.16.42.1:22 >/run/dropbear.log 2>&1 || true
 	log_msg "initramfs: dropbear started on 172.16.42.1:22"
 fi
 
@@ -444,6 +542,7 @@ verify_images() {
 	local vendor_boot_img="$2"
 	local expected_kernel="$3"
 	local expected_dtb="$4"
+	local inplace_vboot="${5:-0}"
 
 	local v_boot="${TMP_DIR}/verify_boot"
 	local v_vboot="${TMP_DIR}/verify_vendor_boot"
@@ -460,16 +559,20 @@ verify_images() {
 		echo "ERROR: unpacked boot.img kernel does not match ${expected_kernel}" >&2; exit 1;
 	}
 
-	unpack_bootimg --boot_img "${vendor_boot_img}" --out "${v_vboot}" > "${v_vboot}/info.txt"
-	grep -qx "boot magic: VNDRBOOT" "${v_vboot}/info.txt" || {
-		echo "ERROR: vendor_boot.img missing VNDRBOOT magic" >&2; exit 1;
-	}
-	grep -qx "vendor boot image header version: ${BOOT_HEADER_VERSION}" "${v_vboot}/info.txt" || {
-		echo "ERROR: vendor_boot.img header version is not ${BOOT_HEADER_VERSION}" >&2; exit 1;
-	}
-	cmp -s "${expected_dtb}" "${v_vboot}/dtb" || {
-		echo "ERROR: unpacked vendor_boot.img dtb does not match ${expected_dtb}" >&2; exit 1;
-	}
+	if [ "${BOOT_HEADER_VERSION}" -ge 3 ]; then
+		unpack_bootimg --boot_img "${vendor_boot_img}" --out "${v_vboot}" > "${v_vboot}/info.txt"
+		grep -qx "boot magic: VNDRBOOT" "${v_vboot}/info.txt" || {
+			echo "ERROR: vendor_boot.img missing VNDRBOOT magic" >&2; exit 1;
+		}
+		grep -qx "vendor boot image header version: ${BOOT_HEADER_VERSION}" "${v_vboot}/info.txt" || {
+			echo "ERROR: vendor_boot.img header version is not ${BOOT_HEADER_VERSION}" >&2; exit 1;
+		}
+		if [ "${inplace_vboot}" -eq 0 ]; then
+			cmp -s "${expected_dtb}" "${v_vboot}/dtb" || {
+				echo "ERROR: unpacked vendor_boot.img dtb does not match ${expected_dtb}" >&2; exit 1;
+			}
+		fi
+	fi
 }
 
 require_tools
@@ -497,12 +600,16 @@ if [ "${SKIP_KERNEL}" -eq 0 ]; then
 	if [ "${WITH_MODULES}" -eq 1 ]; then
 		targets+=(modules)
 	fi
-	make -j"${JOBS}" -C "${REPO_ROOT}" O="${OUT_DIR}" ARCH=arm64 LLVM=1 "${targets[@]}"
+	make_extra=()
+	if [ "${DTC_SYMBOLS}" -eq 1 ]; then
+		make_extra+=(DTC_FLAGS=-@)
+	fi
+	make -j"${JOBS}" -C "${REPO_ROOT}" O="${OUT_DIR}" ARCH=arm64 LLVM=1 "${make_extra[@]}" "${targets[@]}"
 fi
 
 IMAGE_RAW="${OUT_DIR}/arch/arm64/boot/Image"
 IMAGE_GZ="${OUT_DIR}/arch/arm64/boot/Image.gz"
-DTB_IMG="${OUT_DIR}/arch/arm64/boot/dts/${DTB_REL}"
+DTB_IMG="${CUSTOM_DTB:-${OUT_DIR}/arch/arm64/boot/dts/${DTB_REL}}"
 
 for f in "${IMAGE_RAW}" "${IMAGE_GZ}" "${DTB_IMG}"; do
 	[ -f "${f}" ] || { echo "ERROR: expected build output missing: ${f}" >&2; exit 1; }
@@ -524,38 +631,65 @@ case "${KERNEL_IMAGE}" in
 		;;
 esac
 
-mkbootimg \
-	--header_version "${BOOT_HEADER_VERSION}" \
-	--kernel "${DIST_DIR}/${KERNEL_IMAGE}" \
-	--ramdisk "${DIST_DIR}/initramfs.cpio.lz4" \
-	--cmdline "${CMDLINE}" \
-	--output "${DIST_DIR}/boot.img"
+INPLACE_VBOOT=0
+if [ "${BOOT_HEADER_VERSION}" -eq 2 ]; then
+	mkbootimg \
+		--header_version 2 \
+		--pagesize "${BOOT_PAGE_SIZE}" \
+		--base "${BOOT_BASE}" \
+		--kernel_offset "${BOOT_KERNEL_OFFSET}" \
+		--ramdisk_offset "${BOOT_RAMDISK_OFFSET}" \
+		--tags_offset "${BOOT_TAGS_OFFSET}" \
+		--dtb_offset "${BOOT_DTB_OFFSET}" \
+		--kernel "${DIST_DIR}/${KERNEL_IMAGE}" \
+		--ramdisk "${DIST_DIR}/initramfs.cpio.lz4" \
+		--dtb "${DIST_DIR}/${DTB_BASENAME}" \
+		--cmdline "${CMDLINE}" \
+		--output "${DIST_DIR}/boot.img"
+else
+	mkbootimg \
+		--header_version "${BOOT_HEADER_VERSION}" \
+		--kernel "${DIST_DIR}/${KERNEL_IMAGE}" \
+		--ramdisk "${DIST_DIR}/initramfs.cpio.lz4" \
+		--cmdline "${CMDLINE}" \
+		--output "${DIST_DIR}/boot.img"
 
-mkbootimg \
-	--header_version "${BOOT_HEADER_VERSION}" \
-	--pagesize "${BOOT_PAGE_SIZE}" \
-	--base "${BOOT_BASE}" \
-	--kernel_offset "${BOOT_KERNEL_OFFSET}" \
-	--ramdisk_offset "${BOOT_RAMDISK_OFFSET}" \
-	--tags_offset "${BOOT_TAGS_OFFSET}" \
-	--dtb_offset "${BOOT_DTB_OFFSET}" \
-	--dtb "${DIST_DIR}/${DTB_BASENAME}" \
-	--vendor_cmdline "${VENDOR_CMDLINE}" \
-	--vendor_ramdisk "${DIST_DIR}/vendor_ramdisk.cpio.lz4" \
-	--vendor_boot "${DIST_DIR}/vendor_boot.img"
+	if [ -n "${STOCK_VENDOR_BOOT}" ] && [ "${BOOT_HEADER_VERSION}" -eq 3 ]; then
+		python3 "${REPO_ROOT}/tools/mkvendorboot_dtb_inplace.py" \
+			--stock "${STOCK_VENDOR_BOOT}" \
+			--dtb "${DIST_DIR}/${DTB_BASENAME}" \
+			--out "${DIST_DIR}/vendor_boot.img" \
+			--report "${DIST_DIR}/vendor_boot.abgleich.txt"
+		INPLACE_VBOOT=1
+	else
+		mkbootimg \
+			--header_version "${BOOT_HEADER_VERSION}" \
+			--pagesize "${BOOT_PAGE_SIZE}" \
+			--base "${BOOT_BASE}" \
+			--kernel_offset "${BOOT_KERNEL_OFFSET}" \
+			--ramdisk_offset "${BOOT_RAMDISK_OFFSET}" \
+			--tags_offset "${BOOT_TAGS_OFFSET}" \
+			--dtb_offset "${BOOT_DTB_OFFSET}" \
+			--dtb "${DIST_DIR}/${DTB_BASENAME}" \
+			--vendor_cmdline "${VENDOR_CMDLINE}" \
+			--vendor_ramdisk "${DIST_DIR}/vendor_ramdisk.cpio.lz4" \
+			--vendor_boot "${DIST_DIR}/vendor_boot.img"
+	fi
+fi
 
 verify_images "${DIST_DIR}/boot.img" "${DIST_DIR}/vendor_boot.img" \
-	"${DIST_DIR}/${KERNEL_IMAGE}" "${DIST_DIR}/${DTB_BASENAME}"
+	"${DIST_DIR}/${KERNEL_IMAGE}" "${DIST_DIR}/${DTB_BASENAME}" "${INPLACE_VBOOT}"
 
 MANIFEST_FILES=(
 	Image
 	Image.gz
 	"${DTB_BASENAME}"
 	initramfs.cpio.lz4
-	vendor_ramdisk.cpio.lz4
 	boot.img
-	vendor_boot.img
 )
+if [ "${BOOT_HEADER_VERSION}" -ge 3 ]; then
+	MANIFEST_FILES+=(vendor_ramdisk.cpio.lz4 vendor_boot.img)
+fi
 
 (
 	cd "${DIST_DIR}"

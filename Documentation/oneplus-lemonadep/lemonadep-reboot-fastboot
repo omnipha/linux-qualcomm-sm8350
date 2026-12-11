@@ -1,0 +1,77 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Reboot SM8350 / OnePlus 9 Pro (LE2123, lemonadep) from userspace or initramfs
+# directly into bootloader fastboot (18d1:d00d) via nvmem-reboot-mode
+# (PMK8350 SDAM2 sdam@7100 restart@48, mode-bootloader = 0x02).
+set -eu
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "lemonadep-reboot-fastboot: must run as root" >&2
+	exit 1
+fi
+
+if [ -d /run/pstore ]; then
+	dmesg > /run/pstore/live-dmesg.txt 2>/dev/null || true
+fi
+echo "lemonadep-reboot-fastboot: programming bootloader mode (nvmem-reboot-mode 0x02) and rebooting" > /dev/kmsg 2>/dev/null || true
+sync
+
+has_bootloader=0
+if [ -r /sys/class/reboot-mode/nvmem-reboot-mode/reboot_modes ]; then
+	modes="$(cat /sys/class/reboot-mode/nvmem-reboot-mode/reboot_modes 2>/dev/null || true)"
+	echo "lemonadep-reboot-fastboot: reboot_modes=[${modes}]" > /dev/kmsg 2>/dev/null || true
+	for m in ${modes}; do
+		if [ "${m}" = "bootloader" ]; then
+			has_bootloader=1
+			break
+		fi
+	done
+fi
+
+# Primary path: LINUX_REBOOT_CMD_RESTART2("bootloader") invokes reboot_notifier_list
+# (nvmem-reboot-mode writes 0x02 into PMK8350 SDAM2) when DT registered mode-bootloader.
+if [ "${has_bootloader}" -eq 1 ]; then
+	if [ -x /sbin/reboot-bootloader ]; then
+		/sbin/reboot-bootloader || true
+	elif command -v python3 >/dev/null 2>&1; then
+		python3 - <<'PY' || true
+import ctypes, sys
+libc = ctypes.CDLL(None, use_errno=True)
+rc = libc.syscall(142, 0xfee1dead, 672274793, 0xa1b2c3d4, b"bootloader")
+if rc != 0:
+    sys.stderr.write(f"syscall(__NR_reboot, RESTART2, bootloader) errno={ctypes.get_errno()}\n")
+    sys.exit(1)
+PY
+	fi
+fi
+
+# Fallback 1: nvmem_reboot_mode_panic() via SysRq 'c' (works on both mainline DT
+# and stock/hybrid DT with compatible = "qcom,reboot-reason").
+sysrq_mask="$(cat /proc/sys/kernel/sysrq 2>/dev/null || echo 0)"
+case "${sysrq_mask}" in
+	''|*[!0-9]*) sysrq_mask=0 ;;
+esac
+
+if [ -w /proc/sysrq-trigger ] && { [ "${sysrq_mask}" -eq 1 ] || [ "$((sysrq_mask & 8))" -ne 0 ]; }; then
+	echo "lemonadep-reboot-fastboot: panic=2 + sysrq-c (mask=${sysrq_mask} has_bootloader=${has_bootloader})" > /dev/kmsg 2>/dev/null || true
+	echo 2 > /proc/sys/kernel/panic 2>/dev/null || true
+	echo c > /proc/sysrq-trigger 2>/dev/null || true
+	sleep 5
+fi
+
+# Fallback 2: direct RESTART2("bootloader") even if sysfs reboot_modes was absent.
+if [ -x /sbin/reboot-bootloader ]; then
+	/sbin/reboot-bootloader || true
+fi
+
+# Fallback 3: guarded SysRq 'b' or plain forced reboot.
+if [ -w /proc/sysrq-trigger ] && { [ "${sysrq_mask}" -eq 1 ] || [ "$((sysrq_mask & 128))" -ne 0 ]; }; then
+	echo b > /proc/sysrq-trigger 2>/dev/null || true
+	sleep 2
+fi
+
+if command -v reboot >/dev/null 2>&1; then
+	exec reboot -f
+fi
+exit 1
