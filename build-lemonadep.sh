@@ -77,6 +77,7 @@ Options:
   --busybox PATH             Use an explicit aarch64 static busybox binary
   --dropbear-dir PATH        Copy an arm64 dropbear root overlay dir into initramfs for SSH
   --authorized-keys PATH     Install SSH authorized_keys into initramfs /root/.ssh/authorized_keys
+  --cmdline STR              Override kernel/vendor_boot command line
   --out-dir PATH             Kbuild O= directory (default: ${REPO_ROOT}/out)
   --dist-dir PATH            Artifact output directory (default: <out-dir>/dist)
   -j, --jobs N               Parallel make jobs (default: nproc=${JOBS})
@@ -140,6 +141,11 @@ while [ "$#" -gt 0 ]; do
 			;;
 		--authorized-keys)
 			SSH_AUTHORIZED_KEYS="$2"
+			shift 2
+			;;
+		--cmdline)
+			CMDLINE="$2"
+			VENDOR_CMDLINE="$2"
 			shift 2
 			;;
 		--out-dir)
@@ -428,6 +434,7 @@ for arg in $(cat /proc/cmdline 2>/dev/null || true); do
 done
 
 # Arm userspace watchdog timer immediately so a stalled boot returns to fastboot.
+WD_PID=""
 if [ "${WD_TIMEOUT}" -gt 0 ]; then
 	log_msg "initramfs: arming userspace fastboot watchdog (${WD_TIMEOUT}s; touch /run/boot-ok to disarm)"
 	(
@@ -437,6 +444,7 @@ if [ "${WD_TIMEOUT}" -gt 0 ]; then
 			exec /sbin/lemonadep-reboot-fastboot
 		fi
 	) &
+	WD_PID=$!
 fi
 
 if [ "${UNCOND_REBOOT}" -gt 0 ]; then
@@ -475,6 +483,92 @@ else
 fi
 
 dmesg > /run/pstore/live-dmesg.txt 2>/dev/null || true
+
+# Optional persistent rootfs boot: parse root=, rootfstype=, rootwait from /proc/cmdline.
+ROOT_SPEC=""
+ROOT_FSTYPE="ext4"
+ROOT_WAIT=0
+for arg in $(cat /proc/cmdline 2>/dev/null || true); do
+	case "${arg}" in
+		root=*) ROOT_SPEC="${arg#root=}" ;;
+		rootfstype=*) ROOT_FSTYPE="${arg#rootfstype=}" ;;
+		rootwait) ROOT_WAIT=1 ;;
+	esac
+done
+
+switch_to_mnt() {
+	target_init=""
+	if [ -x /mnt/sbin/init ]; then
+		target_init="/sbin/init"
+	elif [ -x /mnt/init ]; then
+		target_init="/init"
+	fi
+	if [ -z "${target_init}" ]; then
+		log_msg "initramfs: /mnt mounted but neither /mnt/sbin/init nor /mnt/init is executable"
+		return 1
+	fi
+	if [ -n "${WD_PID}" ]; then
+		kill "${WD_PID}" 2>/dev/null || true
+	fi
+	log_msg "initramfs: switching root to /mnt ${target_init}"
+	dmesg > /run/pstore/live-dmesg.txt 2>/dev/null || true
+	mkdir -p /mnt/proc /mnt/sys /mnt/dev /mnt/run
+	mount --move /run /mnt/run 2>/dev/null || true
+	mount --move /proc /mnt/proc 2>/dev/null || true
+	mount --move /sys /mnt/sys 2>/dev/null || true
+	mount --move /dev /mnt/dev 2>/dev/null || true
+	exec switch_root /mnt "${target_init}" || true
+	mount --move /mnt/run /run 2>/dev/null || true
+	mount --move /mnt/proc /proc 2>/dev/null || true
+	mount --move /mnt/sys /sys 2>/dev/null || true
+	mount --move /mnt/dev /dev 2>/dev/null || true
+	return 1
+}
+
+if [ -n "${ROOT_SPEC}" ]; then
+	log_msg "initramfs: mounting persistent root ${ROOT_SPEC} (${ROOT_FSTYPE})"
+	mkdir -p /mnt
+	root_tries=10
+	[ "${ROOT_WAIT}" -eq 1 ] && root_tries=30
+	r_i=0
+	root_dev=""
+	while [ "${r_i}" -lt "${root_tries}" ]; do
+		case "${ROOT_SPEC}" in
+			PARTLABEL=*)
+				lbl="${ROOT_SPEC#PARTLABEL=}"
+				for uev in /sys/class/block/*/uevent; do
+					[ -r "${uev}" ] || continue
+					if grep -qx "PARTNAME=${lbl}" "${uev}" 2>/dev/null; then
+						cand="/dev/${uev#/sys/class/block/}"
+						cand="${cand%/uevent}"
+						if [ -b "${cand}" ]; then
+							root_dev="${cand}"
+							break
+						fi
+					fi
+				done
+				;;
+			/dev/*)
+				[ -b "${ROOT_SPEC}" ] && root_dev="${ROOT_SPEC}"
+				;;
+		esac
+		[ -n "${root_dev}" ] && break
+		usleep 500000 2>/dev/null || sleep 1
+		r_i=$((r_i + 1))
+	done
+	if [ -n "${root_dev}" ]; then
+		if mount -t "${ROOT_FSTYPE}" -o rw "${root_dev}" /mnt 2>/run/pstore/root-mount.log; then
+			log_msg "initramfs: mounted ${root_dev} rw"
+			switch_to_mnt || log_msg "initramfs: switch_to_mnt failed on ${root_dev}"
+			umount /mnt 2>/dev/null || true
+		else
+			log_msg "initramfs: failed mounting ${root_dev}: $(cat /run/pstore/root-mount.log 2>/dev/null || true)"
+		fi
+	else
+		log_msg "initramfs: root ${ROOT_SPEC} not found, falling back to initramfs shell"
+	fi
+fi
+
 if command -v httpd >/dev/null 2>&1; then
 	( cd /run/pstore && exec httpd -p 172.16.42.1:8080 -h . ) 2>/dev/null || true
 fi

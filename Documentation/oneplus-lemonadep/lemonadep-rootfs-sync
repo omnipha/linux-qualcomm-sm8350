@@ -1,0 +1,272 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Idempotent rootfs helper, systemd unit, journald, timesyncd, WLAN, and
+# deck/keel/rudder session synchronizer for OnePlus 9 Pro 5G (LE2123, lemonadep, SM8350).
+#
+# Usage (against mounted rootfs during image build):
+#   lemonadep-rootfs-sync --root /mnt/rootfs --src Documentation/oneplus-lemonadep
+# Usage (live on-device during OTA / standalone repair):
+#   lemonadep-rootfs-sync --root / [--src /run/lemonadep-ota-work/rootfs-sync]
+
+set -eu
+
+ROOT="/"
+SRC=""
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--root)
+			ROOT="$2"
+			shift 2
+			;;
+		--src)
+			SRC="$2"
+			shift 2
+			;;
+		-h|--help)
+			echo "Usage: $(basename "$0") [--root DIR] [--src DIR]"
+			exit 0
+			;;
+		*)
+			echo "ERROR: unknown option: $1" >&2
+			exit 2
+			;;
+	esac
+done
+
+ROOT="${ROOT%/}"
+[ -n "${ROOT}" ] || ROOT=""
+
+install_if_present() {
+	src_dir="$1"
+	name="$2"
+	dst_dir="$3"
+	mode="${4:-0755}"
+	if [ -f "${src_dir}/${name}" ]; then
+		install -d -m 0755 "${dst_dir}"
+		if [ "$(realpath "${src_dir}/${name}")" != "$(realpath -m "${dst_dir}/${name}")" ]; then
+			install -m "${mode}" "${src_dir}/${name}" "${dst_dir}/${name}"
+		else
+			chmod "${mode}" "${dst_dir}/${name}"
+		fi
+	fi
+}
+
+if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
+	for sbin_helper in \
+		lemonadep-wifi-init \
+		lemonadep-udhcpc-hook \
+		lemonadep-reboot-fastboot \
+		lemonadep-adsp-usb-recover.sh \
+		lemonadep-kernel-update \
+		lemonadep-ufs-verify \
+		lemonadep-rootfs-sync; do
+		install_if_present "${SRC}" "${sbin_helper}" "${ROOT}/usr/local/sbin" 0755
+	done
+	for bin_helper in \
+		lemonadep-wifi-connect; do
+		install_if_present "${SRC}" "${bin_helper}" "${ROOT}/usr/local/bin" 0755
+	done
+fi
+
+install -d -m 0755 "${ROOT}/usr/local/sbin" "${ROOT}/etc/modules-load.d" \
+	"${ROOT}/etc/systemd/journald.conf.d" "${ROOT}/etc/systemd/timesyncd.conf.d" \
+	"${ROOT}/etc/systemd/network" "${ROOT}/etc/ssh/sshd_config.d" \
+	"${ROOT}/etc/deck" "${ROOT}/etc/default"
+
+printf 'pci-pwrctrl-pwrseq\nath11k_pci\nhci_uart\n' > "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"
+chmod 0644 "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"
+
+# Upstream kernels trust upstream regulatory.db keys (CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS=y).
+if [ -f "${ROOT}/lib/firmware/regulatory.db-upstream" ] && command -v update-alternatives >/dev/null 2>&1; then
+	update-alternatives --root "${ROOT:-/}" --set regulatory.db /lib/firmware/regulatory.db-upstream >/dev/null 2>&1 || true
+fi
+
+# Configure keel display scale for OnePlus 9 Pro 1080x2412 panel (DSI-1).
+cat > "${ROOT}/etc/deck/keel.ini" <<'EOF'
+[output:DSI-1]
+scale = 2
+EOF
+chmod 0644 "${ROOT}/etc/deck/keel.ini"
+
+cat > "${ROOT}/etc/default/locale" <<'EOF'
+LANG=C.UTF-8
+EOF
+chmod 0644 "${ROOT}/etc/default/locale"
+
+mkdir -p "${ROOT}/var/log/journal"
+cat > "${ROOT}/etc/systemd/journald.conf.d/99-lemonadep-persistent.conf" <<'EOF'
+[Journal]
+Storage=persistent
+Compress=yes
+SystemMaxUse=128M
+EOF
+chmod 0644 "${ROOT}/etc/systemd/journald.conf.d/99-lemonadep-persistent.conf"
+journal_gid="$(awk -F: '$1=="systemd-journal"{print $3; exit}' "${ROOT}/etc/group" 2>/dev/null || true)"
+if [ -n "${journal_gid}" ]; then
+	chown "0:${journal_gid}" "${ROOT}/var/log/journal"
+fi
+chmod 2755 "${ROOT}/var/log/journal"
+
+cat > "${ROOT}/etc/systemd/timesyncd.conf.d/99-lemonadep.conf" <<'EOF'
+[Time]
+FallbackNTP=0.debian.pool.ntp.org 1.debian.pool.ntp.org 2.debian.pool.ntp.org 3.debian.pool.ntp.org
+EOF
+chmod 0644 "${ROOT}/etc/systemd/timesyncd.conf.d/99-lemonadep.conf"
+
+cat > "${ROOT}/usr/local/sbin/lemonadep-early-setup" <<'EOF'
+#!/bin/sh
+set -eu
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+mkdir -p /run/pstore /run/dbus /run/sshd /mnt/persist /mnt/modem /lib/firmware/ath11k/WCN6855/hw1.1
+chmod 0755 /run/sshd
+touch /run/boot-ok
+
+if [ ! -s /etc/machine-id ] && command -v dbus-uuidgen >/dev/null 2>&1; then
+	dbus-uuidgen > /etc/machine-id 2>/dev/null || true
+fi
+
+# Mount read-only stock persist & modem_b partitions for on-device board/regdb/amss firmware.
+for pair in "persist:/mnt/persist" "modem_b:/mnt/modem"; do
+	lbl="${pair%%:*}"
+	mp="${pair#*:}"
+	if ! mountpoint -q "${mp}" 2>/dev/null; then
+		for uev in /sys/class/block/*/uevent; do
+			[ -r "${uev}" ] || continue
+			if grep -qx "PARTNAME=${lbl}" "${uev}" 2>/dev/null; then
+				dev="/dev/${uev#/sys/class/block/}"
+				dev="${dev%/uevent}"
+				mount -o ro "${dev}" "${mp}" 2>/dev/null || true
+				break
+			fi
+		done
+	fi
+done
+
+[ -r /mnt/modem/image/amss.bin ] && ln -sf /mnt/modem/image/amss.bin /lib/firmware/ath11k/WCN6855/hw1.1/amss.bin
+[ -r /mnt/persist/bdwlan.elf ] && ln -sf /mnt/persist/bdwlan.elf /lib/firmware/ath11k/WCN6855/hw1.1/board.bin
+[ -r /mnt/persist/regdb.bin ] && ln -sf /mnt/persist/regdb.bin /lib/firmware/ath11k/WCN6855/hw1.1/regdb.bin
+
+if [ ! -f /etc/systemd/network/10-lemonadep-wlan.link ]; then
+	mac=""
+	if [ -r /sys/devices/soc0/serial_number ]; then
+		soc_ser="$(tr -dc '0-9' < /sys/devices/soc0/serial_number 2>/dev/null || true)"
+		if [ -n "${soc_ser}" ]; then
+			mac="$(awk -v n="${soc_ser}" 'BEGIN { printf "02:00:%02x:%02x:%02x:%02x", int(n/16777216)%256, int(n/65536)%256, int(n/256)%256, n%256 }')"
+		fi
+	fi
+	if [ -n "${mac}" ]; then
+		mkdir -p /etc/systemd/network
+		cat > /etc/systemd/network/10-lemonadep-wlan.link <<LINK
+[Match]
+Driver=ath11k_pci
+Path=platform-1c00000.pcie-ml-pci-0000:01:00.0
+Type=wlan
+
+[Link]
+Name=wlp1s0
+AlternativeNamesPolicy=database onboard slot path
+MACAddressPolicy=none
+MACAddress=${mac}
+LINK
+		chmod 0644 /etc/systemd/network/10-lemonadep-wlan.link
+	fi
+fi
+
+if command -v depmod >/dev/null 2>&1 && [ -d "/lib/modules/$(uname -r)" ] && [ ! -f "/lib/modules/$(uname -r)/modules.dep" ]; then
+	depmod -a >/run/depmod.log 2>&1 || true
+fi
+
+if [ -d /sys/class/net/usb0 ]; then
+	ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null || true
+	ip link set usb0 up 2>/dev/null || true
+fi
+
+echo "LEMONADEP-ROOTFS-PID1-START" > /dev/kmsg 2>/dev/null || true
+EOF
+chmod 0755 "${ROOT}/usr/local/sbin/lemonadep-early-setup"
+
+if [ -d "${ROOT}/etc/systemd/system" ]; then
+	install -d -m 0755 "${ROOT}/etc/systemd/system/multi-user.target.wants" \
+		"${ROOT}/etc/systemd/system/graphical.target.wants" \
+		"${ROOT}/etc/systemd/system/sysinit.target.wants" \
+		"${ROOT}/etc/systemd/system/deck.service.d"
+
+	ln -sf /dev/null "${ROOT}/etc/systemd/system/systemd-firstboot.service"
+
+	if [ -f "${ROOT}/usr/lib/systemd/system/systemd-timesyncd.service" ]; then
+		ln -sf /usr/lib/systemd/system/systemd-timesyncd.service \
+			"${ROOT}/etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service"
+	fi
+
+	cat > "${ROOT}/etc/systemd/system/lemonadep-early-setup.service" <<'EOF'
+[Unit]
+Description=OnePlus 9 Pro (LE2123) early rootfs setup
+After=local-fs.target systemd-udev-trigger.service
+Before=systemd-modules-load.service lemonadep-wifi-init.service deck.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/lemonadep-early-setup
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/lemonadep-early-setup.service"
+	ln -sf ../lemonadep-early-setup.service \
+		"${ROOT}/etc/systemd/system/multi-user.target.wants/lemonadep-early-setup.service"
+
+	cat > "${ROOT}/etc/systemd/system/lemonadep-wifi-init.service" <<'EOF'
+[Unit]
+Description=OnePlus 9 Pro (LE2123) WCN6855 WLAN initialization
+After=lemonadep-early-setup.service systemd-modules-load.service
+Before=NetworkManager.service
+ConditionPathExists=/usr/local/sbin/lemonadep-wifi-init
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+KillMode=process
+ExecStart=/usr/local/sbin/lemonadep-wifi-init
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/lemonadep-wifi-init.service"
+	ln -sf ../lemonadep-wifi-init.service \
+		"${ROOT}/etc/systemd/system/multi-user.target.wants/lemonadep-wifi-init.service"
+
+	cat > "${ROOT}/etc/systemd/system/deck.service.d/10-lemonadep-deps.conf" <<'EOF'
+[Unit]
+After=seatd.service lemonadep-early-setup.service
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/deck.service.d/10-lemonadep-deps.conf"
+
+	if [ -f "${ROOT}/usr/lib/systemd/system/deck.service" ]; then
+		ln -sf /usr/lib/systemd/system/deck.service \
+			"${ROOT}/etc/systemd/system/graphical.target.wants/deck.service"
+	fi
+	if [ -f "${ROOT}/usr/lib/systemd/system/seatd.service" ]; then
+		ln -sf /usr/lib/systemd/system/seatd.service \
+			"${ROOT}/etc/systemd/system/multi-user.target.wants/seatd.service"
+	fi
+	if [ -f "${ROOT}/usr/lib/systemd/system/ssh.service" ]; then
+		ln -sf /usr/lib/systemd/system/ssh.service \
+			"${ROOT}/etc/systemd/system/multi-user.target.wants/ssh.service"
+	fi
+fi
+
+cat > "${ROOT}/etc/ssh/sshd_config.d/99-lemonadep-ssh.conf" <<'EOF'
+ListenAddress 0.0.0.0
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+EOF
+chmod 0644 "${ROOT}/etc/ssh/sshd_config.d/99-lemonadep-ssh.conf"
+
+if [ -z "${ROOT}" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+	systemctl daemon-reload >/dev/null 2>&1 || true
+fi

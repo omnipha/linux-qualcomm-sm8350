@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Read-only UFS partition inventory, persistent rootfs, journald, and deck session check
+# for OnePlus 9 Pro 5G (LE2123, lemonadep, SM8350).
+set -u
+
+echo "=== uname ==="
+uname -a
+
+echo "=== cmdline ==="
+cat /proc/cmdline
+
+echo "=== pid1 ==="
+cat /proc/1/comm 2>/dev/null || true
+
+echo "=== root mount ==="
+if command -v findmnt >/dev/null 2>&1; then
+	findmnt -no TARGET,SOURCE,FSTYPE,OPTIONS / 2>/dev/null || true
+else
+	grep ' / ' /proc/mounts || true
+fi
+
+echo "=== /dev/disk/by-partlabel (linux / boot / vendor_boot) ==="
+ls -la /dev/disk/by-partlabel/linux /dev/disk/by-partlabel/boot_b /dev/disk/by-partlabel/vendor_boot_b 2>/dev/null || true
+
+echo "=== /boot ==="
+ls -la /boot 2>/dev/null || true
+if [ -f /boot/SHA256SUMS ]; then
+	(cd /boot && sha256sum -c SHA256SUMS) || true
+fi
+
+echo "=== journald ==="
+if command -v systemctl >/dev/null 2>&1; then
+	systemctl is-active systemd-journald systemd-journal-flush deck.service seatd.service ssh.service 2>&1 || true
+fi
+if command -v journalctl >/dev/null 2>&1; then
+	journalctl --list-boots --no-pager 2>&1 || true
+fi
+
+echo "=== loginctl ==="
+if command -v loginctl >/dev/null 2>&1; then
+	loginctl list-sessions --no-pager 2>&1 || true
+fi

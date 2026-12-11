@@ -1,0 +1,87 @@
+# Persistent Debian Rootfs, Omnipha `deck`/`keel`/`rudder` Session, and OTA Updates — OnePlus 9 Pro 5G (`LE2123`, `lemonadep`, `SM8350`)
+
+This document describes the persistent UFS rootfs layout, the Omnipha `deck` / `keel` / `rudder` Wayland session setup, and the on-device OTA kernel update workflow for the OnePlus 9 Pro 5G (`LE2123`, `lemonadep`, `SM8350`).
+
+## 1. Persistent UFS Partition Layout (`PARTLABEL=linux`)
+
+The stock `LE2123` UFS LUN0 (`/dev/sda`, 4096-byte logical/physical sectors, 32-entry GPT) holds partitions `sda1`–`sda19` (system, `persist`, `persist_bkp`, `oplusdycnvbk`, `oplusstanvbk_a/b`, `super`, `metadata`, `rawdump`) through LBA `2,877,511`, followed by `sda20` (`userdata`, `226.6 GiB`).
+
+Before modifying `/dev/sda`:
+
+1. Back up the raw primary GPT (first `34 * 4096 = 139,264` B) and backup GPT (last `33 * 4096 = 135,168` B) to the build host with SHA-256 sums (never inside git).
+2. Leave `sda1`–`sda19` completely untouched.
+3. Shrink `sda20` (`userdata`) by `16 GiB` at the tail and create `sda21` with `PARTLABEL=linux` (Linux filesystem GUID `0FC63DAF-8483-4772-8E79-3D69D8477DE4`, 4 MiB aligned) formatted `ext4`.
+
+## 2. Building and Syncing the Rootfs (`deck`, `keel`, `rudder`)
+
+The rootfs runs Debian arm64 (`forky`) with:
+
+- **Omnipha UI stack (`0.59.0`):** `keel` (Wayland compositor), `deck` + `deck-common` + `deck-mobile-tweaks` + `deck-plugins` + `libdeck-0.45-0` (mobile shell), and `rudder` + `rudder-common` + `rudder-uim` (on-screen keyboard), built from `omnipha/keel`, `omnipha/deck`, and `omnipha/rudder`.
+- **Session & display plumbing:** `gnome-session-bin`, `gnome-session-common`, `gnome-settings-daemon`, `seatd`, `libcap2-bin` (`capsh`), `kbd` (`chvt`), `mesa-libgallium` (`freedreno` `FD660`), `grim`, `libinput-tools`.
+- **Non-root session user:** `user` (`uid 1000`, `gid 1000`, groups `tty,dialout,sudo,audio,video,plugdev,systemd-journal,input,render,netdev,bluetooth`) with `/etc/sudoers.d/90-user` and `/etc/default/locale` (`LANG=C.UTF-8`).
+- **Networking & SSH:** `openssh-server` listening on `0.0.0.0:22` (key-only), `wpasupplicant`, `iw`, `rfkill`, `wireless-regdb`, `busybox` (`udhcpc`). Provisioned WLAN credentials live only at `/etc/wpa_supplicant/lemonadep-wlan.conf` (`0600`) on the device, never in git.
+- **Firmware (outside git):**
+  - GPU: `/lib/firmware/qcom/a660_sqe.fw`, `/lib/firmware/qcom/a660_gmu.bin`, `/lib/firmware/qcom/sm8350/a660_zap.{mdt,b00,b01,b02}`
+  - WLAN: `/lib/firmware/ath11k/WCN6855/hw1.1/m3.bin`, plus runtime read-only symlinks staged by `lemonadep-early-setup` from `modem_b` (`amss.bin`) and `persist` (`bdwlan.elf` -> `board.bin`, `regdb.bin`).
+
+Apply all `lemonadep` helpers, `/etc/deck/keel.ini` (`[output:DSI-1] scale = 2`), persistent `journald`, `sshd`, `seatd.service`, `lemonadep-early-setup.service`, `lemonadep-wifi-init.service`, and `deck.service` via:
+
+```sh
+sudo Documentation/oneplus-lemonadep/lemonadep-rootfs-sync \
+  --root /mnt/lemonadep-rootfs \
+  --src Documentation/oneplus-lemonadep
+```
+
+Install the built kernel modules into the rootfs:
+
+```sh
+make O=out ARCH=arm64 LLVM=1 INSTALL_MOD_PATH=/mnt/lemonadep-rootfs modules_install
+```
+
+## 3. Booting the Persistent Rootfs (`switch_root`)
+
+`build-lemonadep.sh` packages an initramfs that brings up the USB-C gadget (`usb0` `172.16.42.1/24` + `ttyGS0`), mounts `PARTLABEL=linux` (`ext4`, `rw`) when `root=PARTLABEL=linux rootfstype=ext4 rw rootwait` is passed on the kernel command line, disarms the initramfs watchdog, and executes `switch_root /mnt /sbin/init` (`systemd`). If `PARTLABEL=linux` is absent or fails to mount, `/init` falls back to the USB-C gadget shell + Dropbear SSH with the `lemonadep_watchdog=600` fastboot failsafe still armed.
+
+Build bootable v3 images targeting `PARTLABEL=linux`:
+
+```sh
+CMDLINE="earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 console=ttyGS0 loglevel=7 printk.time=1 clk_ignore_unused pd_ignore_unused nokaslr qcom_scm.download_mode=0 ramoops.ecc=16 panic_on_no_udc=1 panic=5 oops=panic lemonadep_watchdog=600 root=PARTLABEL=linux rootfstype=ext4 rw rootwait"
+
+python3 tools/lemonadep_hybrid_dtb.py \
+  --stock-vendor-boot ~/phone-second-life-data/mb016/partitions-2026-12-11/vendor_boot_b.img \
+  --bootargs "${CMDLINE}" \
+  --out-dtb /tmp/lemonadep-hybrid.dtb
+
+./build-lemonadep.sh \
+  --cmdline "${CMDLINE}" \
+  --stock-vendor-boot ~/phone-second-life-data/mb016/partitions-2026-12-11/vendor_boot_b.img \
+  --dtb /tmp/lemonadep-hybrid.dtb \
+  --dropbear-dir /tmp/db-overlay \
+  --authorized-keys ~/.ssh/id_ed25519.pub
+```
+
+## 4. On-Device OTA Kernel Updates (`lemonadep-kernel-update`)
+
+Once running from `PARTLABEL=linux`, kernel and DTB updates can be applied directly on-device over USB-C or WLAN without entering fastboot:
+
+```sh
+sudo /usr/local/sbin/lemonadep-kernel-update \
+  --boot /tmp/boot.img \
+  --vendor-boot /tmp/vendor_boot.img \
+  --modules /tmp/modules.tar.gz \
+  --sha256sums /tmp/SHA256SUMS \
+  --reboot
+```
+
+`lemonadep-kernel-update`:
+
+1. Verifies SHA-256 sums against `SHA256SUMS` and validates Android Boot Image header v3 (`boot.img` and `vendor_boot.img`), refusing any `boot.img` missing `panic=` fastboot safety unless `--allow-no-panic` is passed.
+2. Backs up the active slot's prior `boot_<slot>` and `vendor_boot_<slot>` partitions to `/var/backups/lemonadep-ota/`.
+3. Extracts `/lib/modules/<krel>` and runs `depmod -a` when `--modules` is supplied.
+4. Writes only `boot_<slot>` (and `vendor_boot_<slot>` when specified), reads back and verifies SHA-256 sums directly from UFS, updates `/boot/SHA256SUMS`, and reboots cleanly.
+
+Verify persistent rootfs, journald boots, and `deck.service` state at any time with:
+
+```sh
+/usr/local/sbin/lemonadep-ufs-verify
+```
