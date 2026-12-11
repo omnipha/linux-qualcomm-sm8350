@@ -6,6 +6,7 @@
  */
 #include <linux/auxiliary_bus.h>
 #include <linux/devm-helpers.h>
+#include <linux/iio/consumer.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/nvmem-consumer.h>
@@ -19,6 +20,8 @@
 
 #define BATTMGR_CHEMISTRY_LEN	4
 #define BATTMGR_STRING_LEN	128
+#define BATTMGR_VBAT_PRESENT_MIN_UV	2000000
+#define BATTMGR_USBIN_ONLINE_MIN_UV	3500000
 
 enum qcom_battmgr_variant {
 	QCOM_BATTMGR_SC8280XP,
@@ -326,6 +329,9 @@ struct qcom_battmgr {
 
 	bool service_up;
 
+	struct iio_channel *vbat_chan;
+	struct iio_channel *usbin_v_chan;
+
 	struct qcom_battmgr_info info;
 	struct qcom_battmgr_status status;
 	struct qcom_battmgr_ac ac;
@@ -509,6 +515,103 @@ out_unlock:
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_IIO)
+static struct iio_channel *qcom_battmgr_get_iio_channel(struct device *dev,
+							const char *name)
+{
+	struct iio_channel *chan;
+	int ret;
+
+	chan = devm_iio_channel_get(dev, name);
+	if (IS_ERR(chan)) {
+		ret = PTR_ERR(chan);
+		if (ret == -EPROBE_DEFER)
+			return chan;
+		if (ret != -ENODEV && ret != -ENOENT)
+			dev_warn(dev, "failed to get %s IIO channel: %d\n",
+				 name, ret);
+		return NULL;
+	}
+
+	return chan;
+}
+
+static int qcom_battmgr_read_iio_channel(struct iio_channel *chan, int *val)
+{
+	if (!chan)
+		return -ENODATA;
+
+	return iio_read_channel_processed(chan, val);
+}
+#else
+static struct iio_channel *qcom_battmgr_get_iio_channel(struct device *dev,
+							const char *name)
+{
+	return NULL;
+}
+
+static int qcom_battmgr_read_iio_channel(struct iio_channel *chan, int *val)
+{
+	return -ENODATA;
+}
+#endif
+
+static void qcom_battmgr_log_unavailable(struct qcom_battmgr *battmgr)
+{
+	dev_info_once(battmgr->dev,
+		      "pmic_glink charger service offline; using VADC fallback where available and returning -ENODATA for firmware-backed properties\n");
+}
+
+static int qcom_battmgr_bat_fallback_get(struct qcom_battmgr *battmgr,
+					 enum power_supply_property psp,
+					 union power_supply_propval *val)
+{
+	int uv;
+	int ret;
+
+	qcom_battmgr_log_unavailable(battmgr);
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+		return qcom_battmgr_read_iio_channel(battmgr->vbat_chan,
+						     &val->intval);
+	case POWER_SUPPLY_PROP_PRESENT:
+		ret = qcom_battmgr_read_iio_channel(battmgr->vbat_chan, &uv);
+		if (ret < 0)
+			return ret;
+		if (uv < BATTMGR_VBAT_PRESENT_MIN_UV)
+			return -ENODATA;
+		val->intval = 1;
+		return 0;
+	default:
+		return -ENODATA;
+	}
+}
+
+static int qcom_battmgr_usb_fallback_get(struct qcom_battmgr *battmgr,
+					 enum power_supply_property psp,
+					 union power_supply_propval *val)
+{
+	int uv;
+	int ret;
+
+	qcom_battmgr_log_unavailable(battmgr);
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+		return qcom_battmgr_read_iio_channel(battmgr->usbin_v_chan,
+						     &val->intval);
+	case POWER_SUPPLY_PROP_ONLINE:
+		ret = qcom_battmgr_read_iio_channel(battmgr->usbin_v_chan, &uv);
+		if (ret < 0)
+			return ret;
+		val->intval = uv >= BATTMGR_USBIN_ONLINE_MIN_UV;
+		return 0;
+	default:
+		return -ENODATA;
+	}
+}
+
 static int qcom_battmgr_bat_get_property(struct power_supply *psy,
 					 enum power_supply_property psp,
 					 union power_supply_propval *val)
@@ -518,7 +621,7 @@ static int qcom_battmgr_bat_get_property(struct power_supply *psy,
 	int ret;
 
 	if (!battmgr->service_up)
-		return -EAGAIN;
+		return qcom_battmgr_bat_fallback_get(battmgr, psp, val);
 
 	if (battmgr->variant == QCOM_BATTMGR_SC8280XP ||
 	    battmgr->variant == QCOM_BATTMGR_X1E80100)
@@ -777,8 +880,10 @@ static int qcom_battmgr_bat_set_property(struct power_supply *psy,
 {
 	struct qcom_battmgr *battmgr = power_supply_get_drvdata(psy);
 
-	if (!battmgr->service_up)
-		return -EAGAIN;
+	if (!battmgr->service_up) {
+		qcom_battmgr_log_unavailable(battmgr);
+		return -ENODEV;
+	}
 
 	switch (psp) {
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
@@ -939,8 +1044,10 @@ static int qcom_battmgr_ac_get_property(struct power_supply *psy,
 	struct qcom_battmgr *battmgr = power_supply_get_drvdata(psy);
 	int ret;
 
-	if (!battmgr->service_up)
-		return -EAGAIN;
+	if (!battmgr->service_up) {
+		qcom_battmgr_log_unavailable(battmgr);
+		return -ENODATA;
+	}
 
 	ret = qcom_battmgr_bat_sc8280xp_update(battmgr, psp);
 	if (ret)
@@ -1005,7 +1112,7 @@ static int qcom_battmgr_usb_get_property(struct power_supply *psy,
 	int ret;
 
 	if (!battmgr->service_up)
-		return -EAGAIN;
+		return qcom_battmgr_usb_fallback_get(battmgr, psp, val);
 
 	if (battmgr->variant == QCOM_BATTMGR_SC8280XP ||
 	    battmgr->variant == QCOM_BATTMGR_X1E80100)
@@ -1127,8 +1234,10 @@ static int qcom_battmgr_wls_get_property(struct power_supply *psy,
 	struct qcom_battmgr *battmgr = power_supply_get_drvdata(psy);
 	int ret;
 
-	if (!battmgr->service_up)
-		return -EAGAIN;
+	if (!battmgr->service_up) {
+		qcom_battmgr_log_unavailable(battmgr);
+		return -ENODATA;
+	}
 
 	if (battmgr->variant == QCOM_BATTMGR_SC8280XP ||
 	    battmgr->variant == QCOM_BATTMGR_X1E80100)
@@ -1690,6 +1799,14 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
 		return dev_err_probe(dev, ret,
 				     "failed to init battery charge control thresholds\n");
 
+	battmgr->vbat_chan = qcom_battmgr_get_iio_channel(dev, "vbat");
+	if (IS_ERR(battmgr->vbat_chan))
+		return PTR_ERR(battmgr->vbat_chan);
+
+	battmgr->usbin_v_chan = qcom_battmgr_get_iio_channel(dev, "usbin_v");
+	if (IS_ERR(battmgr->usbin_v_chan))
+		return PTR_ERR(battmgr->usbin_v_chan);
+
 	if (battmgr->variant == QCOM_BATTMGR_SC8280XP ||
 	    battmgr->variant == QCOM_BATTMGR_X1E80100) {
 		if (battmgr->variant == QCOM_BATTMGR_X1E80100)
@@ -1770,4 +1887,5 @@ static struct auxiliary_driver qcom_battmgr_driver = {
 module_auxiliary_driver(qcom_battmgr_driver);
 
 MODULE_DESCRIPTION("Qualcomm PMIC GLINK battery manager driver");
+MODULE_IMPORT_NS("IIO_CONSUMER");
 MODULE_LICENSE("GPL");

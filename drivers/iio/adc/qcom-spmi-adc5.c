@@ -8,7 +8,9 @@
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/iio/adc/qcom-vadc-common.h>
+#include <linux/iio/driver.h>
 #include <linux/iio/iio.h>
+#include <linux/iio/machine.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
 #include <linux/log2.h>
@@ -573,6 +575,8 @@ static const struct adc5_channels adc7_chans_pmic[ADC5_MAX_CHANNEL] = {
 					SCALE_HW_CALIB_DEFAULT)
 	[ADC7_DIE_TEMP]		= ADC5_CHAN_TEMP("die_temp", 0,
 					SCALE_HW_CALIB_PMIC_THERM_PM7)
+	[ADC7_USB_IN_V_16]	= ADC5_CHAN_VOLT("usb_in_v_div_16", 8,
+					SCALE_HW_CALIB_DEFAULT)
 	[ADC7_AMUX_THM1_100K_PU] = ADC5_CHAN_TEMP("amux_thm1_pu2", 0,
 					SCALE_HW_CALIB_THERM_100K_PU_PM7)
 	[ADC7_AMUX_THM2_100K_PU] = ADC5_CHAN_TEMP("amux_thm2_pu2", 0,
@@ -871,6 +875,48 @@ static int adc5_get_fw_data(struct adc5_chip *adc)
 	return 0;
 }
 
+static void adc5_register_battmgr_iio_map(struct device *dev,
+					  struct iio_dev *indio_dev)
+{
+	static const struct {
+		const char *adc_chan;
+		const char *consumer_chan;
+	} candidates[] = {
+		{ "vbat_sns", "vbat" },
+		{ "usb_in_v_div_16", "usbin_v" },
+	};
+	struct iio_map *maps;
+	unsigned int n = 0;
+	int i, j, ret;
+
+	maps = devm_kcalloc(dev, ARRAY_SIZE(candidates) + 1, sizeof(*maps),
+			    GFP_KERNEL);
+	if (!maps)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(candidates); i++) {
+		for (j = 0; j < indio_dev->num_channels; j++) {
+			if (!indio_dev->channels[j].datasheet_name)
+				continue;
+			if (strcmp(indio_dev->channels[j].datasheet_name,
+				   candidates[i].adc_chan))
+				continue;
+			maps[n].adc_channel_label = candidates[i].adc_chan;
+			maps[n].consumer_dev_name = "pmic_glink.power-supply.0";
+			maps[n].consumer_channel = candidates[i].consumer_chan;
+			n++;
+			break;
+		}
+	}
+
+	if (!n)
+		return;
+
+	ret = devm_iio_map_array_register(dev, indio_dev, maps);
+	if (ret)
+		dev_warn(dev, "failed to register battmgr IIO map: %d\n", ret);
+}
+
 static int adc5_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -922,7 +968,13 @@ static int adc5_probe(struct platform_device *pdev)
 	indio_dev->channels = adc->iio_chans;
 	indio_dev->num_channels = adc->nchannels;
 
-	return devm_iio_device_register(dev, indio_dev);
+	ret = devm_iio_device_register(dev, indio_dev);
+	if (ret)
+		return ret;
+
+	adc5_register_battmgr_iio_map(dev, indio_dev);
+
+	return 0;
 }
 
 static struct platform_driver adc5_driver = {

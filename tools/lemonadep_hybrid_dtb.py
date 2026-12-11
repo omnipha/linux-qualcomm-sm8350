@@ -240,6 +240,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tdrive-strength = <8>;
 \t\t\t\tbias-pull-up;
 \t\t\t\tphandle = <0x754>;
+\t\t\t};
+
+\t\t\tqup-i2c2-ml-state {
+\t\t\t\tpins = "gpio12", "gpio13";
+\t\t\t\tfunction = "qup2";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x756>;
 \t\t\t};"""
 
     def _tlmm(blk: str) -> str:
@@ -642,6 +650,8 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/qcom,mdss_dsi_phy1@ae96900",
         "/soc/qcom,gpi-dma@900000",
         "/soc/qcom,qupv3_0_geni_se@9c0000",
+        "/soc/qcom,qup_uart@988000",
+        "/soc/i2c@988000",
         "/soc/i2c@990000",
     ]:
         try:
@@ -653,6 +663,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
     dts = replace_node_body(
         dts,
         "/soc/rsc@af20000",
+        lambda b: set_prop(b, "status", '\t\t\tstatus = "disabled";'),
+    )
+
+    # Disable downstream ADSP PMIC log node (duplicates compatible="qcom,pmic-glink"
+    # with /soc/qcom,pmic_glink and causes duplicate pmic_glink.ucsi.0 sysfs warn).
+    dts = replace_node_body(
+        dts,
+        "/soc/qcom,pmic_glink_log",
         lambda b: set_prop(b, "status", '\t\t\tstatus = "disabled";'),
     )
 
@@ -980,6 +998,27 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\tranges;
 \t\t\tstatus = "okay";
 
+\t\t\ti2c-ml@988000 {
+\t\t\t\tcompatible = "qcom,geni-i2c";
+\t\t\t\treg = <0x988000 0x4000>;
+\t\t\t\tclock-names = "se";
+\t\t\t\tclocks = <0x31 81>;
+\t\t\t\tpinctrl-names = "default";
+\t\t\t\tpinctrl-0 = <0x756>;
+\t\t\t\tinterrupts = <0 603 4>;
+\t\t\t\tdmas = <0x755 0 2 3 0x755 1 2 3>;
+\t\t\t\tdma-names = "tx", "rx";
+\t\t\t\tclock-frequency = <100000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\tfuel-gauge@55 {
+\t\t\t\t\tcompatible = "ti,bq28z610";
+\t\t\t\t\treg = <0x55>;
+\t\t\t\t};
+\t\t\t};
+
 \t\t\ti2c-ml@990000 {
 \t\t\t\tcompatible = "qcom,geni-i2c";
 \t\t\t\treg = <0x990000 0x4000>;
@@ -1012,6 +1051,86 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 
 """
     dts = insert_before_node(dts, "/soc/qcom,qupv3_0_geni_se@9c0000", qup0_ml_nodes)
+
+    # 10. Add clean mainline PMK8350 ADC7 node under /soc/qcom,spmi@c440000/qcom,pmk8350@0
+    #     (stock DTBO's vadc@3100 carries conflicting pinconf bias flags so fails pinctrl).
+    pmk8350_adc_ml = """
+\t\t\tqcom,pmk8350@0 {
+\t\t\t\tcompatible = "qcom,spmi-pmic";
+\t\t\t\treg = <0x00 0x00>;
+\t\t\t\t#address-cells = <0x01>;
+\t\t\t\t#size-cells = <0x00>;
+
+\t\t\t\tadc-ml@3100 {
+\t\t\t\t\tcompatible = "qcom,spmi-adc7";
+\t\t\t\t\treg = <0x3100>;
+\t\t\t\t\t#address-cells = <0x01>;
+\t\t\t\t\t#size-cells = <0x00>;
+\t\t\t\t\tinterrupts = <0x00 0x31 0x00 0x01>;
+\t\t\t\t\t#io-channel-cells = <0x01>;
+
+\t\t\t\t\tchannel@0 {
+\t\t\t\t\t\treg = <0x00>;
+\t\t\t\t\t\tlabel = "pmk8350_ref_gnd";
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@1 {
+\t\t\t\t\t\treg = <0x01>;
+\t\t\t\t\t\tlabel = "pmk8350_vref_1p25";
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@3 {
+\t\t\t\t\t\treg = <0x03>;
+\t\t\t\t\t\tlabel = "pmk8350_die_temp";
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@103 {
+\t\t\t\t\t\treg = <0x103>;
+\t\t\t\t\t\tlabel = "pm8350_die_temp";
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@18e {
+\t\t\t\t\t\treg = <0x18e>;
+\t\t\t\t\t\tlabel = "pm8350_vph_pwr";
+\t\t\t\t\t\tqcom,pre-scaling = <1 3>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@303 {
+\t\t\t\t\t\treg = <0x303>;
+\t\t\t\t\t\tlabel = "pm8350b_die_temp";
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@311 {
+\t\t\t\t\t\treg = <0x311>;
+\t\t\t\t\t\tlabel = "pm8350b_usb_in_v_div_16";
+\t\t\t\t\t\tqcom,pre-scaling = <1 16>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@38e {
+\t\t\t\t\t\treg = <0x38e>;
+\t\t\t\t\t\tlabel = "pm8350b_vph_pwr";
+\t\t\t\t\t\tqcom,pre-scaling = <1 3>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@38f {
+\t\t\t\t\t\treg = <0x38f>;
+\t\t\t\t\t\tlabel = "pm8350b_vbat_sns";
+\t\t\t\t\t\tqcom,pre-scaling = <1 3>;
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+"""
+
+    def _add_pmk8350_adc(blk: str) -> str:
+        close = blk.rfind("}")
+        return blk[:close] + pmk8350_adc_ml + blk[close:]
+
+    dts = replace_node_body(dts, "/soc/qcom,spmi@c440000", _add_pmk8350_adc)
 
     dts = insert_before_node(dts, "/soc/qcom,mdss_mdp@ae00000", mdss_ml_nodes)
 

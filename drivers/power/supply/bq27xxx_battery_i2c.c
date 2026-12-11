@@ -51,8 +51,8 @@ static int bq27xxx_battery_i2c_read(struct bq27xxx_device_info *di, u8 reg,
 
 	do {
 		ret = i2c_transfer(client->adapter, msg, ARRAY_SIZE(msg));
-		if (ret == -EBUSY && ++retry < 3) {
-			/* sleep 10 milliseconds when busy */
+		if ((ret == -EBUSY || ret == -ENXIO) && ++retry < 3) {
+			/* sleep 10 milliseconds when busy or waking from sleep */
 			usleep_range(10000, 11000);
 			continue;
 		}
