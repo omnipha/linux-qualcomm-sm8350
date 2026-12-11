@@ -327,3 +327,11 @@ config QCOM_UBWC_CONFIG
 	  (UBWC) engines across various IP blocks, which need to be initialized
 	  with coherent configuration data. This module functions as a single
 	  source of truth for that information.
+
+config QCOM_OPLUS_SENSOR_DEVINFO
+	tristate "Oplus SLPI SSC sensor devinfo SMEM populator"
+	depends on QCOM_SMEM && OF
+	help
+	  Populate Qualcomm SMEM item 130 (0x82) from the bootloader DTBO
+	  /soc/oplus_sensor node so stock Oplus SLPI SSC sensor drivers
+	  (ALS/proximity, rear CCT/flicker) can probe hardware.

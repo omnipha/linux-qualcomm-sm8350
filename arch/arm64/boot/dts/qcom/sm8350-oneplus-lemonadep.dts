@@ -455,6 +455,11 @@
 	status = "okay";
 };
 
+&slpi {
+	firmware-name = "qcom/sm8350/slpi.mdt";
+	status = "okay";
+};
+
 &q6afedai {
 	dai@20 {
 		reg = <TERTIARY_MI2S_RX>;

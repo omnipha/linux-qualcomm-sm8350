@@ -976,6 +976,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/qcom,lpass@17300000",
         "/soc/qcom,mss@8a800000",
         "/soc/qcom,ipa@1e00000",
+        "/soc/qcom,ssc@5c00000",
     ]:
         try:
             dts = replace_node_body(dts, disable_path, _stub_disabled)
@@ -1623,6 +1624,57 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tmboxes = <0x2d 2 0>;
 \t\t\t\tlabel = "modem";
 \t\t\t\tqcom,remote-pid = <1>;
+\t\t\t};
+\t\t};
+
+\t\tremoteproc-ml@5c00000 {
+\t\t\tcompatible = "qcom,sm8350-slpi-pas";
+\t\t\treg = <0x5c00000 0x4000>;
+\t\t\tinterrupts-extended = <0x2a 9 1 0xcf 0 1 0xcf 1 1 0xcf 2 1 0xcf 3 1>;
+\t\t\tinterrupt-names = "wdog", "fatal", "ready", "handover", "stop-ack";
+\t\t\tclocks = <0x701 0>;
+\t\t\tclock-names = "xo";
+\t\t\tpower-domains = <0x702 4 0x702 5>;
+\t\t\tpower-domain-names = "lcx", "lmx";
+\t\t\tmemory-region = <0xce>;
+\t\t\tqcom,qmp = <0x02>;
+\t\t\tqcom,smem-states = <0xd0 0>;
+\t\t\tqcom,smem-state-names = "stop";
+\t\t\tfirmware-name = "qcom/sm8350/slpi.mdt";
+\t\t\tstatus = "okay";
+
+\t\t\tglink-edge {
+\t\t\t\tinterrupts-extended = <0x2d 4 0 1>;
+\t\t\t\tmboxes = <0x2d 4 0>;
+\t\t\t\tlabel = "slpi";
+\t\t\t\tqcom,remote-pid = <3>;
+
+\t\t\t\tfastrpc {
+\t\t\t\t\tcompatible = "qcom,fastrpc";
+\t\t\t\t\tqcom,glink-channels = "fastrpcglink-apps-dsp";
+\t\t\t\t\tlabel = "sdsp";
+\t\t\t\t\tqcom,non-secure-domain;
+\t\t\t\t\t#address-cells = <1>;
+\t\t\t\t\t#size-cells = <0>;
+
+\t\t\t\t\tcompute-cb@1 {
+\t\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\t\treg = <1>;
+\t\t\t\t\t\tiommus = <0x29 0x0541 0>;
+\t\t\t\t\t};
+
+\t\t\t\t\tcompute-cb@2 {
+\t\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\t\treg = <2>;
+\t\t\t\t\t\tiommus = <0x29 0x0542 0>;
+\t\t\t\t\t};
+
+\t\t\t\t\tcompute-cb@3 {
+\t\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\t\treg = <3>;
+\t\t\t\t\t\tiommus = <0x29 0x0543 0>;
+\t\t\t\t\t};
+\t\t\t\t};
 \t\t\t};
 \t\t};
 
