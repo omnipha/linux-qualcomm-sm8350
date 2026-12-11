@@ -383,8 +383,8 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 
 \t\t\t\tldo7 {
 \t\t\t\t\tregulator-name = "vreg_l7b_2p96";
-\t\t\t\t\tregulator-min-microvolt = <2400000>;
-\t\t\t\t\tregulator-max-microvolt = <3008000>;
+\t\t\t\t\tregulator-min-microvolt = <2504000>;
+\t\t\t\t\tregulator-max-microvolt = <2952000>;
 \t\t\t\t\tregulator-initial-mode = <3>;
 \t\t\t\t\tphandle = <0x717>;
 \t\t\t\t};
@@ -551,6 +551,51 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t};
 
 """
+    ufs_ml_nodes = """\t\tufsphy-ml@1d87000 {
+\t\t\tcompatible = "qcom,sm8350-qmp-ufs-phy";
+\t\t\treg = <0x1d87000 0x1000>;
+\t\t\tclocks = <0x701 0x00 0x31 161 0x31 134>;
+\t\t\tclock-names = "ref", "ref_aux", "qref";
+\t\t\tpower-domains = <0x31 3>;
+\t\t\tresets = <0x730 0>;
+\t\t\treset-names = "ufsphy";
+\t\t\tvdda-phy-supply = <0x715>;
+\t\t\tvdda-pll-supply = <0x716>;
+\t\t\t#clock-cells = <1>;
+\t\t\t#phy-cells = <0>;
+\t\t\tstatus = "okay";
+\t\t\tphandle = <0x731>;
+\t\t};
+
+\t\tufshc-ml@1d84000 {
+\t\t\tcompatible = "qcom,sm8350-ufshc", "qcom,ufshc", "jedec,ufs-2.0";
+\t\t\treg = <0x1d84000 0x3000>;
+\t\t\tinterrupts = <0 265 4>;
+\t\t\tphys = <0x731>;
+\t\t\tphy-names = "ufsphy";
+\t\t\tlanes-per-direction = <2>;
+\t\t\t#reset-cells = <1>;
+\t\t\tresets = <0x31 25>;
+\t\t\treset-names = "rst";
+\t\t\treset-gpios = <0x93 203 1>;
+\t\t\tpower-domains = <0x31 3>;
+\t\t\tiommus = <0x29 0xe0 0>;
+\t\t\tdma-coherent;
+\t\t\tclock-names = "core_clk", "bus_aggr_clk", "iface_clk", "core_clk_unipro", "ref_clk", "tx_lane0_sync_clk", "rx_lane0_sync_clk", "rx_lane1_sync_clk";
+\t\t\tclocks = <0x31 155 0x31 16 0x31 154 0x31 170 0x701 0 0x31 168 0x31 164 0x31 166>;
+\t\t\tfreq-table-hz = <75000000 300000000 0 0 0 0 75000000 300000000 0 0 0 0 0 0 0 0>;
+\t\t\tvcc-supply = <0x717>;
+\t\t\tvcc-max-microamp = <800000>;
+\t\t\tvccq-supply = <0x719>;
+\t\t\tvccq-max-microamp = <900000>;
+\t\t\tvdd-hba-supply = <0x719>;
+\t\t\tstatus = "okay";
+\t\t\tphandle = <0x730>;
+\t\t};
+
+"""
+    dts = insert_before_node(dts, "/soc/ufshc@1d84000", ufs_ml_nodes)
+
     dts = insert_before_node(dts, "/soc/ssusb@a600000", usb_ml_nodes)
 
     return dts

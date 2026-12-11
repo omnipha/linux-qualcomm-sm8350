@@ -550,13 +550,13 @@
 	vccq-supply = <&vreg_l9b_1p2>;
 	vccq-max-microamp = <900000>;
 	vdd-hba-supply = <&vreg_l9b_1p2>;
-	status = "disabled";
+	status = "okay";
 };
 
 &ufs_mem_phy {
 	vdda-phy-supply = <&vreg_l5b_0p88>;
 	vdda-pll-supply = <&vreg_l6b_1p2>;
-	status = "disabled";
+	status = "okay";
 };
 
 &usb_1 {

@@ -102,15 +102,15 @@ Tracked in issue `#5` bring-up order:
 | Hardware block | Status | Measured evidence (`LE2123`, `7.3.8-g699c33af851f`, `2026-12-11`) |
 |---|---|---|
 | Core SoC (GCC, RPMh clk/regulators, PDC, TLMM, SMMU, SPMI/PMK8350 SDAM, `nvmem-reboot-mode`, `ramoops`) | Working | All probe `0`; `reboot_reason` fastboot return and `pstore/ramoops` verified |
-| UFS storage (`ufshc@1d84000`) | not measured | Disabled in initial hybrid DTB bring-up |
-| USB (`a6f8800.usb-ml`, `a600000.usb`, `88e3000.phy-ml`) | Partial (USB 2.0 peripheral gadget working; USB 3.x / host / PD / role-switch not measured) | `1d6b:0104` composite gadget (`ttyGS0` + `usb0` `172.16.42.1/24` + Dropbear SSH) verified via `fastboot boot` and flashed `boot_b` |
-| Display panel & backlight | Partial (`simpledrm` splash framebuffer probed; native MDSS/DSI panel & backlight not measured) | `simple-framebuffer e4d00000.framebuffer` (`1080x2412`) probes `0` (`/dev/dri/card0`, `fb0`) |
-| Touch | not measured | — |
-| Battery / charger / fuel gauge | not measured | — |
-| Thermal | not measured | — |
-| WLAN / BT (`ath11k`) | not measured | — |
-| Audio | not measured | — |
-| Modem / WWAN | not measured | — |
-| GPS | not measured | — |
-| Cameras | not measured | — |
-| Sensors (SLPI / ADSP) | not measured | — |
+| UFS storage (`ufshc@1d84000`, `ufsphy_mem@1d87000`, `#6`) | Working | `1d87000.ufsphy-ml` (`qcom-qmp-ufs-phy`) & `1d84000.ufshc-ml` (`ufshcd-qcom`, IOMMU group 1, 0 SMMU faults) probe `0`; SKhynix `HN8T15BZGKX016` enumerates all 6 LUNs (`sda` 232 GiB, `sdb`/`sdc` 8 MiB, `sdd`/`sdf` 32 MiB, `sde` 6 GiB) + RPMB (`0:0:0:49476`); GPT partitions (`super`, `userdata`, `persist`, `boot_b`, `vendor_boot_b`, `dtbo_b`, `vbmeta_b`) visible; full 201,326,592 B read-only SHA-256 of `/dev/sde55` (`vendor_boot_b`) matches host image `c63ebd71...` (`LE2123`, `7.3.8-g699c33af851f`, `2026-12-11`) |
+| USB (`a6f8800.usb-ml`, `a600000.usb`, `88e3000.phy-ml`, `#7`) | Partial (USB 2.0 peripheral gadget working; USB 3.x / host / PD / role-switch not measured) | `1d6b:0104` composite gadget (`ttyGS0` + `usb0` `172.16.42.1/24` + Dropbear SSH) verified via `fastboot boot` and flashed `boot_b` |
+| Display panel & backlight (`#8`) | Partial (`simpledrm` splash framebuffer probed; native MDSS/DSI panel & backlight not measured) | `simple-framebuffer e4d00000.framebuffer` (`1080x2412`) probes `0` (`/dev/dri/card0`, `fb0`) |
+| Touch (`#9`) | not measured | — |
+| Battery / charger / fuel gauge (`#10`) | not measured | — |
+| Thermal (`#11`) | not measured | — |
+| WLAN / BT (`ath11k`, `#12`) | not measured | — |
+| Audio (`#13`) | not measured | — |
+| Modem / WWAN (`#14`) | not measured | — |
+| GPS (`#15`) | not measured | — |
+| Cameras (`#16`) | not measured | — |
+| Sensors (SLPI / ADSP, `#17`) | not measured | — |
