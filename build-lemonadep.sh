@@ -342,6 +342,10 @@ prepare_initramfs() {
 	[ -f "${adsp_usb_src}" ] || { echo "ERROR: missing ${adsp_usb_src}" >&2; exit 1; }
 	install -m 0755 "${adsp_usb_src}" "${stage}/sbin/lemonadep-adsp-usb-recover.sh"
 
+	local udhcpc_hook_src="${REPO_ROOT}/Documentation/oneplus-lemonadep/lemonadep-udhcpc-hook"
+	[ -f "${udhcpc_hook_src}" ] || { echo "ERROR: missing ${udhcpc_hook_src}" >&2; exit 1; }
+	install -m 0755 "${udhcpc_hook_src}" "${stage}/sbin/lemonadep-udhcpc-hook"
+
 	build_reboot_bootloader_bin "${stage}/sbin/reboot-bootloader"
 
 	cat <<'EOF' > "${stage}/etc/passwd"
@@ -479,8 +483,13 @@ if [ -x /usr/sbin/dropbear ] || [ -x /sbin/dropbear ]; then
 	DB_BIN="/sbin/dropbear"
 	[ -x /usr/sbin/dropbear ] && DB_BIN="/usr/sbin/dropbear"
 	mkdir -p /etc/dropbear
-	"${DB_BIN}" -R -B -E -p 172.16.42.1:22 >/run/dropbear.log 2>&1 || true
-	log_msg "initramfs: dropbear started on 172.16.42.1:22"
+	if [ -s /root/.ssh/authorized_keys ]; then
+		"${DB_BIN}" -R -s -E -p 22 >/run/dropbear.log 2>&1 || true
+		log_msg "initramfs: dropbear started on 0.0.0.0:22 (key-only)"
+	else
+		"${DB_BIN}" -R -B -E -p 172.16.42.1:22 >/run/dropbear.log 2>&1 || true
+		log_msg "initramfs: dropbear started on 172.16.42.1:22"
+	fi
 fi
 
 waited=0

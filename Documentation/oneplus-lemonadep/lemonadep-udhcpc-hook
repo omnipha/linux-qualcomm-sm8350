@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# busybox udhcpc hook for OnePlus 9 Pro (LE2123, lemonadep) WLAN.
+# Keeps usb0 (172.16.42.0/24) untouched and installs the WLAN default route at metric 600.
+set -u
+
+case "${1:-}" in
+	deconfig)
+		ip addr flush dev "${interface}" scope global 2>/dev/null || true
+		;;
+	bound|renew)
+		ip addr flush dev "${interface}" scope global 2>/dev/null || true
+		ip addr add "${ip}/${mask}" dev "${interface}"
+		iw dev "${interface}" set power_save off 2>/dev/null || true
+		if [ -n "${router:-}" ]; then
+			for r in ${router}; do
+				ip route replace default via "${r}" dev "${interface}" metric 600 2>/dev/null || true
+			done
+		fi
+		if [ -n "${dns:-}" ]; then
+			tmp_res="/run/resolv.conf.wifi.$$"
+			: > "${tmp_res}"
+			for d in ${dns}; do
+				echo "nameserver ${d}" >> "${tmp_res}"
+			done
+			cat "${tmp_res}" > /etc/resolv.conf 2>/dev/null || true
+			rm -f "${tmp_res}"
+		fi
+		if [ "${1:-}" = "bound" ] && command -v systemctl >/dev/null 2>&1; then
+			if systemctl is-enabled systemd-timesyncd >/dev/null 2>&1; then
+				systemctl try-restart --no-block systemd-timesyncd >/dev/null 2>&1 || true
+			fi
+		fi
+		;;
+esac
+exit 0

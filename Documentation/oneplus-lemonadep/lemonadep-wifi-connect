@@ -1,0 +1,78 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Connect WCN6855 hw1.1 WLAN on OnePlus 9 Pro (LE2123, lemonadep) via wpa_supplicant + udhcpc.
+set -eu
+
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then
+	echo "Usage: lemonadep-wifi-connect <ssid> [<psk>]" >&2
+	exit 2
+fi
+
+ssid="$1"
+psk="${2:-}"
+
+iface=""
+for cand in /sys/class/net/wlp* /sys/class/net/wlan*; do
+	if [ -d "${cand}/wireless" ]; then
+		iface="${cand##*/}"
+		break
+	fi
+done
+if [ -z "${iface}" ]; then
+	echo "lemonadep-wifi-connect: no wireless interface found" >&2
+	exit 1
+fi
+
+conf="/run/wpa_supplicant-${iface}.conf"
+ctrl_dir="/run/wpa_supplicant"
+udhcpc_hook="/usr/local/sbin/lemonadep-udhcpc-hook"
+[ -x "${udhcpc_hook}" ] || udhcpc_hook="/sbin/lemonadep-udhcpc-hook"
+
+umask 077
+mkdir -p "${ctrl_dir}"
+: > "${conf}"
+chmod 0600 "${conf}"
+
+cat > "${conf}" <<'EOF'
+ctrl_interface=/run/wpa_supplicant
+update_config=0
+EOF
+
+if [ -n "${psk}" ]; then
+	printf '%s\n' "${psk}" | wpa_passphrase "${ssid}" | grep -v '^[[:space:]]*#psk=' >> "${conf}"
+else
+	python3 - "${ssid}" "${conf}" <<'PY'
+import sys
+ssid, path = sys.argv[1], sys.argv[2]
+escaped = ssid.replace("\\", "\\\\").replace('"', '\\"')
+with open(path, "a", encoding="utf-8") as f:
+    f.write(f'\nnetwork={{\n\tssid="{escaped}"\n\tkey_mgmt=NONE\n}}\n')
+PY
+fi
+
+rfkill unblock wifi >/dev/null 2>&1 || true
+pkill -f "wpa_supplicant.*-i[[:space:]]*${iface}" >/dev/null 2>&1 || true
+rm -f "${ctrl_dir}/${iface}"
+ip link set dev "${iface}" up
+iw dev "${iface}" set power_save off >/dev/null 2>&1 || true
+
+wpa_supplicant -B -i "${iface}" -c "${conf}" >/run/wpa_supplicant-"${iface}".log 2>&1
+
+i=0
+connected=0
+while [ "$i" -lt 50 ]; do
+	if wpa_cli -p "${ctrl_dir}" -i "${iface}" status 2>/dev/null | grep -q "^wpa_state=COMPLETED$"; then
+		connected=1
+		break
+	fi
+	sleep 0.5
+	i=$((i + 1))
+done
+
+if [ "${connected}" -ne 1 ]; then
+	echo "lemonadep-wifi-connect: failed to associate ${iface}" >&2
+	exit 1
+fi
+
+busybox udhcpc -i "${iface}" -n -q -t 8 -s "${udhcpc_hook}"
+ip -o -4 addr show dev "${iface}"
