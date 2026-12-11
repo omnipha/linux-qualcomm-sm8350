@@ -59,7 +59,7 @@
 		ranges;
 
 		stdout-path = "framebuffer0";
-		bootargs = "earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 console=ttyGS0 ignore_loglevel loglevel=8 initcall_debug printk.time=1 clk_ignore_unused pd_ignore_unused nokaslr";
+		bootargs = "earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 console=ttyGS0 loglevel=7 printk.time=1 clk_ignore_unused pd_ignore_unused nokaslr";
 
 		framebuffer0: framebuffer@e4d00000 {
 			compatible = "simple-framebuffer";

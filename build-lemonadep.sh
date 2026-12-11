@@ -34,7 +34,7 @@ KERNEL_IMAGE="${KERNEL_IMAGE:-Image}"
 BUSYBOX="${BUSYBOX:-}"
 DROPBEAR_DIR="${DROPBEAR_DIR:-}"
 SSH_AUTHORIZED_KEYS="${SSH_AUTHORIZED_KEYS:-}"
-DEFAULT_CMDLINE="earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 console=ttyGS0 ignore_loglevel loglevel=8 initcall_debug printk.time=1 clk_ignore_unused pd_ignore_unused nokaslr panic=5 oops=panic lemonadep_watchdog=600"
+DEFAULT_CMDLINE="earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 console=ttyGS0 loglevel=7 printk.time=1 clk_ignore_unused pd_ignore_unused nokaslr panic=5 oops=panic lemonadep_watchdog=600"
 CMDLINE="${CMDLINE:-${DEFAULT_CMDLINE}}"
 VENDOR_CMDLINE="${VENDOR_CMDLINE:-${DEFAULT_CMDLINE}}"
 

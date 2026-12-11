@@ -25,7 +25,7 @@ HEADER_V3_STRUCT = struct.Struct("<8s5I2048sI16sIIQ")
 
 DEFAULT_BOOTARGS = (
     "earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 "
-    "console=ttyGS0 ignore_loglevel loglevel=8 initcall_debug printk.time=1 "
+    "console=ttyGS0 loglevel=7 printk.time=1 "
     "clk_ignore_unused pd_ignore_unused nokaslr "
     "panic_on_no_udc=1 oops=panic panic=5 lemonadep_watchdog=600"
 )
