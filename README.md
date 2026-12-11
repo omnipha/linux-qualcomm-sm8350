@@ -20,7 +20,7 @@ The table lists every device tree in this tree. A device tree does not by itself
 
 | Device tree | Model | DT present | Measured |
 |---|---|---|---|
-| `sm8350-oneplus-lemonadep.dts` (planned) | `OnePlus 9 Pro 5G (LE2123, lemonadep)` | Not yet | No mainline boot attempted |
+| `sm8350-oneplus-lemonadep.dts` | `OnePlus 9 Pro 5G (LE2123, lemonadep)` | Yes | Build verified (`#2`); no mainline boot attempted yet |
 
 SoC facts (measured on the OnePlus 9 Pro via adb, 2026-12-11):
 
