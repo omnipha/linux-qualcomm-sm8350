@@ -215,6 +215,31 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tdrive-strength = <8>;
 \t\t\t\tbias-disable;
 \t\t\t\tphandle = <0x74f>;
+\t\t\t};
+
+\t\t\tqup-i2c4-ml-state {
+\t\t\t\tpins = "gpio20", "gpio21";
+\t\t\t\tfunction = "qup4";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x752>;
+\t\t\t};
+
+\t\t\tts-int-active-ml-state {
+\t\t\t\tpins = "gpio23";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <8>;
+\t\t\t\tbias-disable;
+\t\t\t\tinput-enable;
+\t\t\t\tphandle = <0x753>;
+\t\t\t};
+
+\t\t\tts-reset-active-ml-state {
+\t\t\t\tpins = "gpio22";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <8>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x754>;
 \t\t\t};"""
 
     def _tlmm(blk: str) -> str:
@@ -336,6 +361,16 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\tenable-active-high;
 \t\tregulator-boot-on;
 \t\tphandle = <0x74d>;
+\t};
+
+\ttouch-vcc-1p8-regulator {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "touch_vcc_1p8";
+\t\tregulator-min-microvolt = <1800000>;
+\t\tregulator-max-microvolt = <1800000>;
+\t\tgpio = <0x93 197 0>;
+\t\tenable-active-high;
+\t\tphandle = <0x751>;
 \t};
 
 """
@@ -542,6 +577,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tphandle = <0x71d>;
 \t\t\t\t};
 
+\t\t\t\tldo3 {
+\t\t\t\t\tregulator-name = "vreg_l3c_3p0";
+\t\t\t\t\tregulator-min-microvolt = <3008000>;
+\t\t\t\t\tregulator-max-microvolt = <3008000>;
+\t\t\t\t\tregulator-initial-mode = <3>;
+\t\t\t\t\tphandle = <0x750>;
+\t\t\t\t};
+
 \t\t\t\tldo8 {
 \t\t\t\t\tregulator-name = "vreg_l8c_1p8";
 \t\t\t\t\tregulator-min-microvolt = <1800000>;
@@ -597,6 +640,9 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/qcom,mdss_dsi_ctrl1@ae96000",
         "/soc/qcom,mdss_dsi_phy0@ae94900",
         "/soc/qcom,mdss_dsi_phy1@ae96900",
+        "/soc/qcom,gpi-dma@900000",
+        "/soc/qcom,qupv3_0_geni_se@9c0000",
+        "/soc/i2c@990000",
     ]:
         try:
             dts = replace_node_body(dts, disable_path, _stub_disabled)
@@ -911,6 +957,62 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t};
 
 """
+    qup0_ml_nodes = """\t\tdma-controller-ml@900000 {
+\t\t\tcompatible = "qcom,sm8350-gpi-dma", "qcom,sm6350-gpi-dma";
+\t\t\t#dma-cells = <3>;
+\t\t\treg = <0x900000 0x60000>;
+\t\t\tinterrupts = <0 244 4 0 245 4 0 246 4 0 247 4 0 248 4 0 249 4 0 250 4 0 251 4 0 252 4 0 253 4 0 254 4 0 255 4>;
+\t\t\tdma-channels = <12>;
+\t\t\tdma-channel-mask = <0x7e>;
+\t\t\tiommus = <0x29 0x5b6 0>;
+\t\t\tstatus = "okay";
+\t\t\tphandle = <0x755>;
+\t\t};
+
+\t\tgeniqup-ml@9c0000 {
+\t\t\tcompatible = "qcom,geni-se-qup";
+\t\t\treg = <0x9c0000 0x6000>;
+\t\t\tclock-names = "m-ahb", "s-ahb";
+\t\t\tclocks = <0x31 121 0x31 122>;
+\t\t\tiommus = <0x29 0x5a3 0>;
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <1>;
+\t\t\tranges;
+\t\t\tstatus = "okay";
+
+\t\t\ti2c-ml@990000 {
+\t\t\t\tcompatible = "qcom,geni-i2c";
+\t\t\t\treg = <0x990000 0x4000>;
+\t\t\t\tclock-names = "se";
+\t\t\t\tclocks = <0x31 85>;
+\t\t\t\tpinctrl-names = "default";
+\t\t\t\tpinctrl-0 = <0x752>;
+\t\t\t\tinterrupts = <0 605 4>;
+\t\t\t\tdmas = <0x755 0 4 3 0x755 1 4 3>;
+\t\t\t\tdma-names = "tx", "rx";
+\t\t\t\tclock-frequency = <400000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\ttouchscreen@4b {
+\t\t\t\t\tcompatible = "syna,s3908";
+\t\t\t\t\treg = <0x4b>;
+\t\t\t\t\tinterrupt-parent = <0x93>;
+\t\t\t\t\tinterrupts = <23 0x08>;
+\t\t\t\t\treset-gpios = <0x93 22 1>;
+\t\t\t\t\tenable-gpios = <0x93 31 0>;
+\t\t\t\t\tvdd-supply = <0x750>;
+\t\t\t\t\tvcc-supply = <0x751>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x753 0x754>;
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
+"""
+    dts = insert_before_node(dts, "/soc/qcom,qupv3_0_geni_se@9c0000", qup0_ml_nodes)
+
     dts = insert_before_node(dts, "/soc/qcom,mdss_mdp@ae00000", mdss_ml_nodes)
 
     dts = insert_before_node(dts, "/soc/ufshc@1d84000", ufs_ml_nodes)
