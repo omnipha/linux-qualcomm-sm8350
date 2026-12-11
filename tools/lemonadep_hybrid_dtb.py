@@ -1501,6 +1501,16 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\t\t#size-cells = <0>;
 \t\t\t\t\t\t\t#sound-dai-cells = <1>;
 \t\t\t\t\t\t\tphandle = <0x790>;
+
+\t\t\t\t\t\t\tdai@20 {
+\t\t\t\t\t\t\t\treg = <20>;
+\t\t\t\t\t\t\t\tqcom,sd-lines = <1>;
+\t\t\t\t\t\t\t};
+
+\t\t\t\t\t\t\tdai@21 {
+\t\t\t\t\t\t\t\treg = <21>;
+\t\t\t\t\t\t\t\tqcom,sd-lines = <0>;
+\t\t\t\t\t\t\t};
 \t\t\t\t\t\t};
 
 \t\t\t\t\t\tclock-controller {

@@ -445,6 +445,18 @@
 	status = "okay";
 };
 
+&q6afedai {
+	dai@20 {
+		reg = <TERTIARY_MI2S_RX>;
+		qcom,sd-lines = <1>;
+	};
+
+	dai@21 {
+		reg = <TERTIARY_MI2S_TX>;
+		qcom,sd-lines = <0>;
+	};
+};
+
 &i2c19 {
 	clock-frequency = <400000>;
 	status = "okay";
