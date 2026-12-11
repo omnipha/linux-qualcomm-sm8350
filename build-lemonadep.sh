@@ -338,6 +338,10 @@ prepare_initramfs() {
 	[ -f "${rbf_src}" ] || { echo "ERROR: missing ${rbf_src}" >&2; exit 1; }
 	install -m 0755 "${rbf_src}" "${stage}/sbin/lemonadep-reboot-fastboot"
 
+	local adsp_usb_src="${REPO_ROOT}/Documentation/oneplus-lemonadep/lemonadep-adsp-usb-recover.sh"
+	[ -f "${adsp_usb_src}" ] || { echo "ERROR: missing ${adsp_usb_src}" >&2; exit 1; }
+	install -m 0755 "${adsp_usb_src}" "${stage}/sbin/lemonadep-adsp-usb-recover.sh"
+
 	build_reboot_bootloader_bin "${stage}/sbin/reboot-bootloader"
 
 	cat <<'EOF' > "${stage}/etc/passwd"

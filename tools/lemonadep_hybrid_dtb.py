@@ -998,6 +998,92 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         lambda b: set_prop(b, "status", '\t\t\tstatus = "disabled";'),
     )
 
+    # Replace downstream /soc/qcom,pmic_glink with mainline SM8350 pmic-glink +
+    # usb-c-connector wired to usb@a600000 (role-switch) and phy-ml@88e8000
+    # (orientation-switch). Keep legacy child phandles (0xf3/0xf6/0x2a6) under a
+    # disabled sibling and repoint /__symbols__ so ABL dtbo_b overlays do not
+    # pollute the mainline pmic-glink node.
+    pmic_glink_ml = """\t\tqcom,pmic_glink {
+\t\t\tcompatible = "qcom,sm8350-pmic-glink", "qcom,pmic-glink";
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <0>;
+\t\t\torientation-gpios = <0x93 81 0>;
+
+\t\t\tconnector@0 {
+\t\t\t\tcompatible = "usb-c-connector";
+\t\t\t\treg = <0>;
+\t\t\t\tpower-role = "dual";
+\t\t\t\tdata-role = "dual";
+
+\t\t\t\tports {
+\t\t\t\t\t#address-cells = <1>;
+\t\t\t\t\t#size-cells = <0>;
+
+\t\t\t\t\tport@0 {
+\t\t\t\t\t\treg = <0>;
+
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tremote-endpoint = <0x722>;
+\t\t\t\t\t\t\tphandle = <0x724>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+
+\t\t\t\t\tport@1 {
+\t\t\t\t\t\treg = <1>;
+
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tremote-endpoint = <0x723>;
+\t\t\t\t\t\t\tphandle = <0x725>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
+\t\tqcom,pmic_glink_legacy_stubs {
+\t\t\tstatus = "disabled";
+
+\t\t\tqcom,battery_charger {
+\t\t\t\tstatus = "disabled";
+\t\t\t\tphandle = <0xf3>;
+\t\t\t};
+
+\t\t\tqcom,ucsi {
+\t\t\t\tstatus = "disabled";
+
+\t\t\t\tport {
+\t\t\t\t\tendpoint {
+\t\t\t\t\t\tphandle = <0xf6>;
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+
+\t\t\tqcom,altmode {
+\t\t\t\tstatus = "disabled";
+\t\t\t\t#altmode-cells = <0x01>;
+\t\t\t\tphandle = <0x2a6>;
+\t\t\t};
+\t\t};"""
+    dts = replace_node(dts, "/soc/qcom,pmic_glink", pmic_glink_ml)
+
+    def _pmic_glink_syms(blk: str) -> str:
+        return (
+            blk.replace(
+                '"/soc/qcom,pmic_glink/qcom,battery_charger"',
+                '"/soc/qcom,pmic_glink_legacy_stubs/qcom,battery_charger"',
+            )
+            .replace(
+                '"/soc/qcom,pmic_glink/qcom,ucsi/port/endpoint"',
+                '"/soc/qcom,pmic_glink_legacy_stubs/qcom,ucsi/port/endpoint"',
+            )
+            .replace(
+                '"/soc/qcom,pmic_glink/qcom,altmode"',
+                '"/soc/qcom,pmic_glink_legacy_stubs/qcom,altmode"',
+            )
+        )
+
+    dts = replace_node_body(dts, "/__symbols__", _pmic_glink_syms)
+
     # Convert /soc/qcom,qmp-aop@c300000 (phandle 0x02) to mainline qcom,sm8350-aoss-qmp
     # so ADSP remoteproc (qcom_q6v5_pas) can signal load-state via AOSS QMP.
     def _aoss_qmp(blk: str) -> str:
@@ -1053,6 +1139,29 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t#phy-cells = <0x01>;
 \t\t\torientation-switch;
 \t\t\tphandle = <0x721>;
+
+\t\t\tports {
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+
+\t\t\t\tport@0 {
+\t\t\t\t\treg = <0>;
+
+\t\t\t\t\tendpoint {
+\t\t\t\t\t\tremote-endpoint = <0x725>;
+\t\t\t\t\t\tphandle = <0x723>;
+\t\t\t\t\t};
+\t\t\t\t};
+
+\t\t\t\tport@1 {
+\t\t\t\t\treg = <1>;
+
+\t\t\t\t\tendpoint {
+\t\t\t\t\t\tremote-endpoint = <0x726>;
+\t\t\t\t\t\tphandle = <0x727>;
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
 \t\t};
 
 \t\tusb-ml@a6f8800 {
@@ -1087,6 +1196,29 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tsnps,dis_enblslpm_quirk;
 \t\t\t\tsnps,dis-u1-entry-quirk;
 \t\t\t\tsnps,dis-u2-entry-quirk;
+
+\t\t\t\tports {
+\t\t\t\t\t#address-cells = <1>;
+\t\t\t\t\t#size-cells = <0>;
+
+\t\t\t\t\tport@0 {
+\t\t\t\t\t\treg = <0>;
+
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tremote-endpoint = <0x724>;
+\t\t\t\t\t\t\tphandle = <0x722>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+
+\t\t\t\t\tport@1 {
+\t\t\t\t\t\treg = <1>;
+
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tremote-endpoint = <0x727>;
+\t\t\t\t\t\t\tphandle = <0x726>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+\t\t\t\t};
 \t\t\t};
 \t\t};
 
