@@ -1033,6 +1033,21 @@ config DRM_PANEL_SAMSUNG_S6E3HA8
 	    Samsung AMB577PX01 (found in the Samsung S9 smartphone)
 
 
+config DRM_PANEL_SAMSUNG_S6E3HC3
+	tristate "Samsung S6E3HC3 DSI command mode panel"
+	depends on GPIOLIB
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	select DRM_DISPLAY_HELPER
+	select DRM_DISPLAY_DSC_HELPER
+	help
+	  Say Y or M here if you want to enable support for the Samsung
+	  S6E3HC3 (AMB670YF01 / AMB670YF07) 1080x2412 10-bpc DSC command-mode
+	  MIPI DSI AMOLED panel (OnePlus 9 Pro 5G, realme GT 2 Pro), including
+	  backlight and high-brightness mode (hbm) control.
+
+
 config DRM_PANEL_SAMSUNG_S6E63J0X03
 	tristate "Samsung S6E63J0X03 DSI command mode panel"
 	depends on OF
