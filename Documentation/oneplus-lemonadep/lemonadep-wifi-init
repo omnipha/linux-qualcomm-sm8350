@@ -19,6 +19,7 @@ DHCP_HOOK="/usr/local/sbin/lemonadep-udhcpc-hook"
 [ -x "${DHCP_HOOK}" ] || DHCP_HOOK="/sbin/lemonadep-udhcpc-hook"
 
 if command -v modprobe >/dev/null 2>&1; then
+	modprobe pci-pwrctrl-pwrseq >/dev/null 2>&1 || true
 	modprobe ath11k_pci >/dev/null 2>&1 || true
 fi
 
