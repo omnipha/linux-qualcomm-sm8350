@@ -174,12 +174,68 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
     )
 
     # 2. /cpus: drop downstream power-domains that conflict with mainline PSCI idle
+    #    and convert 2-cell qcom,freq-domain = <0x04 domain 0x04> to 1-cell + clocks
+    #    so mainline qcom-cpufreq-hw binds all 3 CPU clusters and thermal cooling.
     def _clean_cpus(blk: str) -> str:
         blk = re.sub(r'(?m)^\t{3}power-domains = <[^>]+>;\n', "", blk)
         blk = re.sub(r'(?m)^\t{3}power-domain-names = "psci";\n', "", blk)
+        blk = re.sub(
+            r'(?m)^(\t{3}qcom,freq-domain = <0x04 )(0x0[0-2]) 0x04>;\n',
+            r'\1\2>;\n\t\t\tclocks = <0x04 \2>;\n',
+            blk,
+        )
         return blk
 
     dts = replace_node_body(dts, "/cpus", _clean_cpus)
+
+    # 2b. /soc/qcom,cpufreq-hw (phandle 0x04): switch to mainline qcom,sm8350-cpufreq-epss
+    #     while keeping qcom,cpu-isolation child nodes intact for dtbo_b[0] fixups.
+    def _cpufreq(blk: str) -> str:
+        blk = set_prop(
+            blk,
+            "compatible",
+            '\t\t\tcompatible = "qcom,sm8350-cpufreq-epss", "qcom,cpufreq-epss";',
+        )
+        blk = set_prop(blk, "clocks", "\t\t\tclocks = <0x701 0x00 0x31 35>;")
+        blk = set_prop(blk, "clock-names", '\t\t\tclock-names = "xo", "alternate";')
+        blk = set_prop(
+            blk,
+            "interrupt-names",
+            '\t\t\tinterrupt-names = "dcvsh-irq-0", "dcvsh-irq-1", "dcvsh-irq-2";',
+        )
+        blk = set_prop(
+            blk,
+            "#freq-domain-cells",
+            "\t\t\t#freq-domain-cells = <1>;\n\t\t\t#clock-cells = <1>;",
+        )
+        blk = del_prop(blk, "qcom,lut-row-size")
+        blk = del_prop(blk, "qcom,skip-enable-check")
+        return blk
+
+    dts = replace_node_body(dts, "/soc/qcom,cpufreq-hw", _cpufreq)
+
+    # 2c. /soc/tsens@c222000 (phandle 0x4a) & /soc/tsens@c223000 (phandle 0x42):
+    #     switch to mainline qcom,sm8350-tsens with TM-first reg order and PDC uplow/critical IRQs.
+    def _tsens0(blk: str) -> str:
+        blk = set_prop(blk, "compatible", '\t\t\tcompatible = "qcom,sm8350-tsens", "qcom,tsens-v2";')
+        blk = set_prop(blk, "reg", "\t\t\treg = <0xc263000 0x1ff 0xc222000 0x08>;")
+        blk = del_prop(blk, "reg-names")
+        blk = set_prop(blk, "#qcom,sensors", "\t\t\t#qcom,sensors = <15>;")
+        blk = set_prop(blk, "interrupts-extended", "\t\t\tinterrupts-extended = <0x2a 26 4 0x2a 28 4>;")
+        blk = set_prop(blk, "interrupt-names", '\t\t\tinterrupt-names = "uplow", "critical";')
+        return blk
+
+    def _tsens1(blk: str) -> str:
+        blk = set_prop(blk, "compatible", '\t\t\tcompatible = "qcom,sm8350-tsens", "qcom,tsens-v2";')
+        blk = set_prop(blk, "reg", "\t\t\treg = <0xc265000 0x1ff 0xc223000 0x08>;")
+        blk = del_prop(blk, "reg-names")
+        blk = set_prop(blk, "#qcom,sensors", "\t\t\t#qcom,sensors = <14>;")
+        blk = set_prop(blk, "interrupts-extended", "\t\t\tinterrupts-extended = <0x2a 27 4 0x2a 29 4>;")
+        blk = set_prop(blk, "interrupt-names", '\t\t\tinterrupt-names = "uplow", "critical";')
+        return blk
+
+    dts = replace_node_body(dts, "/soc/tsens@c222000", _tsens0)
+    dts = replace_node_body(dts, "/soc/tsens@c223000", _tsens1)
 
     # 3. /firmware/scm: use mainline SM8350 compatible, drop qcom,dload-mode
     def _scm(blk: str) -> str:
@@ -1068,6 +1124,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t#size-cells = <0x00>;
 \t\t\t\t\tinterrupts = <0x00 0x31 0x00 0x01>;
 \t\t\t\t\t#io-channel-cells = <0x01>;
+\t\t\t\t\tphandle = <0x757>;
 
 \t\t\t\t\tchannel@0 {
 \t\t\t\t\t\treg = <0x00>;
@@ -1124,6 +1181,40 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t};
 \t\t\t\t};
 \t\t\t};
+
+\t\t\tqcom,pm8350@1 {
+\t\t\t\tcompatible = "qcom,spmi-pmic";
+\t\t\t\treg = <0x01 0x00>;
+\t\t\t\t#address-cells = <0x01>;
+\t\t\t\t#size-cells = <0x00>;
+
+\t\t\t\ttemp-alarm-ml@a00 {
+\t\t\t\t\tcompatible = "qcom,spmi-temp-alarm";
+\t\t\t\t\treg = <0xa00>;
+\t\t\t\t\tinterrupts = <0x01 0x0a 0x00 0x03>;
+\t\t\t\t\t#thermal-sensor-cells = <0x00>;
+\t\t\t\t\tio-channels = <0x757 0x103>;
+\t\t\t\t\tio-channel-names = "thermal";
+\t\t\t\t\tphandle = <0x758>;
+\t\t\t\t};
+\t\t\t};
+
+\t\t\tqcom,pm8350b@3 {
+\t\t\t\tcompatible = "qcom,spmi-pmic";
+\t\t\t\treg = <0x03 0x00>;
+\t\t\t\t#address-cells = <0x01>;
+\t\t\t\t#size-cells = <0x00>;
+
+\t\t\t\ttemp-alarm-ml@a00 {
+\t\t\t\t\tcompatible = "qcom,spmi-temp-alarm";
+\t\t\t\t\treg = <0xa00>;
+\t\t\t\t\tinterrupts = <0x03 0x0a 0x00 0x03>;
+\t\t\t\t\t#thermal-sensor-cells = <0x00>;
+\t\t\t\t\tio-channels = <0x757 0x303>;
+\t\t\t\t\tio-channel-names = "thermal";
+\t\t\t\t\tphandle = <0x759>;
+\t\t\t\t};
+\t\t\t};
 """
 
     def _add_pmk8350_adc(blk: str) -> str:
@@ -1131,6 +1222,98 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         return blk[:close] + pmk8350_adc_ml + blk[close:]
 
     dts = replace_node_body(dts, "/soc/qcom,spmi@c440000", _add_pmk8350_adc)
+
+    # 11. Root /thermal-zones matching upstream sm8350.dtsi (TSENS0 0..14, TSENS1 0..13,
+    #     PM8350 & PM8350B die temp-alarm) with CPU frequency cooling maps bound to
+    #     Silver (cpu0..3: 0x10..0x13), Gold (cpu4..6: 0x14..0x16), and Prime (cpu7: 0x17).
+    tz_lines = ["\tthermal-zones {"]
+    next_ph = 0x760
+
+    def _add_cpu_tz(name: str, sensor_ph: int, ch: int, cpus: list[int]) -> None:
+        nonlocal next_ph
+        t0 = next_ph
+        next_ph += 1
+        cdevs = ", ".join(f"<{hex(c)} 0xffffffff 0xffffffff>" for c in cpus)
+        tz_lines.append(f"""\t\t{name} {{
+\t\t\tpolling-delay-passive = <250>;
+\t\t\tthermal-sensors = <{hex(sensor_ph)} {ch}>;
+\t\t\ttrips {{
+\t\t\t\ttrip-point0 {{
+\t\t\t\t\ttemperature = <90000>;
+\t\t\t\t\thysteresis = <2000>;
+\t\t\t\t\ttype = "passive";
+\t\t\t\t\tphandle = <{hex(t0)}>;
+\t\t\t\t}};
+\t\t\t\tcpu-crit {{
+\t\t\t\t\ttemperature = <110000>;
+\t\t\t\t\thysteresis = <1000>;
+\t\t\t\t\ttype = "critical";
+\t\t\t\t}};
+\t\t\t}};
+\t\t\tcooling-maps {{
+\t\t\t\tmap0 {{
+\t\t\t\t\ttrip = <{hex(t0)}>;
+\t\t\t\t\tcooling-device = {cdevs};
+\t\t\t\t}};
+\t\t\t}};
+\t\t}};""")
+
+    def _add_simple_tz(name: str, sensor_spec: str, crit_mc: int = 115000) -> None:
+        tz_lines.append(f"""\t\t{name} {{
+\t\t\tpolling-delay-passive = <250>;
+\t\t\tthermal-sensors = <{sensor_spec}>;
+\t\t\ttrips {{
+\t\t\t\ttrip-crit {{
+\t\t\t\t\ttemperature = <{crit_mc}>;
+\t\t\t\t\thysteresis = <1000>;
+\t\t\t\t\ttype = "critical";
+\t\t\t\t}};
+\t\t\t}};
+\t\t}};""")
+
+    silver = [0x10, 0x11, 0x12, 0x13]
+    gold = [0x14, 0x15, 0x16]
+    prime = [0x17]
+
+    _add_simple_tz("aoss0-thermal", "0x4a 0")
+    for i, ch in enumerate([1, 2, 3, 4]):
+        _add_cpu_tz(f"cpu{i}-thermal", 0x4a, ch, silver)
+    _add_simple_tz("cluster0-thermal", "0x4a 5", 110000)
+    _add_simple_tz("cluster1-thermal", "0x4a 6", 110000)
+    for name, ch, grp in [
+        ("cpu4-top-thermal", 7, gold),
+        ("cpu5-top-thermal", 8, gold),
+        ("cpu6-top-thermal", 9, gold),
+        ("cpu7-top-thermal", 10, prime),
+        ("cpu4-bottom-thermal", 11, gold),
+        ("cpu5-bottom-thermal", 12, gold),
+        ("cpu6-bottom-thermal", 13, gold),
+        ("cpu7-bottom-thermal", 14, prime),
+    ]:
+        _add_cpu_tz(name, 0x4a, ch, grp)
+
+    for name, ch in [
+        ("aoss1-thermal", 0),
+        ("gpu-top-thermal", 1),
+        ("gpu-bottom-thermal", 2),
+        ("nspss1-thermal", 3),
+        ("nspss2-thermal", 4),
+        ("nspss3-thermal", 5),
+        ("video-thermal", 6),
+        ("mem-thermal", 7),
+        ("modem1-top-thermal", 8),
+        ("modem2-top-thermal", 9),
+        ("modem3-top-thermal", 10),
+        ("modem4-top-thermal", 11),
+        ("camera-top-thermal", 12),
+        ("cam-bottom-thermal", 13),
+    ]:
+        _add_simple_tz(name, f"0x42 {ch}")
+
+    _add_simple_tz("pm8350-thermal", "0x758", 115000)
+    _add_simple_tz("pm8350b-thermal", "0x759", 115000)
+    tz_lines.append("\t};\n\n")
+    dts = insert_before_node(dts, "/soc", "\n".join(tz_lines))
 
     dts = insert_before_node(dts, "/soc/qcom,mdss_mdp@ae00000", mdss_ml_nodes)
 
