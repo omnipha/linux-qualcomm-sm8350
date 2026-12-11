@@ -18,6 +18,7 @@
 #include <linux/sysfs.h>
 
 #include <drm/display/drm_dsc.h>
+#include <drm/display/drm_dsc_helper.h>
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
@@ -631,7 +632,16 @@ static int s6e3hc3_probe(struct mipi_dsi_device *dsi)
 	ctx->dsc.bits_per_component = 10;
 	ctx->dsc.bits_per_pixel = 8 << 4;
 	ctx->dsc.block_pred_enable = true;
-	/* Match the panel's 0x9e PPS (byte 27 = 0x0e) so DPU uses the same RC params. */
+	/*
+	 * Both AMB670YF01 (DSC 1.1 SCR1, qcom,mdss-dsc-scr-version = <1>) and
+	 * AMB670YF07 (DSC 1.2) use the DSC 1.2 4:4:4 RC range table and
+	 * first_line_bpg_offset = 14 (0x0e) in their 0x9e PPS payload.
+	 */
+	ret = drm_dsc_setup_rc_params(&ctx->dsc, DRM_DSC_1_2_444);
+	if (ret < 0) {
+		drm_panel_remove(&ctx->panel);
+		return dev_err_probe(dev, ret, "Failed to setup DSC RC params\n");
+	}
 	ctx->dsc.first_line_bpg_offset = 14;
 
 	ret = devm_mipi_dsi_attach(dev, dsi);
