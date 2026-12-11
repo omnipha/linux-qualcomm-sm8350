@@ -27,7 +27,8 @@ DEFAULT_BOOTARGS = (
     "earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 "
     "console=ttyGS0 loglevel=7 printk.time=1 "
     "clk_ignore_unused pd_ignore_unused nokaslr "
-    "panic_on_no_udc=1 oops=panic panic=5 lemonadep_watchdog=600"
+    "qcom_scm.download_mode=0 panic_on_no_udc=1 oops=panic panic=5 "
+    "lemonadep_watchdog=600"
 )
 
 
@@ -247,10 +248,12 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
     dts = replace_node_body(dts, "/soc/tsens@c222000", _tsens0)
     dts = replace_node_body(dts, "/soc/tsens@c223000", _tsens1)
 
-    # 3. /firmware/scm: use mainline SM8350 compatible, drop qcom,dload-mode
+    # 3. /firmware/scm: use mainline SM8350 compatible and preserve
+    #    qcom,dload-mode (<0x03 0x13000> = TCSR 0x01fd3000) so qcom_scm_probe()
+    #    explicitly clears download mode via SCM IO RMW when
+    #    qcom_scm.download_mode=0 is active (issue #20).
     def _scm(blk: str) -> str:
         blk = set_prop(blk, "compatible", '\t\t\tcompatible = "qcom,scm-sm8350", "qcom,scm";')
-        blk = del_prop(blk, "qcom,dload-mode")
         return blk
 
     dts = replace_node_body(dts, "/firmware/scm", _scm)
