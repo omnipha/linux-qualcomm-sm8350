@@ -131,12 +131,13 @@ def main() -> int:
         raise ValueError("no FDT found in stock DTB region")
 
     off0, size0 = blobs[0]
-    if len(new_dtb) <= size0:
-        new_region = pad_fdt_to_size(new_dtb, size0) + region[off0 + size0:]
-        mode_msg = f"dtb#0 replaced in place, padded {len(new_dtb)} -> {size0} B"
+    slot0 = blobs[1][0] - off0 if len(blobs) > 1 else size0
+    if len(new_dtb) <= slot0:
+        new_region = pad_fdt_to_size(new_dtb, slot0) + region[off0 + slot0:]
+        mode_msg = f"dtb#0 replaced in place, padded {len(new_dtb)} -> {slot0} B"
     else:
-        new_region = new_dtb + region[off0 + size0:]
-        mode_msg = f"dtb#0 grown {size0} -> {len(new_dtb)} B (dtb#1.. shifted)"
+        new_region = new_dtb + region[off0 + slot0:]
+        mode_msg = f"dtb#0 grown {slot0} -> {len(new_dtb)} B (dtb#1.. shifted)"
 
     header = bytearray(stock[:info["header_size"]])
     struct.pack_into("<I", header, DTB_SIZE_FIELD_OFFSET, len(new_region))
