@@ -2560,6 +2560,42 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tbias-bus-hold;
 \t\t\t\t};
 \t\t\t};
+
+\t\t\tdmic01-active-state {
+\t\t\t\tphandle = <0x7d9>;
+
+\t\t\t\tclk-pins {
+\t\t\t\t\tpins = "gpio6";
+\t\t\t\t\tfunction = "dmic1_clk";
+\t\t\t\t\tdrive-strength = <8>;
+\t\t\t\t\toutput-high;
+\t\t\t\t};
+
+\t\t\t\tdata-pins {
+\t\t\t\t\tpins = "gpio7";
+\t\t\t\t\tfunction = "dmic1_data";
+\t\t\t\t\tdrive-strength = <8>;
+\t\t\t\t\tinput-enable;
+\t\t\t\t};
+\t\t\t};
+
+\t\t\tdmic23-active-state {
+\t\t\t\tphandle = <0x7da>;
+
+\t\t\t\tclk-pins {
+\t\t\t\t\tpins = "gpio8";
+\t\t\t\t\tfunction = "dmic2_clk";
+\t\t\t\t\tdrive-strength = <8>;
+\t\t\t\t\toutput-high;
+\t\t\t\t};
+
+\t\t\t\tdata-pins {
+\t\t\t\t\tpins = "gpio9";
+\t\t\t\t\tfunction = "dmic2_data";
+\t\t\t\t\tdrive-strength = <8>;
+\t\t\t\t\tinput-enable;
+\t\t\t\t};
+\t\t\t};
 \t\t};
 
 \t\tclock-controller-ml@3300000 {
@@ -2572,6 +2608,8 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\tcodec-ml@3370000 {
 \t\t\tcompatible = "qcom,sc7280-lpass-va-macro";
 \t\t\treg = <0x3370000 0x1000>;
+\t\t\tpinctrl-names = "default";
+\t\t\tpinctrl-0 = <0x7d9 0x7da>;
 \t\t\tclocks = <0x791 56 1 0x791 102 1 0x791 103 1>;
 \t\t\tclock-names = "mclk", "macro", "dcodec";
 \t\t\tqcom,dmic-sample-rate = <600000>;
@@ -3028,6 +3066,24 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t"TX DMIC3", "MIC BIAS3",
 \t\t\t"TX DMIC4", "MIC BIAS4",
 \t\t\t"TX DMIC5", "MIC BIAS4",
+\t\t\t"TX DMIC0", "VA DMIC0",
+\t\t\t"TX DMIC1", "VA DMIC1",
+\t\t\t"TX DMIC2", "VA DMIC2",
+\t\t\t"TX DMIC3", "VA DMIC3",
+\t\t\t"TX DMIC4", "VA DMIC4",
+\t\t\t"TX DMIC5", "VA DMIC5",
+\t\t\t"VA DMIC0", "VA_MCLK",
+\t\t\t"VA DMIC1", "VA_MCLK",
+\t\t\t"VA DMIC2", "VA_MCLK",
+\t\t\t"VA DMIC3", "VA_MCLK",
+\t\t\t"VA DMIC4", "VA_MCLK",
+\t\t\t"VA DMIC5", "VA_MCLK",
+\t\t\t"VA DMIC0", "MIC BIAS3",
+\t\t\t"VA DMIC1", "MIC BIAS1",
+\t\t\t"VA DMIC2", "MIC BIAS1",
+\t\t\t"VA DMIC3", "MIC BIAS3",
+\t\t\t"VA DMIC4", "MIC BIAS4",
+\t\t\t"VA DMIC5", "MIC BIAS4",
 \t\t\t"IN1_HPHL", "HPHL_OUT",
 \t\t\t"IN2_HPHR", "HPHR_OUT",
 \t\t\t"IN3_AUX", "AUX_OUT",

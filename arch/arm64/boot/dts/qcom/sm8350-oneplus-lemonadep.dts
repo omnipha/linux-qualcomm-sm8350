@@ -557,6 +557,8 @@
 };
 
 &vamacro {
+	pinctrl-names = "default";
+	pinctrl-0 = <&dmic01_active>, <&dmic23_active>;
 	qcom,dmic-sample-rate = <600000>;
 	vdd-micb-supply = <&vreg_s10b_1p8>;
 	status = "okay";
@@ -596,6 +598,24 @@
 		"TX DMIC3", "MIC BIAS3",
 		"TX DMIC4", "MIC BIAS4",
 		"TX DMIC5", "MIC BIAS4",
+		"TX DMIC0", "VA DMIC0",
+		"TX DMIC1", "VA DMIC1",
+		"TX DMIC2", "VA DMIC2",
+		"TX DMIC3", "VA DMIC3",
+		"TX DMIC4", "VA DMIC4",
+		"TX DMIC5", "VA DMIC5",
+		"VA DMIC0", "VA_MCLK",
+		"VA DMIC1", "VA_MCLK",
+		"VA DMIC2", "VA_MCLK",
+		"VA DMIC3", "VA_MCLK",
+		"VA DMIC4", "VA_MCLK",
+		"VA DMIC5", "VA_MCLK",
+		"VA DMIC0", "MIC BIAS3",
+		"VA DMIC1", "MIC BIAS1",
+		"VA DMIC2", "MIC BIAS1",
+		"VA DMIC3", "MIC BIAS3",
+		"VA DMIC4", "MIC BIAS4",
+		"VA DMIC5", "MIC BIAS4",
 		"IN1_HPHL", "HPHL_OUT",
 		"IN2_HPHR", "HPHR_OUT",
 		"IN3_AUX", "AUX_OUT",
