@@ -91,7 +91,7 @@ def find_node_span(text: str, path: str) -> tuple[int, int]:
     for depth_idx, part in enumerate(parts, start=1):
         sub = text[cur_start:cur_end]
         indent = "\t" * depth_idx
-        pat = re.compile(rf'(?m)^{indent}{re.escape(part)}\s*\{{')
+        pat = re.compile(rf'(?m)^{indent}(?:[A-Za-z0-9_]+:\s*)*{re.escape(part)}\s*\{{')
         m = pat.search(sub)
         if not m:
             raise KeyError(f"Node '{part}' not found while resolving '{path}'")
