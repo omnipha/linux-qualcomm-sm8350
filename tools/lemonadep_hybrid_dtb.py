@@ -1108,6 +1108,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tregulator-always-on;
 \t\t\t\t};
 
+\t\t\t\tldo9 {
+\t\t\t\t\tregulator-name = "vreg_l9c_2p96";
+\t\t\t\t\tregulator-min-microvolt = <2800000>;
+\t\t\t\t\tregulator-max-microvolt = <3008000>;
+\t\t\t\t\tregulator-initial-mode = <3>;
+\t\t\t\t\tphandle = <0x7e1>;
+\t\t\t\t};
+
 \t\t\t\tldo11 {
 \t\t\t\t\tregulator-name = "vreg_l11c_2p96";
 \t\t\t\t\tregulator-min-microvolt = <3000000>;
@@ -1968,6 +1976,13 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tclock-frequency = <400000>;
 \t\t\t\t#address-cells = <1>;
 \t\t\t\t#size-cells = <0>;
+
+\t\t\t\tcamera-lens@c {
+\t\t\t\t\tcompatible = "asahi-kasei,ak7377";
+\t\t\t\t\treg = <0x0c>;
+\t\t\t\t\tvdd-supply = <0x7e1>;
+\t\t\t\t\tvio-supply = <0x7cd>;
+\t\t\t\t};
 \t\t\t};
 
 \t\t\ti2c-bus@1 {
@@ -2048,6 +2063,13 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tclock-frequency = <400000>;
 \t\t\t\t#address-cells = <1>;
 \t\t\t\t#size-cells = <0>;
+
+\t\t\t\tcamera-lens@f {
+\t\t\t\t\tcompatible = "asahi-kasei,ak7377";
+\t\t\t\t\treg = <0x0f>;
+\t\t\t\t\tvdd-supply = <0x7cc>;
+\t\t\t\t\tvio-supply = <0x7cd>;
+\t\t\t\t};
 \t\t\t};
 
 \t\t\ti2c-bus@1 {
