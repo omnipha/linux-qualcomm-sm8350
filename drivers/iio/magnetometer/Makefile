@@ -26,6 +26,7 @@ obj-$(CONFIG_IIO_ST_MAGN_I2C_3AXIS) += st_magn_i2c.o
 obj-$(CONFIG_IIO_ST_MAGN_SPI_3AXIS) += st_magn_spi.o
 
 obj-$(CONFIG_INFINEON_TLV493D)		+= tlv493d.o
+obj-$(CONFIG_IST8801)			+= ist8801.o
 
 obj-$(CONFIG_QMC5883L)			+= qmc5883l.o
 obj-$(CONFIG_QMC6308)			+= qmc6308.o

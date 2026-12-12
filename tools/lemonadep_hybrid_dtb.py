@@ -542,6 +542,24 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tbias-disable;
 \t\t\t\tinput-enable;
 \t\t\t\tphandle = <0x7d5>;
+\t\t\t};
+
+\t\t\thall-up-irq-ml-state {
+\t\t\t\tpins = "gpio50";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tinput-enable;
+\t\t\t\tphandle = <0x7d7>;
+\t\t\t};
+
+\t\t\thall-down-irq-ml-state {
+\t\t\t\tpins = "gpio51";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tinput-enable;
+\t\t\t\tphandle = <0x7d8>;
 \t\t\t};"""
 
     def _tlmm(blk: str) -> str:
@@ -1041,6 +1059,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tregulator-max-microvolt = <3008000>;
 \t\t\t\t\tregulator-initial-mode = <3>;
 \t\t\t\t\tphandle = <0x750>;
+\t\t\t\t};
+
+\t\t\t\tldo7 {
+\t\t\t\t\tregulator-name = "vreg_l7c_3p0";
+\t\t\t\t\tregulator-min-microvolt = <3008000>;
+\t\t\t\t\tregulator-max-microvolt = <3008000>;
+\t\t\t\t\tregulator-initial-mode = <3>;
+\t\t\t\t\tphandle = <0x7d6>;
 \t\t\t\t};
 
 \t\t\t\tldo8 {
@@ -2144,6 +2170,54 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tfirmware-gpios = <0x93 86 0>;
 \t\t\t\t\tpinctrl-names = "default";
 \t\t\t\t\tpinctrl-0 = <0x7ae>;
+\t\t\t\t};
+
+\t\t\t\thall@19 {
+\t\t\t\t\tcompatible = "isentek,ist8801";
+\t\t\t\t\treg = <0x19>;
+\t\t\t\t\tlabel = "hall-up";
+\t\t\t\t\tvdd-supply = <0x7d6>;
+\t\t\t\t\tvio-supply = <0x70a>;
+\t\t\t\t\tinterrupt-parent = <0x93>;
+\t\t\t\t\tinterrupts = <50 2>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7d7>;
+\t\t\t\t};
+
+\t\t\t\thall@18 {
+\t\t\t\t\tcompatible = "isentek,ist8801";
+\t\t\t\t\treg = <0x18>;
+\t\t\t\t\tlabel = "hall-down";
+\t\t\t\t\tvdd-supply = <0x7d6>;
+\t\t\t\t\tvio-supply = <0x70a>;
+\t\t\t\t\tinterrupt-parent = <0x93>;
+\t\t\t\t\tinterrupts = <51 2>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7d8>;
+\t\t\t\t};
+
+\t\t\t\thall@d {
+\t\t\t\t\tcompatible = "magnachip,mxm1120";
+\t\t\t\t\treg = <0x0d>;
+\t\t\t\t\tlabel = "hall-up";
+\t\t\t\t\tvdd-supply = <0x7d6>;
+\t\t\t\t\tvio-supply = <0x70a>;
+\t\t\t\t\tinterrupt-parent = <0x93>;
+\t\t\t\t\tinterrupts = <50 2>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7d7>;
+\t\t\t\t};
+
+\t\t\t\thall@c {
+\t\t\t\t\tcompatible = "magnachip,mxm1120";
+\t\t\t\t\treg = <0x0c>;
+\t\t\t\t\tlabel = "hall-down";
+\t\t\t\t\tvdd-supply = <0x7d6>;
+\t\t\t\t\tvio-supply = <0x70a>;
+\t\t\t\t\tinterrupt-parent = <0x93>;
+\t\t\t\t\tinterrupts = <51 2>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7d8>;
 \t\t\t\t};
 \t\t\t};
 

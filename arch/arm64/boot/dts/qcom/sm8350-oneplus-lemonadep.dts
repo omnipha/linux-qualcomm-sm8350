@@ -1113,6 +1113,54 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&nfc_default_state>;
 	};
+
+	hall@19 {
+		compatible = "isentek,ist8801";
+		reg = <0x19>;
+		label = "hall-up";
+		vdd-supply = <&vreg_l7c_3p0>;
+		vio-supply = <&vreg_s10b_1p8>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <50 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hall_up_irq_default>;
+	};
+
+	hall@18 {
+		compatible = "isentek,ist8801";
+		reg = <0x18>;
+		label = "hall-down";
+		vdd-supply = <&vreg_l7c_3p0>;
+		vio-supply = <&vreg_s10b_1p8>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <51 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hall_down_irq_default>;
+	};
+
+	hall@d {
+		compatible = "magnachip,mxm1120";
+		reg = <0x0d>;
+		label = "hall-up";
+		vdd-supply = <&vreg_l7c_3p0>;
+		vio-supply = <&vreg_s10b_1p8>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <50 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hall_up_irq_default>;
+	};
+
+	hall@c {
+		compatible = "magnachip,mxm1120";
+		reg = <0x0c>;
+		label = "hall-down";
+		vdd-supply = <&vreg_l7c_3p0>;
+		vio-supply = <&vreg_s10b_1p8>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <51 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hall_down_irq_default>;
+	};
 };
 
 &i2c17 {
@@ -1270,6 +1318,22 @@
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
+		input-enable;
+	};
+
+	hall_up_irq_default: hall-up-irq-default-state {
+		pins = "gpio50";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
+	hall_down_irq_default: hall-down-irq-default-state {
+		pins = "gpio51";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
 		input-enable;
 	};
 

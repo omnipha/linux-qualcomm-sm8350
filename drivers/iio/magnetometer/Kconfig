@@ -67,6 +67,16 @@ config ALS31300
 	  To compile this driver as a module, choose M here: the
 	  module will be called als31300.
 
+config IST8801
+	tristate "iSentek IST8801 / MagnaChip MXM1120 I2C Hall sensor"
+	depends on I2C
+	help
+	  Say Y here to build support for the iSentek IST8801 and
+	  MagnaChip MXM1120 1-axis I2C digital Hall-effect sensors.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called ist8801.
+
 config BMC150_MAGN
 	tristate
 	select IIO_BUFFER
