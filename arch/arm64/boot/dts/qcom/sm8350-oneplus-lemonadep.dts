@@ -218,6 +218,46 @@
 		enable-active-high;
 	};
 
+	cam_vreg_vana_front: cam-vana-front-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vana_front";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		vin-supply = <&vreg_bob>;
+		gpio = <&tlmm 97 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	cam_vreg_vana_mono: cam-vana-mono-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vana_mono";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		vin-supply = <&vreg_bob>;
+		gpio = <&tlmm 66 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	cam_vreg_vana_uw: cam-vana-uw-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vana_uw";
+		regulator-min-microvolt = <1860000>;
+		regulator-max-microvolt = <1860000>;
+		vin-supply = <&vreg_s1c_1p86>;
+		gpio = <&tlmm 195 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	cam_vreg_vdig_uw: cam-vdig-uw-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vdig_uw";
+		regulator-min-microvolt = <1050000>;
+		regulator-max-microvolt = <1050000>;
+		vin-supply = <&vreg_bob>;
+		gpio = <&pm8350c_gpios 3 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
 	vph_pwr: vph-pwr-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "vph_pwr";
@@ -1337,4 +1377,176 @@
 
 &usb_1_qmpphy_out {
 	remote-endpoint = <&pmic_glink_ss_in>;
+};
+
+&qupv3_id_1 {
+	status = "okay";
+};
+
+&i2c13 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	pm8008i: pmic@8 {
+		compatible = "qcom,pm8008";
+		reg = <0x08>;
+		reset-gpios = <&tlmm 33 GPIO_ACTIVE_LOW>;
+
+		vdd-l1-l2-supply = <&vreg_s12b_1p25>;
+		vdd-l3-l4-supply = <&vreg_bob>;
+		vdd-l5-supply = <&vreg_s1c_1p86>;
+		vdd-l6-supply = <&vreg_bob>;
+		vdd-l7-supply = <&vreg_bob>;
+
+		regulators {
+			pm8008i_l1: ldo1 {
+				regulator-name = "pm8008i_l1";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <1200000>;
+			};
+
+			pm8008i_l2: ldo2 {
+				regulator-name = "pm8008i_l2";
+				regulator-min-microvolt = <944000>;
+				regulator-max-microvolt = <1152000>;
+			};
+
+			pm8008i_l3: ldo3 {
+				regulator-name = "pm8008i_l3";
+				regulator-min-microvolt = <2696000>;
+				regulator-max-microvolt = <3000000>;
+			};
+
+			pm8008i_l4: ldo4 {
+				regulator-name = "pm8008i_l4";
+				regulator-min-microvolt = <2696000>;
+				regulator-max-microvolt = <2904000>;
+			};
+
+			pm8008i_l5: ldo5 {
+				regulator-name = "pm8008i_l5";
+				regulator-min-microvolt = <1700000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			pm8008i_l6: ldo6 {
+				regulator-name = "pm8008i_l6";
+				regulator-min-microvolt = <2696000>;
+				regulator-max-microvolt = <2904000>;
+			};
+
+			pm8008i_l7: ldo7 {
+				regulator-name = "pm8008i_l7";
+				regulator-min-microvolt = <2696000>;
+				regulator-max-microvolt = <3000000>;
+			};
+		};
+	};
+};
+
+&cci0 {
+	status = "okay";
+};
+
+&cci0_i2c1 {
+	/* Rear monochrome 2MP (cam-sensor@4, CSIPHY3, MCLK4) */
+	camera@37 {
+		compatible = "galaxycore,gc02m1b";
+		reg = <0x37>;
+		clocks = <&camcc CAM_CC_MCLK4_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK4_CLK>;
+		assigned-clock-rates = <19200000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk4_default>;
+		reset-gpios = <&tlmm 117 GPIO_ACTIVE_LOW>;
+		dovdd-supply = <&pm8008i_l5>;
+		avdd-supply = <&cam_vreg_vana_mono>;
+		orientation = <1>;
+		rotation = <90>;
+
+		port {
+			gc02m1b_ep: endpoint {
+				data-lanes = <1>;
+				link-frequencies = /bits/ 64 <336000000>;
+				remote-endpoint = <&csiphy3_ep>;
+			};
+		};
+	};
+
+	/*
+	 * Rear ultrawide 50MP (cam-sensor@1, CSIPHY2, MCLK1) uses 3-trio C-PHY;
+	 * keep disabled until SM8350 CAMSS C-PHY support lands.
+	 */
+	camera@10 {
+		compatible = "sony,imx766";
+		reg = <0x10>;
+		clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
+		assigned-clock-rates = <19200000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk1_default>;
+		reset-gpios = <&tlmm 106 GPIO_ACTIVE_LOW>;
+		vio-supply = <&pm8008i_l5>;
+		vana-supply = <&cam_vreg_vana_uw>;
+		vana1-supply = <&pm8008i_l7>;
+		vdig-supply = <&cam_vreg_vdig_uw>;
+		orientation = <1>;
+		rotation = <90>;
+		status = "disabled";
+	};
+};
+
+&cci1 {
+	status = "okay";
+};
+
+&cci1_i2c1 {
+	/* Front selfie 16MP (cam-sensor@2, CSIPHY5, MCLK3) */
+	camera@10 {
+		compatible = "sony,imx471";
+		reg = <0x10>;
+		clocks = <&camcc CAM_CC_MCLK3_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK3_CLK>;
+		assigned-clock-rates = <19200000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk3_default>;
+		reset-gpios = <&tlmm 115 GPIO_ACTIVE_LOW>;
+		vana-supply = <&cam_vreg_vana_front>;
+		vdig-supply = <&pm8008i_l2>;
+		vio-supply = <&pm8008i_l5>;
+		orientation = <0>;
+		rotation = <270>;
+
+		port {
+			imx471_ep: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <200000000>;
+				remote-endpoint = <&csiphy5_ep>;
+			};
+		};
+	};
+};
+
+&camss {
+	vdda-phy-supply = <&vreg_l5b_0p88>;
+	vdda-pll-supply = <&vreg_l6b_1p2>;
+	status = "okay";
+
+	ports {
+		port@3 {
+			csiphy3_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0>;
+				remote-endpoint = <&gc02m1b_ep>;
+			};
+		};
+
+		port@5 {
+			csiphy5_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&imx471_ep>;
+			};
+		};
+	};
 };

@@ -1136,6 +1136,7 @@ static bool csiphy_is_gen2(u32 version)
 	case CAMSS_8250:
 	case CAMSS_8280XP:
 	case CAMSS_8300:
+	case CAMSS_8350:
 	case CAMSS_845:
 	case CAMSS_8550:
 	case CAMSS_8650:
@@ -1232,6 +1233,7 @@ static int csiphy_init(struct csiphy_device *csiphy)
 		break;
 	case CAMSS_7280:
 	case CAMSS_8250:
+	case CAMSS_8350:
 		regs->lane_regs = &lane_regs_sm8250[0];
 		regs->lane_array_size = ARRAY_SIZE(lane_regs_sm8250);
 		break;

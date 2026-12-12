@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/i2c/sony,imx766.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Sony IMX766 CMOS Image Sensor
+
+maintainers:
+  - Gregor Sprint <gregor@sprintcx.de>
+
+description:
+  The Sony IMX766 is a 50-megapixel (8192x6144 active array) CMOS active pixel
+  image sensor programmable over I2C, transmitting RAW10 image data over a
+  3-trio MIPI CSI-2 C-PHY interface.
+
+allOf:
+  - $ref: /schemas/media/video-interface-devices.yaml#
+
+properties:
+  compatible:
+    const: sony,imx766
+
+  reg:
+    maxItems: 1
+
+  clocks:
+    description: External reference clock (19.2 MHz).
+    maxItems: 1
+
+  vio-supply:
+    description: Digital I/O power supply (1.8 V).
+
+  vana-supply:
+    description: Analog power supply (2.8 V).
+
+  vana1-supply:
+    description: Secondary analog power supply (1.8 V).
+
+  vdig-supply:
+    description: Digital core power supply (1.1 V).
+
+  reset-gpios:
+    description: Active low reset GPIO (XCLR).
+    maxItems: 1
+
+  port:
+    $ref: /schemas/graph.yaml#/$defs/port-base
+    additionalProperties: false
+
+    properties:
+      endpoint:
+        $ref: /schemas/media/video-interfaces.yaml#
+        unevaluatedProperties: false
+
+        properties:
+          bus-type:
+            const: 1 # MEDIA_BUS_TYPE_CSI2_CPHY
+
+          data-lanes:
+            minItems: 3
+            maxItems: 3
+
+          link-frequencies: true
+
+        required:
+          - bus-type
+          - data-lanes
+          - link-frequencies
+
+    required:
+      - endpoint
+
+required:
+  - compatible
+  - reg
+  - clocks
+  - vio-supply
+  - vana-supply
+  - vana1-supply
+  - vdig-supply
+  - port
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/media/video-interfaces.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        camera@1a {
+            compatible = "sony,imx766";
+            reg = <0x1a>;
+
+            clocks = <&camcc 0>;
+            assigned-clocks = <&camcc 0>;
+            assigned-clock-rates = <19200000>;
+
+            vio-supply = <&cam_vio>;
+            vana-supply = <&cam_vana>;
+            vana1-supply = <&cam_vana1>;
+            vdig-supply = <&cam_vdig>;
+            reset-gpios = <&tlmm 120 GPIO_ACTIVE_LOW>;
+
+            rotation = <90>;
+            orientation = <1>;
+
+            port {
+                endpoint {
+                    bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
+                    data-lanes = <0 1 2>;
+                    link-frequencies = /bits/ 64 <537600000>;
+                    remote-endpoint = <&camss_ep>;
+                };
+            };
+        };
+    };
+...

@@ -60,6 +60,17 @@ config VIDEO_AR0521
 	  To compile this driver as a module, choose M here: the
 	  module will be called ar0521.
 
+config VIDEO_GC02M1
+	tristate "GalaxyCore GC02M1/GC02M1B sensor support"
+	depends on GPIOLIB
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the GalaxyCore
+	  GC02M1 and GC02M1B 2 MP cameras.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called gc02m1.
+
 config VIDEO_GC0308
 	tristate "GalaxyCore GC0308 sensor support"
 	select V4L2_CCI_I2C
@@ -309,6 +320,17 @@ config VIDEO_IMX678
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called imx678.
+
+config VIDEO_IMX766
+	tristate "Sony IMX766 sensor support"
+	depends on GPIOLIB
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Sony
+	  IMX766 camera, a 50 MP sensor with a MIPI C-PHY interface.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called imx766.
 
 config VIDEO_MAX9271_LIB
 	tristate
