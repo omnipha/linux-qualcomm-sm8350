@@ -535,6 +535,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tphandle = <0x7c6>;
 \t\t\t};
 
+\t\t\tcam-mclk1-default-ml-state {
+\t\t\t\tpins = "gpio101";
+\t\t\t\tfunction = "cam_mclk";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x7dc>;
+\t\t\t};
+
 \t\t\tfp-int-default-ml-state {
 \t\t\t\tpins = "gpio38";
 \t\t\t\tfunction = "gpio";
@@ -744,6 +752,28 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\tgpio = <0x93 66 0>;
 \t\tenable-active-high;
 \t\tphandle = <0x7c8>;
+\t};
+
+\tcam-vana-uw-regulator {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "cam_vana_uw";
+\t\tregulator-min-microvolt = <1860000>;
+\t\tregulator-max-microvolt = <1860000>;
+\t\tvin-supply = <0x71a>;
+\t\tgpio = <0x93 195 0>;
+\t\tenable-active-high;
+\t\tphandle = <0x7dd>;
+\t};
+
+\tcam-vdig-uw-regulator {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "cam_vdig_uw";
+\t\tregulator-min-microvolt = <1050000>;
+\t\tregulator-max-microvolt = <1050000>;
+\t\tvin-supply = <0x71c>;
+\t\tgpio = <0x7db 3 0>;
+\t\tenable-active-high;
+\t\tphandle = <0x7de>;
 \t};
 
 \tfingerprint {
@@ -1969,6 +1999,33 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\t};
 \t\t\t\t\t};
 \t\t\t\t};
+
+\t\t\t\tcamera@1a {
+\t\t\t\t\tcompatible = "sony,imx766";
+\t\t\t\t\treg = <0x1a>;
+\t\t\t\t\tclocks = <0x34 80>;
+\t\t\t\t\tassigned-clocks = <0x34 80>;
+\t\t\t\t\tassigned-clock-rates = <19200000>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7dc>;
+\t\t\t\t\treset-gpios = <0x93 106 1>;
+\t\t\t\t\tvio-supply = <0x7cd>;
+\t\t\t\t\tvana-supply = <0x7dd>;
+\t\t\t\t\tvana1-supply = <0x7cf>;
+\t\t\t\t\tvdig-supply = <0x7de>;
+\t\t\t\t\torientation = <1>;
+\t\t\t\t\trotation = <90>;
+
+\t\t\t\t\tport {
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tbus-type = <1>;
+\t\t\t\t\t\t\tdata-lanes = <0 1 2>;
+\t\t\t\t\t\t\tlink-frequencies = /bits/ 64 <537600000>;
+\t\t\t\t\t\t\tremote-endpoint = <0x7e0>;
+\t\t\t\t\t\t\tphandle = <0x7df>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+\t\t\t\t};
 \t\t\t};
 \t\t};
 
@@ -2083,6 +2140,17 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\tports {
 \t\t\t\t#address-cells = <1>;
 \t\t\t\t#size-cells = <0>;
+
+\t\t\t\tport@2 {
+\t\t\t\t\treg = <2>;
+
+\t\t\t\t\tendpoint {
+\t\t\t\t\t\tbus-type = <1>;
+\t\t\t\t\t\tdata-lanes = <0 1 2>;
+\t\t\t\t\t\tremote-endpoint = <0x7df>;
+\t\t\t\t\t\tphandle = <0x7e0>;
+\t\t\t\t\t};
+\t\t\t\t};
 
 \t\t\t\tport@3 {
 \t\t\t\t\treg = <3>;
@@ -2911,6 +2979,24 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tio-channels = <0x757 0x103>;
 \t\t\t\t\tio-channel-names = "thermal";
 \t\t\t\t\tphandle = <0x758>;
+\t\t\t\t};
+\t\t\t};
+
+\t\t\tqcom,pm8350c@2 {
+\t\t\t\tcompatible = "qcom,pm8350c", "qcom,spmi-pmic";
+\t\t\t\treg = <0x02 0x00>;
+\t\t\t\t#address-cells = <0x01>;
+\t\t\t\t#size-cells = <0x00>;
+
+\t\t\t\tgpio-ml@8800 {
+\t\t\t\t\tcompatible = "qcom,pm8350c-gpio", "qcom,spmi-gpio";
+\t\t\t\t\treg = <0x8800>;
+\t\t\t\t\tgpio-controller;
+\t\t\t\t\tgpio-ranges = <0x7db 0 0 9>;
+\t\t\t\t\t#gpio-cells = <2>;
+\t\t\t\t\tinterrupt-controller;
+\t\t\t\t\t#interrupt-cells = <2>;
+\t\t\t\t\tphandle = <0x7db>;
 \t\t\t\t};
 \t\t\t};
 

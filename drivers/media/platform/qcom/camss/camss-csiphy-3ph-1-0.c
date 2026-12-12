@@ -1000,7 +1000,7 @@ static irqreturn_t csiphy_isr(int irq, void *dev)
  * Return settle count value or 0 if the CSI2 link frequency
  * is not available
  */
-static u8 csiphy_settle_cnt_calc(s64 link_freq, u32 timer_clk_rate)
+static u8 csiphy_settle_cnt_calc(s64 link_freq, u32 timer_clk_rate, bool is_cphy)
 {
 	u32 ui; /* ps */
 	u32 timer_period; /* ps */
@@ -1012,7 +1012,8 @@ static u8 csiphy_settle_cnt_calc(s64 link_freq, u32 timer_clk_rate)
 		return 0;
 
 	ui = div_u64(1000000000000LL, link_freq);
-	ui /= 2;
+	if (!is_cphy)
+		ui /= 2;
 	t_hs_prepare_max = 85000 + 6 * ui;
 	t_hs_settle = t_hs_prepare_max;
 
@@ -1111,10 +1112,106 @@ static void csiphy_gen2_config_lanes(struct csiphy_device *csiphy,
 	}
 }
 
+/* SM8350 CSIPHY v1.2.3 3-phase (C-PHY) per-trio sequence (trio base 0x0100+0x200*t, aux 0x0980+0x100*t). */
+static void csiphy_sm8350_cphy_lanes_enable(struct csiphy_device *csiphy,
+					    struct csiphy_config *cfg,
+					    s64 link_freq, u8 lane_mask,
+					    u8 settle_cnt)
+{
+	struct csiphy_lanes_cfg *c = &cfg->csi2->lane_cfg;
+	struct csiphy_device_regs *regs = csiphy->regs;
+	/* link_freq is half C-PHY symbol rate; per-trio bandwidth = 2 * link_freq * 2.28 */
+	u64 bw_bps = div_u64((u64)link_freq * 2 * 228, 100);
+	int i;
+
+	writel(lane_mask, csiphy->base +
+	       CSIPHY_3PH_CMN_CSI_COMMON_CTRLn(regs->offset, 5));
+	writel(CSIPHY_3PH_CMN_CSI_COMMON_CTRL6_COMMON_PWRDN_B, csiphy->base +
+	       CSIPHY_3PH_CMN_CSI_COMMON_CTRLn(regs->offset, 6));
+	writel(0x5a, csiphy->base +
+	       CSIPHY_3PH_CMN_CSI_COMMON_CTRLn(regs->offset, 7));
+
+	for (i = 0; i < 3; i++) {
+		u32 b1 = 0x0100 + 0x0200 * i;
+		u32 b2 = 0x0980 + 0x0100 * i;
+
+		writel(0x08, csiphy->base + b2 + 0x10);
+		writel(0x08, csiphy->base + b2 + 0x14);
+		writel(0x1a, csiphy->base + b2 + 0x18);
+		writel(0xaf, csiphy->base + b2 + 0x0c);
+		usleep_range(100, 110);
+
+		writel(0x80, csiphy->base + b1 + 0x68);
+		writel(0x25, csiphy->base + b1 + 0x6c);
+		writel(0x46, csiphy->base + b1 + 0x5c);
+		writel(0x06, csiphy->base + b1 + 0x04);
+		writel(0x20, csiphy->base + b1 + 0x14);
+		writel(0x00, csiphy->base + b1 + 0x50);
+		writel(0x00, csiphy->base + b1 + 0x88);
+		writel(0x7f, csiphy->base + b1 + 0x8c);
+		writel(0x7f, csiphy->base + b1 + 0x90);
+		writel(0x3e, csiphy->base + b1 + 0x18);
+		writel(0x41, csiphy->base + b1 + 0x1c);
+		writel(0x41, csiphy->base + b1 + 0x20);
+		writel(0x7f, csiphy->base + b1 + 0x24);
+		writel(0x00, csiphy->base + b1 + 0x28);
+		writel(0x00, csiphy->base + b1 + 0x2c);
+		writel(0x02, csiphy->base + b1 + 0x60);
+		writel(0x41, csiphy->base + b1 + 0xcc);
+		writel(0x33, csiphy->base + b1 + 0x64);
+		writel(0x50, csiphy->base + b1 + 0xdc);
+		writel(0x20, csiphy->base + b2 + 0x04);
+		writel(0x01, csiphy->base + b2 + 0x30);
+		writel(0x0e, csiphy->base +
+		       CSIPHY_3PH_CMN_CSI_COMMON_CTRLn(regs->offset, 0));
+	}
+
+	/* Apply data-rate delta settings (cam_csiphy_1_2_3_hwreg.h) per active trio. */
+	for (i = 0; i < c->num_data; i++) {
+		u8 pos = c->data[i].pos;
+		u32 b1, b2;
+
+		if (pos >= 3)
+			continue;
+		b1 = 0x0100 + 0x0200 * pos;
+		b2 = 0x0980 + 0x0100 * pos;
+
+		writel(settle_cnt & 0xff, csiphy->base + b1 + 0x0c);
+		writel(0x00, csiphy->base + b1 + 0x08);
+		if (bw_bps <= 5700000000ULL) {
+			writel(0x22, csiphy->base + b1 + 0x44);
+			writel(0x03, csiphy->base + b2 + 0x34);
+		} else if (bw_bps <= 7980000000ULL) {
+			writel(0xb2, csiphy->base + b1 + 0x44);
+			writel(0x05, csiphy->base + b2 + 0x08);
+			writel(0x60, csiphy->base + b2 + 0x00);
+			writel(0x02, csiphy->base + b2 + 0x34);
+		} else {
+			writel(0xb2, csiphy->base + b1 + 0x44);
+			writel(0x05, csiphy->base + b2 + 0x08);
+			writel(0x60, csiphy->base + b2 + 0x00);
+			writel(0x01, csiphy->base + b2 + 0x34);
+		}
+		usleep_range(10, 15);
+	}
+
+	/* IRQ_MASK registers - disable all interrupts */
+	for (i = 11; i < 22; i++) {
+		writel_relaxed(0, csiphy->base +
+			       CSIPHY_3PH_CMN_CSI_COMMON_CTRLn(regs->offset, i));
+	}
+}
+
 static u8 csiphy_get_lane_mask(struct csiphy_lanes_cfg *lane_cfg)
 {
-	u8 lane_mask;
+	u8 lane_mask = 0;
 	int i;
+
+	if (lane_cfg->is_cphy) {
+		for (i = 0; i < lane_cfg->num_data; i++)
+			lane_mask |= BIT(lane_cfg->data[i].pos * 2 + 1);
+		return lane_mask;
+	}
 
 	lane_mask = CSIPHY_3PH_CMN_CSI_COMMON_CTRL5_CLK_ENABLE;
 
@@ -1159,7 +1256,14 @@ static void csiphy_lanes_enable(struct csiphy_device *csiphy,
 	u8 val;
 	int i;
 
-	settle_cnt = csiphy_settle_cnt_calc(link_freq, csiphy->timer_clk_rate);
+	settle_cnt = csiphy_settle_cnt_calc(link_freq, csiphy->timer_clk_rate,
+					    c->is_cphy);
+
+	if (csiphy->camss->res->version == CAMSS_8350 && c->is_cphy) {
+		csiphy_sm8350_cphy_lanes_enable(csiphy, cfg, link_freq,
+						lane_mask, settle_cnt);
+		return;
+	}
 
 	val = CSIPHY_3PH_CMN_CSI_COMMON_CTRL5_CLK_ENABLE;
 	for (i = 0; i < c->num_data; i++)
@@ -1202,6 +1306,10 @@ static void csiphy_lanes_disable(struct csiphy_device *csiphy,
 
 	writel_relaxed(0, csiphy->base +
 			  CSIPHY_3PH_CMN_CSI_COMMON_CTRLn(regs->offset, 6));
+
+	if (csiphy->camss->res->version == CAMSS_8350)
+		writel_relaxed(0, csiphy->base +
+			       CSIPHY_3PH_CMN_CSI_COMMON_CTRLn(regs->offset, 0));
 }
 
 static int csiphy_init(struct csiphy_device *csiphy)

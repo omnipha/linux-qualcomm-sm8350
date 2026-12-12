@@ -1640,13 +1640,10 @@
 		};
 	};
 
-	/*
-	 * Rear ultrawide 50MP (cam-sensor@1, CSIPHY2, MCLK1) uses 3-trio C-PHY;
-	 * keep disabled until SM8350 CAMSS C-PHY support lands.
-	 */
-	camera@10 {
+	/* Rear ultrawide 50MP (cam-sensor@1, CSIPHY2, MCLK1, 3-trio C-PHY) */
+	camera@1a {
 		compatible = "sony,imx766";
-		reg = <0x10>;
+		reg = <0x1a>;
 		clocks = <&camcc CAM_CC_MCLK1_CLK>;
 		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
 		assigned-clock-rates = <19200000>;
@@ -1659,7 +1656,15 @@
 		vdig-supply = <&cam_vreg_vdig_uw>;
 		orientation = <1>;
 		rotation = <90>;
-		status = "disabled";
+
+		port {
+			imx766_ep: endpoint {
+				bus-type = <1>;
+				data-lanes = <0 1 2>;
+				link-frequencies = /bits/ 64 <537600000>;
+				remote-endpoint = <&csiphy2_ep>;
+			};
+		};
 	};
 };
 
@@ -1700,6 +1705,14 @@
 	status = "okay";
 
 	ports {
+		port@2 {
+			csiphy2_ep: endpoint {
+				bus-type = <1>;
+				data-lanes = <0 1 2>;
+				remote-endpoint = <&imx766_ep>;
+			};
+		};
+
 		port@3 {
 			csiphy3_ep: endpoint {
 				clock-lanes = <7>;
