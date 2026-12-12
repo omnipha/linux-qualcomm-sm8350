@@ -94,3 +94,13 @@ Verify persistent rootfs, journald boots, and `deck.service` state at any time w
 ```sh
 /usr/local/sbin/lemonadep-ufs-verify
 ```
+
+### Verified On-Device Build & OTA Flash (`#34`)
+
+Measured on OnePlus 9 Pro 5G (`LE2123`, `lemonadep`, `SM8350`, hostname `mb016`), kernel `7.3.8-gf6725722edd0`, commit `f6725722edd0`, date `2026-12-12`:
+
+- **Prerequisites provisioned on `mb016`:**
+  - `sudo` (`1.9.17p2-12`) installed with `/etc/sudoers.d/90-user` (`NOPASSWD`), and non-root `user` (`uid=1000`) in `sudo`, `disk`, and `i2c` groups (`/dev/sde28` `vendor_boot_a`, `/dev/sde43` `boot_b`, `/dev/sde55` `vendor_boot_b` `root:disk 0660`; `/dev/i2c-12` `root:i2c 0660`).
+  - `mkbootimg` / `unpack_bootimg` (`1:34.0.5-13`) installed in `/usr/bin`.
+- **On-device build & packaging:** `build-lemonadep.sh --kernel Image.gz` + `tools/lemonadep_hybrid_dtb.py` (reading untouched stock `vendor_boot_a` `/dev/sde28`) + `tools/mkvendorboot_dtb_inplace.py` (`f6725722e`, reusing `/boot/vendor_boot.img` padded `dtb#0` slot with `AVB0`/`AVBf` intact) produced verified `/boot/boot.img` (`10,223,616` B, sha256 `821ce616643bd0df14e1e80d664c68db01faf3cd2c4376911b781a7231b8aad9`) and `/boot/vendor_boot.img` (`201,326,592` B, sha256 `f4937d6324882daeaea4abd752c27b4a4544c8f8b387862c4157e2b8809fd6eb`) with `/boot/SHA256SUMS`.
+- **OTA dry-run & active-slot flash:** `sudo -n /usr/local/sbin/lemonadep-kernel-update --boot /boot/boot.img --vendor-boot /boot/vendor_boot.img --sha256sums /boot/SHA256SUMS --dry-run` succeeds without prompting (`DRY-RUN OK: would write /dev/sde43 and /dev/sde55`). Real active-slot (`_b`) OTA flash backed up prior images to `/var/backups/lemonadep-ota/{boot_b,vendor_boot_b}.prev.img`, SHA-256 readback-verified `/dev/sde43` + `/dev/sde55`, and booted cleanly into `7.3.8-gf6725722edd0`.
