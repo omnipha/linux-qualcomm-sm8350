@@ -406,6 +406,39 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tphandle = <0x7a0>;
 \t\t\t};
 
+\t\t\tqup-i2c15-ml-state {
+\t\t\t\tpins = "gpio60", "gpio61";
+\t\t\t\tfunction = "qup15";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x7ab>;
+\t\t\t};
+
+\t\t\tqup-i2c17-ml-state {
+\t\t\t\tpins = "gpio72", "gpio73";
+\t\t\t\tfunction = "qup17";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x7ac>;
+\t\t\t};
+
+\t\t\taw8697-irq-ml-state {
+\t\t\t\tpins = "gpio14";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tinput-enable;
+\t\t\t\tphandle = <0x7ad>;
+\t\t\t};
+
+\t\t\tnfc-ml-state {
+\t\t\t\tpins = "gpio62", "gpio63", "gpio86", "gpio87";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x7ae>;
+\t\t\t};
+
 \t\t\ttert-mi2s-active-ml-state {
 \t\t\t\tphandle = <0x7a3>;
 
@@ -1081,6 +1114,8 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/qcom,cnss-qca6490@b0000000",
         "/soc/bt_qca6490",
         "/soc/qcom,qupv3_2_geni_se@8c0000",
+        "/soc/i2c@884000",
+        "/soc/i2c@88c000",
         "/soc/qcom,qup_uart@890000",
         "/soc/i2c@894000",
         "/soc/qcom,lpass@17300000",
@@ -2059,6 +2094,67 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t};
 \t\t\t};
 
+\t\t\ti2c@884000 {
+\t\t\t\tcompatible = "qcom,geni-i2c";
+\t\t\t\treg = <0x884000 0x4000>;
+\t\t\t\tclock-names = "se";
+\t\t\t\tclocks = <0x31 111>;
+\t\t\t\tpinctrl-names = "default";
+\t\t\t\tpinctrl-0 = <0x7ab>;
+\t\t\t\tinterrupts = <0 583 4>;
+\t\t\t\tclock-frequency = <400000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\tnfc@28 {
+\t\t\t\t\tcompatible = "nxp,nxp-nci-i2c";
+\t\t\t\t\treg = <0x28>;
+\t\t\t\t\tinterrupt-parent = <0x93>;
+\t\t\t\t\tinterrupts = <87 1>;
+\t\t\t\t\tenable-gpios = <0x93 62 0>;
+\t\t\t\t\tfirmware-gpios = <0x93 86 0>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7ae>;
+\t\t\t\t};
+\t\t\t};
+
+\t\t\ti2c@88c000 {
+\t\t\t\tcompatible = "qcom,geni-i2c";
+\t\t\t\treg = <0x88c000 0x4000>;
+\t\t\t\tclock-names = "se";
+\t\t\t\tclocks = <0x31 115>;
+\t\t\t\tpinctrl-names = "default";
+\t\t\t\tpinctrl-0 = <0x7ac>;
+\t\t\t\tinterrupts = <0 585 4>;
+\t\t\t\tclock-frequency = <400000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\thaptics@5a {
+\t\t\t\t\tcompatible = "awinic,aw8697";
+\t\t\t\t\treg = <0x5a>;
+\t\t\t\t\tinterrupts-extended = <0x93 14 2>;
+\t\t\t\t\treset-gpios = <0x93 75 0>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7ad>;
+\t\t\t\t\tawinic,f0-preset = <1700>;
+\t\t\t\t\tawinic,f0-coefficient = <260>;
+\t\t\t\t\tawinic,f0-calibration-percent = <7>;
+\t\t\t\t\tawinic,drive-level = <105>;
+\t\t\t\t\tawinic,f0-detection-play-time = <5>;
+\t\t\t\t\tawinic,f0-detection-wait-time = <3>;
+\t\t\t\t\tawinic,f0-detection-repeat = <2>;
+\t\t\t\t\tawinic,f0-detection-trace = <15>;
+\t\t\t\t\tawinic,boost-debug = [30 eb d4];
+\t\t\t\t\tawinic,tset = [12];
+\t\t\t\t\tawinic,r-spare = [68];
+\t\t\t\t\tawinic,bemf-upper-threshold = <4104>;
+\t\t\t\t\tawinic,bemf-lower-threshold = <1016>;
+\t\t\t\t};
+\t\t\t};
+
 \t\t\ti2c@894000 {
 \t\t\t\tcompatible = "qcom,geni-i2c";
 \t\t\t\treg = <0x894000 0x4000>;
@@ -2575,6 +2671,26 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\treg = <0x00 0x00>;
 \t\t\t\t#address-cells = <0x01>;
 \t\t\t\t#size-cells = <0x00>;
+
+\t\t\t\tpon-ml@1300 {
+\t\t\t\t\tcompatible = "qcom,pmk8350-pon";
+\t\t\t\t\treg = <0x1300>, <0x800>;
+\t\t\t\t\treg-names = "hlos", "pbs";
+
+\t\t\t\t\tpwrkey {
+\t\t\t\t\t\tcompatible = "qcom,pmk8350-pwrkey";
+\t\t\t\t\t\tinterrupts = <0x00 0x13 0x07 0x03>;
+\t\t\t\t\t\tlinux,code = <116>;
+\t\t\t\t\t\tstatus = "okay";
+\t\t\t\t\t};
+
+\t\t\t\t\tresin {
+\t\t\t\t\t\tcompatible = "qcom,pmk8350-resin";
+\t\t\t\t\t\tinterrupts = <0x00 0x13 0x06 0x03>;
+\t\t\t\t\t\tlinux,code = <115>;
+\t\t\t\t\t\tstatus = "okay";
+\t\t\t\t\t};
+\t\t\t\t};
 
 \t\t\t\tadc-ml@3100 {
 \t\t\t\t\tcompatible = "qcom,spmi-adc7";
