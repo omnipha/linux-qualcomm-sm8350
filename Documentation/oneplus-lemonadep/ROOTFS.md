@@ -2,15 +2,21 @@
 
 This document describes the persistent UFS rootfs layout, the Omnipha `deck` / `keel` / `rudder` Wayland session setup, and the on-device OTA kernel update workflow for the OnePlus 9 Pro 5G (`LE2123`, `lemonadep`, `SM8350`).
 
-## 1. Persistent UFS Partition Layout (`PARTLABEL=linux`)
+## 1. Persistent UFS Partition Layout (`PARTLABEL=linux` + `PARTLABEL=userdata`)
 
-The stock `LE2123` UFS LUN0 (`/dev/sda`, 4096-byte logical/physical sectors, 32-entry GPT) holds partitions `sda1`–`sda19` (system, `persist`, `persist_bkp`, `oplusdycnvbk`, `oplusstanvbk_a/b`, `super`, `metadata`, `rawdump`) through LBA `2,877,511`, followed by `sda20` (`userdata`, `226.6 GiB`).
+The stock `LE2123` UFS LUN0 (`/dev/sda`, 4096-byte logical/physical sectors, 32-entry GPT) holds partitions `sda1`–`sda19` (system, `persist`, `persist_bkp`, `oplusdycnvbk`, `oplusstanvbk_a/b`, `super`, `metadata`, `rawdump`) through LBA `2,877,511`, followed by `sda20` (`userdata`, originally `226.6 GiB`).
 
 Before modifying `/dev/sda`:
 
 1. Back up the raw primary GPT (first `34 * 4096 = 139,264` B) and backup GPT (last `33 * 4096 = 135,168` B) to the build host with SHA-256 sums (never inside git).
-2. Leave `sda1`–`sda19` completely untouched.
-3. Shrink `sda20` (`userdata`) by `16 GiB` at the tail and create `sda21` with `PARTLABEL=linux` (Linux filesystem GUID `0FC63DAF-8483-4772-8E79-3D69D8477DE4`, 4 MiB aligned) formatted `ext4`.
+2. Leave `sda1`–`sda19` (and all bootloader/calibration LUNs) completely untouched.
+3. Shrink `sda20` (`userdata`) by `16 GiB` at the tail (`205.3 GiB` remaining) and create `sda21` with `PARTLABEL=linux` (Linux filesystem GUID `0FC63DAF-8483-4772-8E79-3D69D8477DE4`, 4 MiB aligned) formatted `ext4`.
+4. Format `sda20` (`PARTLABEL=userdata`, `205.3 GiB`) as `ext4` (`mkfs.ext4 -L lemonadep-home /dev/sda20`), migrate `/home` contents cleanly, and mount both partitions persistently in `/etc/fstab`:
+
+```text
+PARTLABEL=linux    /      ext4  defaults,noatime  0 1
+PARTLABEL=userdata /home  ext4  defaults,noatime  0 2
+```
 
 ## 2. Building and Syncing the Rootfs (`deck`, `keel`, `rudder`)
 
@@ -62,7 +68,7 @@ python3 tools/lemonadep_hybrid_dtb.py \
 
 ## 4. On-Device OTA Kernel Updates (`lemonadep-kernel-update`)
 
-Once running from `PARTLABEL=linux`, kernel and DTB updates can be applied directly on-device over USB-C or WLAN without entering fastboot:
+Once running from `PARTLABEL=linux`, kernel and DTB updates can be applied directly on-device over USB-C or WLAN without entering fastboot (a phone cannot run USB `fastboot` against its own bootloader; on-device updates write the active slot's UFS partitions via `lemonadep-kernel-update`):
 
 ```sh
 sudo /usr/local/sbin/lemonadep-kernel-update \
@@ -77,8 +83,11 @@ sudo /usr/local/sbin/lemonadep-kernel-update \
 
 1. Verifies SHA-256 sums against `SHA256SUMS` and validates Android Boot Image header v3 (`boot.img` and `vendor_boot.img`), refusing any `boot.img` missing `panic=` fastboot safety unless `--allow-no-panic` is passed.
 2. Backs up the active slot's prior `boot_<slot>` and `vendor_boot_<slot>` partitions to `/var/backups/lemonadep-ota/`.
-3. Extracts `/lib/modules/<krel>` and runs `depmod -a` when `--modules` is supplied.
+3. Extracts `/lib/modules/<krel>` (skipping `build`/`source` symlinks for Python 3.14 `tarfile` compatibility) and runs `depmod -a <krel>` when `--modules` is supplied.
 4. Writes only `boot_<slot>` (and `vendor_boot_<slot>` when specified), reads back and verifies SHA-256 sums directly from UFS, updates `/boot/SHA256SUMS`, and reboots cleanly.
+
+> [!NOTE]
+> **Qualcomm A/B `slot-retry-count` behavior:** While `slot-successful:<slot>` is `no`, ABL decrements `slot-retry-count:<slot>` (starting at `7`) on every boot. After 7 reboots without marking the slot successful, ABL marks `slot-unbootable:<slot>=yes` and drops cleanly to fastboot (`fastboot set_active b` resets `slot-retry-count:b` to `7`). For unattended multi-reboot operation, mark the booted slot successful (e.g., via `qbootctl -m` once installed).
 
 Verify persistent rootfs, journald boots, and `deck.service` state at any time with:
 

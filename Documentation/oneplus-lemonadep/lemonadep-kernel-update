@@ -184,10 +184,19 @@ def main() -> int:
         if args.modules:
             mod_tar = os.path.join(work, "modules.tar.gz")
             fetch_to_file(args.modules, mod_tar)
+            krels: set[str] = set()
             with tarfile.open(mod_tar, "r:gz") as tf:
-                tf.extractall("/")
-            subprocess.run(["depmod", "-a"], check=False)
-            print("Installed kernel modules and updated depmod.")
+                for m in tf.getmembers():
+                    parts = [p for p in m.name.lstrip("./").split("/") if p]
+                    if len(parts) >= 3 and parts[0] == "lib" and parts[1] == "modules":
+                        krels.add(parts[2])
+                        if len(parts) == 4 and parts[3] in ("build", "source") and m.issym():
+                            continue
+                    tf.extract(m, "/", filter="fully_trusted")
+            for krel in sorted(krels) or [""]:
+                cmd = ["depmod", "-a"] + ([krel] if krel else [])
+                subprocess.run(cmd, check=False)
+            print(f"Installed kernel modules and updated depmod ({', '.join(sorted(krels)) or 'current'}).")
 
         flash_and_verify(boot_img, boot_dev, boot_sha)
         print(f"Flashed and verified {boot_dev} (sha256={boot_sha})")
