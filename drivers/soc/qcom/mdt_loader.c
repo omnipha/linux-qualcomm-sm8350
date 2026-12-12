@@ -5,6 +5,7 @@
  * Copyright (C) 2016 Linaro Ltd
  * Copyright (C) 2015 Sony Mobile Communications Inc
  * Copyright (c) 2012-2013, The Linux Foundation. All rights reserved.
+ * Copyright (C) 2026 Dawid Wróbel <me@dawidwrobel.com>
  */
 
 #include <linux/cleanup.h>
@@ -19,37 +20,99 @@
 #include <linux/slab.h>
 #include <linux/soc/qcom/mdt_loader.h>
 
-static bool mdt_header_valid(const struct firmware *fw)
+static bool mdt_header_valid_class(const struct firmware *fw, bool allow_elf64)
 {
-	const struct elf32_hdr *ehdr;
-	size_t phend;
-	size_t shend;
+	const unsigned char *ident = fw->data;
+	size_t phend, shend;
 
-	if (fw->size < sizeof(*ehdr))
+	if (fw->size < EI_NIDENT || memcmp(ident, ELFMAG, SELFMAG))
 		return false;
 
-	ehdr = (struct elf32_hdr *)fw->data;
+	if (ident[EI_CLASS] == ELFCLASS32) {
+		const struct elf32_hdr *ehdr = (const struct elf32_hdr *)fw->data;
 
-	if (memcmp(ehdr->e_ident, ELFMAG, SELFMAG))
-		return false;
-
-	if (ehdr->e_phentsize != sizeof(struct elf32_phdr))
-		return false;
-
-	phend = size_add(size_mul(sizeof(struct elf32_phdr), ehdr->e_phnum), ehdr->e_phoff);
-	if (phend > fw->size)
-		return false;
-
-	if (ehdr->e_shentsize || ehdr->e_shnum) {
-		if (ehdr->e_shentsize != sizeof(struct elf32_shdr))
+		if (fw->size < sizeof(*ehdr))
 			return false;
-
-		shend = size_add(size_mul(sizeof(struct elf32_shdr), ehdr->e_shnum), ehdr->e_shoff);
-		if (shend > fw->size)
+		if (ehdr->e_phentsize != sizeof(struct elf32_phdr))
 			return false;
+		phend = size_add(size_mul(sizeof(struct elf32_phdr), ehdr->e_phnum),
+				 ehdr->e_phoff);
+		if (phend > fw->size)
+			return false;
+		if (ehdr->e_shentsize || ehdr->e_shnum) {
+			if (ehdr->e_shentsize != sizeof(struct elf32_shdr))
+				return false;
+			shend = size_add(size_mul(sizeof(struct elf32_shdr), ehdr->e_shnum),
+					 ehdr->e_shoff);
+			if (shend > fw->size)
+				return false;
+		}
+		return true;
 	}
 
-	return true;
+	if (allow_elf64 && ident[EI_CLASS] == ELFCLASS64) {
+		const struct elf64_hdr *ehdr = (const struct elf64_hdr *)fw->data;
+
+		if (fw->size < sizeof(*ehdr))
+			return false;
+		if (ehdr->e_phentsize != sizeof(struct elf64_phdr))
+			return false;
+		phend = size_add(size_mul(sizeof(struct elf64_phdr), ehdr->e_phnum),
+				 ehdr->e_phoff);
+		if (phend > fw->size)
+			return false;
+		if (ehdr->e_shentsize || ehdr->e_shnum) {
+			if (ehdr->e_shentsize != sizeof(struct elf64_shdr))
+				return false;
+			shend = size_add(size_mul(sizeof(struct elf64_shdr), ehdr->e_shnum),
+					 ehdr->e_shoff);
+			if (shend > fw->size)
+				return false;
+		}
+		return true;
+	}
+
+	return false;
+}
+
+static bool mdt_header_valid(const struct firmware *fw)
+{
+	return mdt_header_valid_class(fw, false);
+}
+
+static u16 mdt_phnum(const struct firmware *fw)
+{
+	const unsigned char *ident = fw->data;
+
+	if (ident[EI_CLASS] == ELFCLASS64)
+		return ((const struct elf64_hdr *)fw->data)->e_phnum;
+
+	return ((const struct elf32_hdr *)fw->data)->e_phnum;
+}
+
+static void mdt_phdr_file_span(const struct firmware *fw, unsigned int idx,
+			       u64 *offset, u64 *filesz)
+{
+	const unsigned char *ident = fw->data;
+
+	if (ident[EI_CLASS] == ELFCLASS64) {
+		const struct elf64_hdr *ehdr = (const struct elf64_hdr *)fw->data;
+		const struct elf64_phdr *phdrs =
+			(const struct elf64_phdr *)(fw->data + ehdr->e_phoff);
+
+		*offset = phdrs[idx].p_offset;
+		*filesz = phdrs[idx].p_filesz;
+		return;
+	}
+
+	{
+		const struct elf32_hdr *ehdr = (const struct elf32_hdr *)fw->data;
+		const struct elf32_phdr *phdrs =
+			(const struct elf32_phdr *)(fw->data + ehdr->e_phoff);
+
+		*offset = phdrs[idx].p_offset;
+		*filesz = phdrs[idx].p_filesz;
+	}
 }
 
 static bool mdt_phdr_loadable(const struct elf32_phdr *phdr)
@@ -66,11 +129,11 @@ static bool mdt_phdr_loadable(const struct elf32_phdr *phdr)
 	return true;
 }
 
-static ssize_t mdt_load_split_segment(void *ptr, const struct elf32_phdr *phdrs,
-				      unsigned int segment, const char *fw_name,
-				      struct device *dev)
+static ssize_t mdt_load_split_segment_sz(void *ptr, size_t filesz,
+					 unsigned int segment,
+					 const char *fw_name,
+					 struct device *dev)
 {
-	const struct elf32_phdr *phdr = &phdrs[segment];
 	const struct firmware *seg_fw;
 	ssize_t ret;
 
@@ -83,13 +146,13 @@ static ssize_t mdt_load_split_segment(void *ptr, const struct elf32_phdr *phdrs,
 
 	sprintf(seg_name + strlen(fw_name) - 3, "b%02d", segment);
 	ret = request_firmware_into_buf(&seg_fw, seg_name, dev,
-					ptr, phdr->p_filesz);
+					ptr, filesz);
 	if (ret) {
 		dev_err(dev, "error %zd loading %s\n", ret, seg_name);
 		return ret;
 	}
 
-	if (seg_fw->size != phdr->p_filesz) {
+	if (seg_fw->size != filesz) {
 		dev_err(dev,
 			"failed to load segment %d from truncated file %s\n",
 			segment, seg_name);
@@ -99,6 +162,14 @@ static ssize_t mdt_load_split_segment(void *ptr, const struct elf32_phdr *phdrs,
 	release_firmware(seg_fw);
 
 	return ret;
+}
+
+static ssize_t mdt_load_split_segment(void *ptr, const struct elf32_phdr *phdrs,
+				      unsigned int segment, const char *fw_name,
+				      struct device *dev)
+{
+	return mdt_load_split_segment_sz(ptr, phdrs[segment].p_filesz,
+					 segment, fw_name, dev);
 }
 
 /**
@@ -138,6 +209,143 @@ ssize_t qcom_mdt_get_size(const struct firmware *fw)
 	return min_addr < max_addr ? max_addr - min_addr : -EINVAL;
 }
 EXPORT_SYMBOL_GPL(qcom_mdt_get_size);
+
+static bool qcom_mdt_bins_are_split(const struct firmware *fw)
+{
+	u16 phnum = mdt_phnum(fw);
+	u64 seg_start, seg_end, filesz;
+	int i;
+
+	for (i = 0; i < phnum; i++) {
+		mdt_phdr_file_span(fw, i, &seg_start, &filesz);
+		/*
+		 * The size of the MDT file is not padded to include any
+		 * zero-sized segments at the end. Ignore these, as they should
+		 * not affect the decision about image being split or not.
+		 */
+		if (!filesz)
+			continue;
+
+		seg_end = seg_start + filesz;
+		if (seg_end < seg_start || seg_start > fw->size || seg_end > fw->size)
+			return true;
+	}
+
+	return false;
+}
+
+/**
+ * qcom_mdt_get_image_size() - size of the image as one contiguous blob
+ * @fw:		firmware object for the mdt file
+ *
+ * Some Qualcomm firmware loaders -- QSEECOM's application loader among them --
+ * take the whole image as a single buffer, the mdt followed by the segment
+ * payloads, rather than having the segments placed at their physical
+ * addresses. This returns the size such a buffer needs.
+ *
+ * Deliberately not qcom_mdt_get_size(), which reports the span from the lowest
+ * to the highest p_paddr: that is the memory region a remoteproc needs, and it
+ * bears no relation to how much file there is.
+ *
+ * Return: size in bytes, or negative errno on failure.
+ */
+ssize_t qcom_mdt_get_image_size(const struct firmware *fw)
+{
+	size_t size;
+	u16 phnum;
+	int i;
+
+	if (!mdt_header_valid_class(fw, true))
+		return -EINVAL;
+
+	/* A single-file image already is the blob. */
+	if (!qcom_mdt_bins_are_split(fw))
+		return fw->size;
+
+	phnum = mdt_phnum(fw);
+	size = fw->size;
+
+	for (i = 0; i < phnum; i++) {
+		u64 offset, filesz;
+
+		mdt_phdr_file_span(fw, i, &offset, &filesz);
+		if (!filesz)
+			continue;
+
+		if (filesz > SSIZE_MAX - size)
+			return -EINVAL;
+
+		size += filesz;
+	}
+
+	return size;
+}
+EXPORT_SYMBOL_GPL(qcom_mdt_get_image_size);
+
+/**
+ * qcom_mdt_read_image() - assemble the image as one contiguous blob
+ * @dev:	device handle to associate resources with
+ * @fw:		firmware object for the mdt file
+ * @fw_name:	name of the firmware, for construction of segment file names
+ * @mem:	buffer to assemble into
+ * @mem_size:	size of @mem, at least qcom_mdt_get_image_size()
+ *
+ * Copies the mdt and then every segment that has one, in program-header order,
+ * one after another. This is the layout QSEECOM's application loader expects,
+ * and it is not the layout qcom_mdt_load() produces -- that one places
+ * segments at their p_paddr, which for some images is not a usable file layout
+ * at all: a segment may declare p_offset 0, overlapping the headers, and two
+ * segments may declare the same p_offset.
+ *
+ * Selected by nonzero p_filesz rather than mdt_phdr_loadable(): this is
+ * not a loading operation, so the question is which segments are part of the
+ * file, not which are placed in memory. The hash in particular is skipped by
+ * the latter but belongs here -- the secure world is handed the image whole and
+ * authenticates it whole, so dropping a segment shifts everything after it and
+ * the image is rejected.
+ *
+ * Return: number of bytes assembled, or negative errno on failure.
+ */
+ssize_t qcom_mdt_read_image(struct device *dev, const struct firmware *fw,
+			    const char *fw_name, void *mem, size_t mem_size)
+{
+	size_t off;
+	ssize_t ret;
+	u16 phnum;
+	int i;
+
+	ret = qcom_mdt_get_image_size(fw);
+	if (ret < 0)
+		return ret;
+
+	if (mem_size < (size_t)ret)
+		return -ENOSPC;
+
+	memcpy(mem, fw->data, fw->size);
+
+	if (!qcom_mdt_bins_are_split(fw))
+		return fw->size;
+
+	phnum = mdt_phnum(fw);
+	off = fw->size;
+
+	for (i = 0; i < phnum; i++) {
+		u64 offset, filesz;
+
+		mdt_phdr_file_span(fw, i, &offset, &filesz);
+		if (!filesz)
+			continue;
+
+		ret = mdt_load_split_segment_sz(mem + off, filesz, i, fw_name, dev);
+		if (ret)
+			return ret;
+
+		off += filesz;
+	}
+
+	return off;
+}
+EXPORT_SYMBOL_GPL(qcom_mdt_read_image);
 
 /**
  * qcom_mdt_read_metadata() - read header and metadata from mdt or mbn
@@ -291,34 +499,6 @@ static int __qcom_mdt_pas_init(struct device *dev, const struct firmware *fw,
 
 out:
 	return ret;
-}
-
-static bool qcom_mdt_bins_are_split(const struct firmware *fw)
-{
-	const struct elf32_phdr *phdrs;
-	const struct elf32_hdr *ehdr;
-	uint64_t seg_start, seg_end;
-	int i;
-
-	ehdr = (struct elf32_hdr *)fw->data;
-	phdrs = (struct elf32_phdr *)(fw->data + ehdr->e_phoff);
-
-	for (i = 0; i < ehdr->e_phnum; i++) {
-		/*
-		 * The size of the MDT file is not padded to include any
-		 * zero-sized segments at the end. Ignore these, as they should
-		 * not affect the decision about image being split or not.
-		 */
-		if (!phdrs[i].p_filesz)
-			continue;
-
-		seg_start = phdrs[i].p_offset;
-		seg_end = phdrs[i].p_offset + phdrs[i].p_filesz;
-		if (seg_start > fw->size || seg_end > fw->size)
-			return true;
-	}
-
-	return false;
 }
 
 /**
