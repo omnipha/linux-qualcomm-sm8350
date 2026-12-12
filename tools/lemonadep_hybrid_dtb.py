@@ -533,6 +533,15 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tdrive-strength = <2>;
 \t\t\t\tbias-disable;
 \t\t\t\tphandle = <0x7c6>;
+\t\t\t};
+
+\t\t\tfp-int-default-ml-state {
+\t\t\t\tpins = "gpio38";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-disable;
+\t\t\t\tinput-enable;
+\t\t\t\tphandle = <0x7d5>;
 \t\t\t};"""
 
     def _tlmm(blk: str) -> str:
@@ -717,6 +726,17 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\tgpio = <0x93 66 0>;
 \t\tenable-active-high;
 \t\tphandle = <0x7c8>;
+\t};
+
+\tfingerprint {
+\t\tcompatible = "goodix,gf3626";
+\t\tinterrupt-parent = <0x93>;
+\t\tinterrupts = <38 1>;
+\t\treset-gpios = <0x93 28 1>;
+\t\tvdd-supply = <0x7d4>;
+\t\tfirmware-name = "goodixfp";
+\t\tpinctrl-names = "default";
+\t\tpinctrl-0 = <0x7d5>;
 \t};
 
 \twcn6855-pmu {
@@ -1030,6 +1050,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tregulator-initial-mode = <3>;
 \t\t\t\t\tregulator-boot-on;
 \t\t\t\t\tregulator-always-on;
+\t\t\t\t};
+
+\t\t\t\tldo11 {
+\t\t\t\t\tregulator-name = "vreg_l11c_2p96";
+\t\t\t\t\tregulator-min-microvolt = <3000000>;
+\t\t\t\t\tregulator-max-microvolt = <3008000>;
+\t\t\t\t\tregulator-initial-mode = <3>;
+\t\t\t\t\tphandle = <0x7d4>;
 \t\t\t\t};
 
 \t\t\t\tldo12 {
