@@ -59,6 +59,7 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 		lemonadep-udhcpc-hook \
 		lemonadep-reboot-fastboot \
 		lemonadep-adsp-usb-recover.sh \
+		lemonadep-remoteproc-init \
 		lemonadep-kernel-update \
 		lemonadep-ufs-verify \
 		lemonadep-rootfs-sync; do
@@ -71,9 +72,24 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 fi
 
 install -d -m 0755 "${ROOT}/usr/local/sbin" "${ROOT}/etc/modules-load.d" \
+	"${ROOT}/etc/modprobe.d" \
 	"${ROOT}/etc/systemd/journald.conf.d" "${ROOT}/etc/systemd/timesyncd.conf.d" \
+	"${ROOT}/etc/systemd/system.conf.d" "${ROOT}/etc/systemd/user.conf.d" \
 	"${ROOT}/etc/systemd/network" "${ROOT}/etc/ssh/sshd_config.d" \
 	"${ROOT}/etc/deck" "${ROOT}/etc/default"
+
+cat > "${ROOT}/etc/modprobe.d/lemonadep-remoteproc.conf" <<'EOF'
+# Serialize Qualcomm ADSP/MPSS/SLPI remoteproc startup via lemonadep-remoteproc.service
+# after USB gadget, SSH, WLAN, pd-mapper, tqftpserv, and rmtfs are ready (#29).
+blacklist qcom_q6v5_pas
+blacklist qcom_q6v5_mss
+EOF
+chmod 0644 "${ROOT}/etc/modprobe.d/lemonadep-remoteproc.conf"
+
+printf '[Manager]\nDefaultTimeoutStopSec=5s\n' > "${ROOT}/etc/systemd/system.conf.d/99-lemonadep-timeout.conf"
+printf '[Manager]\nDefaultTimeoutStopSec=5s\n' > "${ROOT}/etc/systemd/user.conf.d/99-lemonadep-timeout.conf"
+chmod 0644 "${ROOT}/etc/systemd/system.conf.d/99-lemonadep-timeout.conf" \
+	"${ROOT}/etc/systemd/user.conf.d/99-lemonadep-timeout.conf"
 
 printf 'pci-pwrctrl-pwrseq\nath11k_pci\nhci_uart\n' > "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"
 chmod 0644 "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"
@@ -120,15 +136,17 @@ cat > "${ROOT}/usr/local/sbin/lemonadep-early-setup" <<'EOF'
 set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-mkdir -p /run/pstore /run/dbus /run/sshd /mnt/persist /mnt/modem /lib/firmware/ath11k/WCN6855/hw1.1
-chmod 0755 /run/sshd
+mkdir -p /run/pstore /run/dbus /run/sshd /run/rmtfs /mnt/persist /mnt/modem \
+	/lib/firmware/ath11k/WCN6855/hw1.1 /lib/firmware/qcom/sm8350
+chmod 0755 /run/sshd /lib/firmware /lib/firmware/qcom /lib/firmware/qcom/sm8350 \
+	/lib/firmware/ath11k /lib/firmware/ath11k/WCN6855 /lib/firmware/ath11k/WCN6855/hw1.1
 touch /run/boot-ok
 
 if [ ! -s /etc/machine-id ] && command -v dbus-uuidgen >/dev/null 2>&1; then
 	dbus-uuidgen > /etc/machine-id 2>/dev/null || true
 fi
 
-# Mount read-only stock persist & modem_b partitions for on-device board/regdb/amss firmware.
+# Mount read-only stock persist & modem_b partitions for on-device board/regdb/DSP firmware.
 for pair in "persist:/mnt/persist" "modem_b:/mnt/modem"; do
 	lbl="${pair%%:*}"
 	mp="${pair#*:}"
@@ -145,9 +163,35 @@ for pair in "persist:/mnt/persist" "modem_b:/mnt/modem"; do
 	fi
 done
 
-[ -r /mnt/modem/image/amss.bin ] && ln -sf /mnt/modem/image/amss.bin /lib/firmware/ath11k/WCN6855/hw1.1/amss.bin
-[ -r /mnt/persist/bdwlan.elf ] && ln -sf /mnt/persist/bdwlan.elf /lib/firmware/ath11k/WCN6855/hw1.1/board.bin
-[ -r /mnt/persist/regdb.bin ] && ln -sf /mnt/persist/regdb.bin /lib/firmware/ath11k/WCN6855/hw1.1/regdb.bin
+# Materialize real files for WLAN so ath11k never races mount on subsequent boots.
+for pair in \
+	"/mnt/modem/image/amss.bin:/lib/firmware/ath11k/WCN6855/hw1.1/amss.bin" \
+	"/mnt/persist/bdwlan.elf:/lib/firmware/ath11k/WCN6855/hw1.1/board.bin" \
+	"/mnt/persist/regdb.bin:/lib/firmware/ath11k/WCN6855/hw1.1/regdb.bin"; do
+	src="${pair%%:*}"
+	dst="${pair#*:}"
+	if [ -r "${src}" ] && { [ -L "${dst}" ] || [ ! -s "${dst}" ]; }; then
+		rm -f "${dst}"
+		cp "${src}" "${dst}" && chmod 0644 "${dst}" || true
+	fi
+done
+
+# Populate ADSP, MPSS, SLPI, and IPA firmware + PD-mapper JSON maps from read-only modem_b.
+if [ -d /mnt/modem/image ] && [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ]; then
+	for pat in "adsp.*" "adspr.jsn" "adspua.jsn" "ipa_fws.*" "modem.*" "modemr.jsn" "modemuw.jsn" "slpi.*" "slpir.jsn" "slpius.jsn"; do
+		cp /mnt/modem/image/${pat} /lib/firmware/qcom/sm8350/ 2>/dev/null || true
+	done
+	chmod 0644 /lib/firmware/qcom/sm8350/* 2>/dev/null || true
+fi
+
+# Stage read-only RAM copies of modemst1/2/fsg/fsc for rmtfs (never write UFS calibration).
+for pair in "modemst1:modem_fs1" "modemst2:modem_fs2" "fsg:modem_fsg" "fsc:modem_fsc"; do
+	src="/dev/disk/by-partlabel/${pair%%:*}"
+	dst="/run/rmtfs/${pair#*:}"
+	if [ -b "${src}" ] && [ ! -s "${dst}" ]; then
+		cp "${src}" "${dst}" && chmod 0400 "${dst}" || true
+	fi
+done
 
 if [ ! -f /etc/systemd/network/10-lemonadep-wlan.link ]; then
 	mac=""
@@ -190,13 +234,74 @@ chmod 0755 "${ROOT}/usr/local/sbin/lemonadep-early-setup"
 
 if [ -d "${ROOT}/etc/systemd/system" ]; then
 	install -d -m 0755 "${ROOT}/etc/systemd/system/multi-user.target.wants" \
+		"${ROOT}/etc/systemd/system/default.target.wants" \
 		"${ROOT}/etc/systemd/system/graphical.target.wants" \
 		"${ROOT}/etc/systemd/system/sysinit.target.wants" \
-		"${ROOT}/etc/systemd/system/deck.service.d"
+		"${ROOT}/etc/systemd/system/deck.service.d" \
+		"${ROOT}/etc/systemd/system/pd-mapper.service.d" \
+		"${ROOT}/etc/systemd/system/rmtfs.service.d" \
+		"${ROOT}/etc/systemd/system/hexagonrpcd.service.d"
 
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/systemd-firstboot.service"
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/serial-getty@ttyGS0.service"
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/wpa_supplicant.service"
+	rm -f "${ROOT}/etc/systemd/system/hexagonrpcd.service"
+
+	cat > "${ROOT}/etc/systemd/system/pd-mapper.service.d/10-lemonadep.conf" <<'EOF'
+[Unit]
+After=lemonadep-early-setup.service lemonadep-remoteproc.service
+Wants=lemonadep-remoteproc.service
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/pd-mapper.service.d/10-lemonadep.conf"
+
+	cat > "${ROOT}/etc/systemd/system/rmtfs.service.d/10-lemonadep-ram-ro.conf" <<'EOF'
+[Unit]
+After=lemonadep-early-setup.service
+ConditionPathExists=/dev/qcom_rmtfs_mem1
+
+[Service]
+ExecStart=
+ExecStart=/usr/bin/rmtfs -r -o /run/rmtfs
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/rmtfs.service.d/10-lemonadep-ram-ro.conf"
+
+	cat > "${ROOT}/etc/systemd/system/lemonadep-remoteproc.service" <<'EOF'
+[Unit]
+Description=OnePlus 9 Pro (LE2123) Qualcomm remoteproc (ADSP/MPSS/SLPI) and IPA startup
+After=lemonadep-early-setup.service lemonadep-wifi-init.service ssh.service tqftpserv.service rmtfs.service
+Wants=tqftpserv.service rmtfs.service
+ConditionPathExists=/usr/local/sbin/lemonadep-remoteproc-init
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/lemonadep-remoteproc-init
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/lemonadep-remoteproc.service"
+	ln -sf ../lemonadep-remoteproc.service \
+		"${ROOT}/etc/systemd/system/multi-user.target.wants/lemonadep-remoteproc.service"
+
+	cat > "${ROOT}/etc/systemd/system/hexagonrpcd.service.d/override.conf" <<'EOF'
+[Unit]
+After=systemd-modules-load.service systemd-udev-trigger.service lemonadep-early-setup.service lemonadep-remoteproc.service
+Wants=lemonadep-remoteproc.service
+
+[Service]
+Environment="hexagonrpcd_device=/dev/fastrpc-sdsp"
+Environment="hexagonrpcd_dsp=sdsp"
+Environment="hexagonrpcd_fw_dir=/var/lib/lemonadep/sensors/"
+ExecStartPre=/bin/sh -c 'w=0; while [ ! -r /dev/fastrpc-sdsp ] && [ "$w" -lt 50 ]; do sleep 0.2; w=$((w + 1)); done'
+Restart=always
+RestartSec=2
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/hexagonrpcd.service.d/override.conf"
+	if [ -f "${ROOT}/usr/lib/systemd/system/hexagonrpcd.service" ]; then
+		ln -sf /usr/lib/systemd/system/hexagonrpcd.service \
+			"${ROOT}/etc/systemd/system/default.target.wants/hexagonrpcd.service"
+	fi
 
 	if [ -f "${ROOT}/usr/lib/systemd/system/systemd-timesyncd.service" ]; then
 		ln -sf /usr/lib/systemd/system/systemd-timesyncd.service \

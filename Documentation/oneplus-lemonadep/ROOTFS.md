@@ -45,7 +45,7 @@ make O=out ARCH=arm64 LLVM=1 INSTALL_MOD_PATH=/mnt/lemonadep-rootfs modules_inst
 Build bootable v3 images targeting `PARTLABEL=linux`:
 
 ```sh
-CMDLINE="earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 console=ttyGS0 loglevel=7 printk.time=1 clk_ignore_unused pd_ignore_unused nokaslr qcom_scm.download_mode=0 ramoops.ecc=16 panic_on_no_udc=1 panic=5 oops=panic lemonadep_watchdog=600 root=PARTLABEL=linux rootfstype=ext4 rw rootwait"
+CMDLINE="earlycon=tty0,115200n8 console=ttyMSM0,115200n8 console=tty0 loglevel=7 printk.time=1 clk_ignore_unused pd_ignore_unused nokaslr qcom_scm.download_mode=0 ramoops.ecc=16 panic_on_no_udc=1 panic=5 oops=panic lemonadep_watchdog=600 root=PARTLABEL=linux rootfstype=ext4 rw rootwait"
 
 python3 tools/lemonadep_hybrid_dtb.py \
   --stock-vendor-boot ~/phone-second-life-data/mb016/partitions-2026-12-11/vendor_boot_b.img \

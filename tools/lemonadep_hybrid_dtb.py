@@ -24,8 +24,8 @@ VENDOR_BOOT_MAGIC = b"VNDRBOOT"
 HEADER_V3_STRUCT = struct.Struct("<8s5I2048sI16sIIQ")
 
 DEFAULT_BOOTARGS = (
-    "earlycon=tty0,115200n8 console=tty0 console=ttyMSM0,115200n8 "
-    "console=ttyGS0 loglevel=7 printk.time=1 "
+    "earlycon=tty0,115200n8 console=ttyMSM0,115200n8 console=tty0 "
+    "loglevel=7 printk.time=1 "
     "clk_ignore_unused pd_ignore_unused nokaslr "
     "qcom_scm.download_mode=0 ramoops.ecc=16 panic_on_no_udc=1 "
     "oops=panic panic=5 lemonadep_watchdog=600"

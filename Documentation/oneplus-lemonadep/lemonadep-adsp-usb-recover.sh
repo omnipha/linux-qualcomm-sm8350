@@ -24,12 +24,19 @@ if [ "${ADSP_SETTLE_S}" -gt 0 ]; then
 	sleep "${ADSP_SETTLE_S}"
 fi
 
+if [ ! -d /sys/kernel/config/usb_gadget ]; then
+	mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+fi
+
 UDC_FILE="/sys/kernel/config/usb_gadget/${GADGET_NAME}/UDC"
 DWC3_DRV="/sys/bus/platform/drivers/dwc3"
 
-if [ -w "${UDC_FILE}" ]; then
-	echo "" > "${UDC_FILE}" 2>/dev/null || true
+if [ ! -w "${UDC_FILE}" ]; then
+	echo "lemonadep-adsp-usb-recover: ${UDC_FILE} not writable; refusing to unbind ${UDC_DEV}" >&2
+	exit 1
 fi
+
+echo "" > "${UDC_FILE}" 2>/dev/null || true
 
 if [ -e "${DWC3_DRV}/${UDC_DEV}" ]; then
 	echo "${UDC_DEV}" > "${DWC3_DRV}/unbind"
@@ -48,9 +55,7 @@ if [ ! -e "/sys/class/udc/${UDC_DEV}" ]; then
 	exit 1
 fi
 
-if [ -w "${UDC_FILE}" ]; then
-	echo "${UDC_DEV}" > "${UDC_FILE}"
-fi
+echo "${UDC_DEV}" > "${UDC_FILE}"
 
 sleep 1
 if [ -d /sys/class/net/usb0 ]; then

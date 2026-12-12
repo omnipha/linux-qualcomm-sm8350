@@ -1,0 +1,112 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Start Qualcomm ADSP, MPSS (modem), and SLPI remoteprocs + IPA network
+# interface on OnePlus 9 Pro 5G (LE2123, lemonadep, SM8350) persistent rootfs,
+# then recover USB-C gadget after stock ADSP charger_pd runs PM8350B APSD.
+
+set -eu
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Ensure configfs is mounted before any USB recovery touches UDC.
+if [ ! -d /sys/kernel/config/usb_gadget ]; then
+	mount -t configfs configfs /sys/kernel/config 2>/dev/null || true
+fi
+
+# Keep usb0 configured before remoteproc startup.
+if [ -d /sys/class/net/usb0 ]; then
+	ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null || true
+	ip link set dev usb0 up 2>/dev/null || true
+fi
+
+# Wait briefly for WLAN to acquire an IPv4 address if credentials are provisioned.
+if [ -f /etc/wpa_supplicant/lemonadep-wlan.conf ] || [ -f /etc/wpa_supplicant/wlan.conf ]; then
+	w=0
+	while [ "${w}" -lt 15 ]; do
+		if ip -4 addr show dev wlp1s0 2>/dev/null | grep -q 'inet '; then
+			break
+		fi
+		sleep 1
+		w=$((w + 1))
+	done
+fi
+
+# Ensure IPA driver is loaded so it handles modem-up events and creates rmnet_ipa0.
+modprobe ipa >/dev/null 2>&1 || true
+
+# Load blacklisted remoteproc drivers explicitly now that USB/WLAN/SSH/tqftpserv/rmtfs are up.
+modprobe qcom_q6v5_pas >/dev/null 2>&1 || true
+modprobe qcom_q6v5_mss >/dev/null 2>&1 || true
+
+# Wait briefly for adsp, modem, and slpi remoteproc nodes to register.
+w=0
+while [ "${w}" -lt 20 ]; do
+	found=0
+	for name in adsp modem slpi; do
+		for r in /sys/class/remoteproc/remoteproc*; do
+			[ -r "${r}/name" ] || continue
+			if [ "$(cat "${r}/name")" = "${name}" ]; then
+				found=$((found + 1))
+				break
+			fi
+		done
+	done
+	[ "${found}" -ge 3 ] && break
+	sleep 0.5
+	w=$((w + 1))
+done
+
+adsp_up=0
+for name in adsp modem slpi; do
+	for r in /sys/class/remoteproc/remoteproc*; do
+		[ -r "${r}/name" ] || continue
+		if [ "$(cat "${r}/name")" = "${name}" ]; then
+			if [ "$(cat "${r}/state")" != "running" ]; then
+				echo start > "${r}/state" 2>/dev/null || true
+			fi
+			if [ "${name}" = "adsp" ]; then
+				adsp_up=1
+			fi
+		fi
+	done
+done
+
+# Wait briefly for ADSP and modem to finish booting (whether auto-booted or started above).
+w=0
+while [ "${w}" -lt 20 ]; do
+	adsp_ok=0
+	modem_ok=0
+	for r in /sys/class/remoteproc/remoteproc*; do
+		[ -r "${r}/name" ] || continue
+		n="$(cat "${r}/name")"
+		s="$(cat "${r}/state")"
+		[ "${n}" = "adsp" ] && [ "${s}" = "running" ] && adsp_ok=1
+		[ "${n}" = "modem" ] && [ "${s}" = "running" ] && modem_ok=1
+	done
+	[ "${adsp_ok}" = "1" ] && [ "${modem_ok}" = "1" ] && break
+	sleep 0.5
+	w=$((w + 1))
+done
+
+# IPA registers rmnet_ipa0 once MPSS reaches running state; bring it UP.
+w=0
+while [ "${w}" -lt 20 ] && [ ! -d /sys/class/net/rmnet_ipa0 ]; do
+	sleep 0.5
+	w=$((w + 1))
+done
+if [ -d /sys/class/net/rmnet_ipa0 ]; then
+	ip link set dev rmnet_ipa0 up 2>/dev/null || true
+fi
+
+# Stock ADSP charger_pd runs PM8350B BC1.2/APSD ~1.5 s after ADSP start,
+# dropping the USB-C gadget link until DWC3/HS-PHY is rebound (#24, #29).
+# Always recover after ADSP is up (including when qcom_q6v5_pas auto-booted it).
+if [ "${adsp_up}" = "1" ] && [ -x /usr/local/sbin/lemonadep-adsp-usb-recover.sh ]; then
+	ADSP_SETTLE_S=4 /usr/local/sbin/lemonadep-adsp-usb-recover.sh >/run/adsp-usb-recover.log 2>&1 || true
+	if [ -d /sys/class/net/usb0 ]; then
+		ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null || true
+		ip link set dev usb0 up 2>/dev/null || true
+	fi
+fi
+
+exit 0
