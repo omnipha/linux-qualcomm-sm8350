@@ -776,6 +776,17 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\tphandle = <0x7de>;
 \t};
 
+\tcam-vaf-uw-regulator {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "cam_vaf_uw";
+\t\tregulator-min-microvolt = <3200000>;
+\t\tregulator-max-microvolt = <3200000>;
+\t\tvin-supply = <0x71c>;
+\t\tgpio = <0x93 125 0>;
+\t\tenable-active-high;
+\t\tphandle = <0x7e2>;
+\t};
+
 \tfingerprint {
 \t\tcompatible = "goodix,gf3626";
 \t\tinterrupt-parent = <0x93>;
@@ -2028,6 +2039,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tvana-supply = <0x7dd>;
 \t\t\t\t\tvana1-supply = <0x7cf>;
 \t\t\t\t\tvdig-supply = <0x7de>;
+\t\t\t\t\tlens-focus = <0x7e3>;
 \t\t\t\t\torientation = <1>;
 \t\t\t\t\trotation = <90>;
 
@@ -2040,6 +2052,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\t\tphandle = <0x7df>;
 \t\t\t\t\t\t};
 \t\t\t\t\t};
+\t\t\t\t};
+
+\t\t\t\tcamera-lens@72 {
+\t\t\t\t\tcompatible = "onnn,lc898229";
+\t\t\t\t\treg = <0x72>;
+\t\t\t\t\tvdd-supply = <0x7e2>;
+\t\t\t\t\tvio-supply = <0x7cd>;
+\t\t\t\t\tphandle = <0x7e3>;
 \t\t\t\t};
 \t\t\t};
 \t\t};

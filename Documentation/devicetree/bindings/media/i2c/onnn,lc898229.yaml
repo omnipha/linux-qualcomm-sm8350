@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/i2c/onnn,lc898229.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: onsemi LC898229 closed-loop voice coil lens actuator
+
+maintainers:
+  - Omnipha Kernel Team <kernel@omnipha.org>
+
+description:
+  The onsemi LC898229 is a closed-loop autofocus (AF) voice coil motor (VCM)
+  controller and driver IC with an integrated Hall sensor interface and
+  embedded EEPROM, controlled over I2C.
+
+properties:
+  compatible:
+    const: onnn,lc898229
+
+  reg:
+    maxItems: 1
+
+  vdd-supply:
+    description: Actuator VDD power supply
+
+  vio-supply:
+    description: I2C I/O pull-up supply
+
+required:
+  - compatible
+  - reg
+  - vdd-supply
+  - vio-supply
+
+additionalProperties: false
+
+examples:
+  - |
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        camera-lens@72 {
+            compatible = "onnn,lc898229";
+            reg = <0x72>;
+
+            vdd-supply = <&cam_vreg_vaf_uw>;
+            vio-supply = <&pm8008i_l5>;
+        };
+    };
+
+...

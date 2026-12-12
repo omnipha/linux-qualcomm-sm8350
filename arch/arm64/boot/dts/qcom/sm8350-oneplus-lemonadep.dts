@@ -258,6 +258,16 @@
 		enable-active-high;
 	};
 
+	cam_vreg_vaf_uw: cam-vaf-uw-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vaf_uw";
+		regulator-min-microvolt = <3200000>;
+		regulator-max-microvolt = <3200000>;
+		vin-supply = <&vreg_bob>;
+		gpio = <&tlmm 125 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
 	fingerprint {
 		compatible = "goodix,gf3626";
 		interrupt-parent = <&tlmm>;
@@ -1664,6 +1674,7 @@
 		vana-supply = <&cam_vreg_vana_uw>;
 		vana1-supply = <&pm8008i_l7>;
 		vdig-supply = <&cam_vreg_vdig_uw>;
+		lens-focus = <&rear_uw_lens>;
 		orientation = <1>;
 		rotation = <90>;
 
@@ -1675,6 +1686,14 @@
 				remote-endpoint = <&csiphy2_ep>;
 			};
 		};
+	};
+
+	/* Rear ultrawide IMX766 VCM actuator (actuator@1, LC898229 ID 0xa5) */
+	rear_uw_lens: camera-lens@72 {
+		compatible = "onnn,lc898229";
+		reg = <0x72>;
+		vdd-supply = <&cam_vreg_vaf_uw>;
+		vio-supply = <&pm8008i_l5>;
 	};
 };
 
