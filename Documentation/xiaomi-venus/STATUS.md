@@ -13,7 +13,7 @@
 
 ✅ works · 🟡 partial · ⚪ not measured · 🔴 blocked
 
-Measured on `M2011K2G` (`1` unit, `VMWARE006`), kernel `7.3.8-gd53cfe8a396f` (commit `d53cfe8a3`, `2026-12-13`) through `7.3.8-g75d66d1538fd` (commit `75d66d153`, `2026-12-13`). Results do not transfer to other units or models.
+Measured on `M2011K2G` (`1` unit, `VMWARE006`), kernel `7.3.8-gd53cfe8a396f` (commit `d53cfe8a3`, `2026-12-13`) through `7.3.8-gbd43d5fc456f` (commit `bd43d5fc4`, `2026-12-13`). Results do not transfer to other units or models.
 
 ## 🧱 Core
 
@@ -30,7 +30,7 @@ Measured on `M2011K2G` (`1` unit, `VMWARE006`), kernel `7.3.8-gd53cfe8a396f` (co
 |---|---|---|---|
 | ✅ | Display, backlight | Native `msm` DPU/DSI (`card1-DSI-1`, `38_08_0a`, `1440×3200 @ 120 Hz` DSC 1.1, upright `keel`/`deck`, `0` SMMU/underrun errs) & `ae94000.dsi.0` DBV `0..2047` (`7.3.8-g75d66d1538fd`, `2026-12-13`) | `60 Hz` / `90 Hz` mode switching & panel power-off/suspend untested |
 | 🟡 | Keys | `pmic_pwrkey`, `pmic_resin`, `gpio-keys` registered (`7.3.8-gd53cfe8a396f`, `2026-12-13`) | Physical keypress events untested |
-| ⚪ | Touch | Not measured | ST FTS SPI ([issue #65](https://github.com/omnipha/linux-qualcomm-sm8350/issues/65)) |
+| 🟡 | Touch | `stmfts_spi` `spi0.0` probed (`chip_id 0x3639`, `fw 0x0083`, `cfg 0x0047`, `7 MHz`), `event2` `0..1439×0..3199`, IRQ `148` (`7.3.8-gbd43d5fc456f`, `2026-12-13`) | Live `evtest` finger touch/IRQ capture pending physical screen tap ([issue #65](https://github.com/omnipha/linux-qualcomm-sm8350/issues/65)) |
 | ⚪ | GPU | Not measured | Adreno 660 & GMU ([issue #66](https://github.com/omnipha/linux-qualcomm-sm8350/issues/66)) |
 
 ## 📡 Connectivity

@@ -159,3 +159,26 @@ Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `138e80bb-38ff-4d5b-809a-c5a
 - **Backlight & panel DCS readback (`/sys/class/backlight/ae94000.dsi.0`, `type=raw`, `max_brightness=2047`):**
   - Stepping `brightness` across `64`, `128`, `276`, `512`, `1024`, `2047`, `0`, `276` updated `actual_brightness` identically and read back via `panel_state` (`MIPI_DCS_GET_POWER_MODE` / `GET_CONTROL_DISPLAY` / big-endian `GET_DISPLAY_BRIGHTNESS`): `rddpm=0x9c(1)`, `rdctrld=0x20(1)`, `rddisbv=0x0040(64)`, `0x0080(128)`, `0x0114(276)`, `0x0200(512)`, `0x0400(1024)`, `0x07ff(2047)`, `0x0000(0)`, and restored `0x0114(276)`.
   - `bl_power=4` -> `rddisbv=0x0000(0,2)` (`saved_bl=276`); `bl_power=0` restored `rddisbv=0x0114(276,2)`.
+
+## STMicroelectronics FTS5 SPI Touchscreen (`M2011K2G`, `7.3.8-gbd43d5fc456f`, `2026-12-13`, Issue `#65`)
+
+Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `03fe0aba-a60e-4bdc-9b73-74fa354b6834`) running `7.3.8-gbd43d5fc456f` (commit `bd43d5fc4`, `2026-12-13`, OTA-updated onto slot `_b` `/dev/sde38` and `/dev/sde50` with `/lib/modules/7.3.8-gbd43d5fc456f` and verified by `/usr/local/sbin/venus-ufs-verify`, `0` failed systemd units, `/run/boot-ok` present):
+
+- **Artifact SHA-256 (`out/dist-venus/SHA256SUMS`):**
+  - `Image`: `8713821611408c9a4b27da62b880c2e9156ca522472ffa985f9f46f07b5f57d3`
+  - `sm8350-xiaomi-venus.dtb` (hybrid, `435,404` B padded to `476,052` B): `f5c6af5351368d98cfb1317c2ae4f966331ec5d0664e2c776f8db76e3a32d808`
+  - `boot.img` (`23,199,744` B): `3ed55c8bd43f96d264dca5bcae98b5236c71ad0047199b2934a76135068fef46`
+  - `vendor_boot.img` (`100,663,296` B): `a5cb3539f7da0a392bb246560e8b705ac2982ac8c9bfbae108bd65f5f6798f46`
+  - `modules.tar.gz`: `52c76ebacf19c00dc014e0f4842ed4a0fa7f377bcd906f26d16833d34e9d15a7`
+- **Upstream `stmfts` non-applicability & driver architecture (`drivers/input/touchscreen/stmfts_spi.c`):**
+  - Upstream `drivers/input/touchscreen/stmfts.c` supports older FTM3/FTM4 controllers over I2C only (`0x80`/`0x86` opcodes, `0x02..0x05`/`0x10`/`0x11` event IDs). Xiaomi Mi 11 uses an STMicroelectronics **FTM5 (FTS v5.21)** controller over 4-wire SPI (`0xFB`/`0xFA` HW register access with 1 dummy byte, `0xA7` framebuffer read, `0x87` FIFO read, `0xA0` scan mode, `0xA4` system command, FTM5 events `0x03`/`0x13`/`0x23`/`0x33`/`0x43`/`0xF3`).
+  - `CONFIG_TOUCHSCREEN_STMFTS_SPI=y` (`st,ftm5-spi`) implements DMA-safe full-duplex SPI transfers, hardware reset + 4-wire SPI fallback, `SysInfo` readback, incremental MT-B slot reporting (`INPUT_MT_DIRECT` without `INPUT_MT_DROP_UNUSED`), and `devm_request_threaded_irq` (`IRQF_ONESHOT`).
+- **QUPv3 SE11 SPI, GPI DMA, pinctrl & regulators:**
+  - Enabled `gpi_dma1` (`a00000.dma-controller-ml`, `dma0chan0..15`, `iommu group 9`), `qupv3_id_1` (`ac0000.geniqup-ml`, `iommu group 10`), and `spi11` (`a8c000.spi-ml`, `qup11` on `gpio48..51`, `qup_opp_table_100mhz` on `RPMHPD_CX`). SE11 operates in `GENI_SE_FIFO`/`GENI_SE_DMA` mode (`GICv3 388`, `21` interrupts) with zero SPI/SMMU errors; stock `/soc/spi@a8c000` is neutralized in `tools/venus_hybrid_dtb.py` so `dtbo_b[31]` merges cleanly and `gcc` no longer waits on `a8c000.spi` `sync_state()`.
+  - Regulators & GPIOs (`hwlevel=MP`): `vdd` = `vreg_l2c_1p8` (`1,800,000` uV, `enabled`), `avdd` = `touch_avdd` (`gpio = <&tlmm 132 GPIO_ACTIVE_HIGH>`, `3,300,000` uV, `enabled`; stock `/soc/touch_avddsource_vreg` pre-disabled), `reset-gpios` = `gpio22` (`out high`), IRQ = `gpio23` (`in high`, `IRQ_TYPE_LEVEL_LOW`).
+- **Measured SPI probe, chip ID / FW readback, IRQ & `/dev/input/event2` capabilities:**
+  - `dmesg`: `stmfts_spi spi0.0: ST FTS5 SPI chip_id=0x3639 fw=0x0083(hw 0x0083) cfg=0x0047 proj=0x0000 res=3199x1439 irq=148 freq=7000000`.
+  - Sysfs (`/sys/bus/spi/devices/spi0.0/`): `chip_id=0x3639`, `fw_version=0x0083 (hw 0x0083, svn 0x4654)`, `cfg_version=0x0047 (project 0x0000, cx 0xffff)`, `resolution=3199x1439 (tx=16 rx=36)`.
+  - `/proc/bus/input/devices` (`event2`, `stmfts_spi`, `Bus=001c Vendor=0483 Product=3639 Version=0083`, `Phys=spi0.0/input0`, `INPUT_PROP_DIRECT`): `BTN_TOUCH`, `ABS_X`/`ABS_MT_POSITION_X` `0..1439`, `ABS_Y`/`ABS_MT_POSITION_Y` `0..3199`, `ABS_MT_SLOT` `0..9`, `ABS_MT_TOUCH_MAJOR` `0..1439`, `ABS_MT_TOUCH_MINOR` `0..3199`, `ABS_MT_ORIENTATION` `-90..90`, `ABS_MT_TRACKING_ID` `0..65535`; attached to `seat0` in `libinput list-devices`.
+  - `/proc/interrupts`: `148: 0 ... msmgpio 23 Level spi0.0`.
+- **Pending supervised verification:** Live `evtest` finger touch events (`ABS_MT_POSITION_X/Y` and `IRQ 148` increment) were not captured in this unattended run because no human operator was present at `M2011K2G` (`IRQ 148` count `0` and `0` events = no physical touch applied).
