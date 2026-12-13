@@ -52,6 +52,7 @@ WITH_MODULES=1
 SYNC_DEFCONFIG=0
 DTC_SYMBOLS=0
 INITRAMFS_ONLY=0
+HYBRID_DTB=0
 
 # Measured on stock MIUI 13 boot_b.img / vendor_boot_b.img (V13.0.8.0.SKBEUXM, Android 12):
 # header_version=3, pagesize=4096, base=0x0, kernel_offset=0x8000,
@@ -88,6 +89,7 @@ Options:
   --stock-boot PATH          Inspect stock venus boot_b.img for header parity checks
   --stock-vendor-boot PATH   Inspect stock venus vendor_boot_b.img for layout fields
   --inplace-vendor-boot      Replace dtb#0 in-place inside --stock-vendor-boot (if multi-DTB)
+  --hybrid-dtb               Build hybrid DTB via tools/venus_hybrid_dtb.py and swap into --stock-vendor-boot
   --pagesize N               Boot image page size (e.g. 4096)
   --base ADDR                Boot image base address (e.g. 0x00000000)
   --kernel-offset ADDR       Kernel offset relative to --base
@@ -125,6 +127,7 @@ while [ "$#" -gt 0 ]; do
 		--stock-boot) STOCK_BOOT="$2"; shift 2 ;;
 		--stock-vendor-boot) STOCK_VENDOR_BOOT="$2"; shift 2 ;;
 		--inplace-vendor-boot) INPLACE_STOCK_VBOOT=1; shift ;;
+		--hybrid-dtb) HYBRID_DTB=1; INPLACE_STOCK_VBOOT=1; shift ;;
 		--pagesize) BOOT_PAGE_SIZE="$2"; shift 2 ;;
 		--base) BOOT_BASE="$2"; shift 2 ;;
 		--kernel-offset) BOOT_KERNEL_OFFSET="$2"; shift 2 ;;
@@ -354,6 +357,19 @@ fi
 	fi
 	STOCK_BOOT="${stock_boot_check}"
 	STOCK_VENDOR_BOOT="${stock_vboot_check}"
+	if [ "${HYBRID_DTB}" -eq 1 ]; then
+		[ -f "${STOCK_VENDOR_BOOT}" ] || {
+			echo "ERROR: --hybrid-dtb requires --stock-vendor-boot PATH (or default backup under ~/phone-second-life-data)." >&2
+			exit 1
+		}
+		HYBRID_DTB_OUT="${TMP_DIR}/venus-hybrid.dtb"
+		python3 "${REPO_ROOT}/tools/venus_hybrid_dtb.py" \
+			--stock-vendor-boot "${STOCK_VENDOR_BOOT}" \
+			--bootargs "${CMDLINE}" \
+			--out-dtb "${HYBRID_DTB_OUT}"
+		DTB_IMG="${HYBRID_DTB_OUT}"
+		cp "${DTB_IMG}" "${DIST_DIR}/${DTB_BASENAME}"
+	fi
 	parse_stock_headers
 
 missing_hdr=0

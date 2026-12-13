@@ -3,7 +3,7 @@
 This document describes how to build the baseline mainline Linux kernel, modules, device tree (`sm8350-xiaomi-venus.dtb`), initramfs, and Android `boot.img` + `vendor_boot.img` images from `omnipha_sm8350_defconfig`.
 
 > [!NOTE]
-> This guide covers host compilation, image packaging, and host-side verification only. Flashing and booting are out of scope for [#50](https://github.com/omnipha/linux-qualcomm-sm8350/issues/50), and all hardware rows in [`STATUS.md`](STATUS.md) remain `⚪ Not measured`.
+> Use `./build-venus.sh --hybrid-dtb` (or pass `--stock-vendor-boot PATH --hybrid-dtb`) when building bootable `venus` images for hardware: Xiaomi SM8350 ABL selects `dtb#0` and merges `dtbo_b[31]` before handoff, so bootloader handoff requires a stock-derived hybrid DTB swapped in-place via [`tools/venus_hybrid_dtb.py`](../../tools/venus_hybrid_dtb.py). Hardware measurements are tracked in [`STATUS.md`](STATUS.md) and [`status-details.md`](status-details.md).
 
 ## 1. Prerequisites
 
@@ -55,6 +55,7 @@ Useful options:
 - `--authorized-keys PATH`: SSH public key installed into `/root/.ssh/authorized_keys`
 - `--stock-boot PATH` / `--stock-vendor-boot PATH`: override stock dump paths for header parity checks (automatically checked on `VMWARE006` when present)
 - `--inplace-vendor-boot`: replace DTB #0 in-place inside `--stock-vendor-boot` via `tools/mkvendorboot_dtb_inplace.py`
+- `--hybrid-dtb`: build a stock-`dtb#0`-derived mainline hybrid DTB via [`tools/venus_hybrid_dtb.py`](../../tools/venus_hybrid_dtb.py) and pack it in-place into `--stock-vendor-boot` (required for Xiaomi SM8350 ABL + `dtbo_b[31]` handoff)
 
 ## 4. Measured Stock Boot Image Parameters (`V13.0.8.0.SKBEUXM`)
 
