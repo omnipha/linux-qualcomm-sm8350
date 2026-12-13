@@ -119,6 +119,14 @@ class VenusHybridDtbTest(unittest.TestCase):
         self.assertIn('compatible = "qcom,sm8350-dsi-phy-5nm";', mdss_blk)
         self.assertIn('gpio = <0x90 12 0>;', _node_text(dts, "/display-panel-avdd-regulator"))
         self.assertIn('gpio = <0x90 83 0>;', _node_text(dts, "/display-panel-vddd-regulator"))
+        self.assertIn('gpio = <0x90 132 0>;', _node_text(dts, "/touch-avdd-regulator"))
+
+        spi11_blk = _node_text(dts, "/soc/geniqup-ml@ac0000/spi-ml@a8c000")
+        self.assertIn('compatible = "qcom,geni-spi";', spi11_blk)
+        self.assertIn('compatible = "st,ftm5-spi";', spi11_blk)
+        self.assertIn("touchscreen-size-x = <1440>;", spi11_blk)
+        self.assertIn("touchscreen-size-y = <3200>;", spi11_blk)
+        self.assertNotIn('compatible = "qcom,spi-geni";', _node_text(dts, "/soc/spi@a8c000"))
 
         with tempfile.TemporaryDirectory() as td:
             dts_p = os.path.join(td, "hybrid.dts")
@@ -150,9 +158,12 @@ class VenusHybridDtbTest(unittest.TestCase):
                     self.assertIn('status = "disabled";', _node_text(merged_dts, f"/soc/gpio-regulator@{idx}"))
                 self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/display_gpio_regulator@1"))
                 self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/display_panel_vddd"))
+                self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/touch_avddsource_vreg"))
                 self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,dsi-display-primary"))
                 self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,sde_rscc@af20000"))
                 self.assertIn('compatible = "xiaomi,venus-38-08-0a";', _node_text(merged_dts, "/soc/display-subsystem-ml@ae00000"))
+                self.assertIn('compatible = "st,ftm5-spi";', _node_text(merged_dts, "/soc/geniqup-ml@ac0000/spi-ml@a8c000"))
+                self.assertNotIn('compatible = "qcom,spi-geni";', _node_text(merged_dts, "/soc/spi@a8c000"))
 
 
 if __name__ == "__main__":
