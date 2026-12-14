@@ -71,6 +71,20 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 		install -d -m 0755 "${ROOT}/usr/local/sbin"
 		install -m 0755 "${repo_root}/Documentation/oneplus-lemonadep/gadget-setup.sh" "${ROOT}/usr/local/sbin/gadget-setup.sh"
 	fi
+	if [ -d "${SRC}/ucm2/Qualcomm/sm8250/Xiaomi-Mi-11" ]; then
+		install -d -m 0755 \
+			"${ROOT}/usr/share/alsa/ucm2/Qualcomm/sm8250/Xiaomi-Mi-11" \
+			"${ROOT}/usr/share/alsa/ucm2/conf.d/sm8250"
+		for ucm_file in Xiaomi-Mi-11.conf HiFi.conf; do
+			install_if_present \
+				"${SRC}/ucm2/Qualcomm/sm8250/Xiaomi-Mi-11" \
+				"${ucm_file}" \
+				"${ROOT}/usr/share/alsa/ucm2/Qualcomm/sm8250/Xiaomi-Mi-11" \
+				0644
+		done
+		ln -sf "../../Qualcomm/sm8250/Xiaomi-Mi-11/Xiaomi-Mi-11.conf" \
+			"${ROOT}/usr/share/alsa/ucm2/conf.d/sm8250/Xiaomi Mi 11.conf"
+	fi
 fi
 
 install -d -m 0755 \
