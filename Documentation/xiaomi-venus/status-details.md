@@ -2,6 +2,8 @@
 
 Device under test: Xiaomi Mi 11 (`M2011K2G`, EEA/Global `venus_eea`), SoC `SM8350` (`lahaina`), unlocked bootloader (`verifiedbootstate=orange`), attached to `VMWARE006`. Stock firmware: MIUI 13 `V13.0.8.0.SKBEUXM` (`5.4.147-qgki`), A/B slots (`current-slot: b`, slot `_a` left untouched on stock).
 
+[⬅ Back to status table](STATUS.md) · [🧪 Flash & measure runbook](MEASURE.md) (`1ee540728`: [#63](https://github.com/omnipha/linux-qualcomm-sm8350/issues/63), [#65](https://github.com/omnipha/linux-qualcomm-sm8350/issues/65), [#68](https://github.com/omnipha/linux-qualcomm-sm8350/issues/68), [#69](https://github.com/omnipha/linux-qualcomm-sm8350/issues/69), [#70](https://github.com/omnipha/linux-qualcomm-sm8350/issues/70), [#71](https://github.com/omnipha/linux-qualcomm-sm8350/issues/71), [#72](https://github.com/omnipha/linux-qualcomm-sm8350/issues/72), [#73](https://github.com/omnipha/linux-qualcomm-sm8350/issues/73), [#74](https://github.com/omnipha/linux-qualcomm-sm8350/issues/74), [#86](https://github.com/omnipha/linux-qualcomm-sm8350/issues/86)) · [🛠️ Build](BUILD.md) · [💿 Debian rootfs](ROOTFS.md) · [🧭 Bring-up plan](BRINGUP.md)
+
 ## Recovery Baseline & Host Verification (`2026-12-13`, Issue `#51`)
 
 Before any partition write on slot `_b`, host SHA-256 sums were verified on the TWRP read-only stock partition backups (`~/phone-second-life-data/mb015/backups/2026-12-13-twrp-readonly/parts/`) and TWRP RAM-boot image:
