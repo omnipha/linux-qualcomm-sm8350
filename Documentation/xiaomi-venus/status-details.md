@@ -344,3 +344,10 @@ Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0
   - Linked `ov13b10 7-0036:0 -> msm_csiphy3:0 -> msm_csiphy3:1 -> msm_csid0:0 -> msm_csid0:1 -> msm_vfe0_rdi0:0` (`SGRBG10_1X10/4208x3120`) and streamed `/dev/video0` with `pixelformat=pgAA` (`10-bit Bayer GRGR/BGBG Packed`; `pGAA` is `GBGB/RGRG` and returns `-EPIPE`).
   - `v4l2-ctl --stream-mmap=4 --stream-count=5 --stream-to=/tmp/ov13b10.raw` captured `5` frames (`79M`, first 16 bytes `100f0f0ffc10100f10ea101010102010`, `65,305 / 65,536` non-zero bytes in first 64 KiB) with `0` `arm-smmu` or `camss` errors.
   - `/sys/class/leds/` was absent (`leds-qcom-flash` not probed); `S5KHMX`, `S5K5E9`, and `S5K3T2` remain deferred in DTS.
+
+## NXP SN100-class NFC (`nxp-nci_i2c` on `i2c15`) (`M2011K2G`, `7.3.8-g1b13d737dcde`, `2026-12-14`, Issue `#74`)
+
+Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0c40c4dcd6`) running integrated `main` (`7.3.8-g1b13d737dcde`, commit `1b13d737d`, `2026-12-14`):
+
+- **I2C & NFC registration:** `nxp-nci_i2c` bound `3-0028` (`884000.i2c-ml`, `i2c15`) and registered `/sys/class/nfc/nfc0` (`PF_NFC`, NFC Core `0.1`).
+- **NCI genetlink exercise (`NETLINK_GENERIC` `nfc` family `26`):** `NFC_CMD_DEV_UP` -> `NFC_CMD_GET_DEVICE` -> `NFC_CMD_DEV_DOWN` completed without error; `/proc/interrupts` incremented `msmgpio 87 Edge nxp-nci_i2c` `0 -> 6` (`+6`) and `GICv3 615 Level 884000.i2c-ml` `0 -> 24` (`+24`). Physical NFC tag polling (`nfctool -d nfc0 -p`) was not tested without a tag.

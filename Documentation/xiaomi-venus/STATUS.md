@@ -39,7 +39,8 @@ Measured on `M2011K2G` (`1` unit, `VMWARE006`), kernel `7.3.8-gd53cfe8a396f` (co
 |---|---|---|---|
 | 🟡 | Wi-Fi, Bluetooth | `pcie0` Gen.2 x1 (`17cb:1103`), `ath11k_pci` (`wcn6855 hw1.1`, `debugfs`, `49` BSS scan `2.4`/`5 GHz`); `ttyHS1` `hci0` `UP RUNNING` BT 5.2 (`79` BT/LE devices found) (`7.3.8-g760b332eef7a`, `2026-12-14`) | WPA2/3 association, DHCP, SSH over WLAN & `iperf3` pending reachable AP credentials ([issue #68](https://github.com/omnipha/linux-qualcomm-sm8350/issues/68)) |
 | 🟡 | USB | DWC3 DRD/OTG (`usb1` `480M` + `usb2` `10000M` xHCI, gadget `bcdUSB 2.10` / 5 Gbps BOS, negotiated `480M`), `88e8000` QMP PHY (`125 MHz` pipe), Type-C `ucsi_glink` PD 3.0 (`port0` `reverse`), `fsa4480` (`0-0042`), survives `adsp` startup (`7.3.8-g5c44e84012cd`, `2026-12-14`) | USB 5 Gbps wire (`usb4-port2` `not attached`, stock DTBO `high-speed`), normal-orientation flip, external host peripheral untested |
-| ⚪ | Modem, GPS, NFC | Not measured | Modem ([issue #72](https://github.com/omnipha/linux-qualcomm-sm8350/issues/72)), GPS ([issue #73](https://github.com/omnipha/linux-qualcomm-sm8350/issues/73)), NFC ([issue #74](https://github.com/omnipha/linux-qualcomm-sm8350/issues/74)) |
+| 🟡 | Modem, GPS | Modem (`4080000` `running`), IPA `rmnet_ipa0` `<UP,LOWER_UP>`, `qmicli` DMS/NAS/UIM & `QMI_LOC` (`standalone`) (`7.3.8-g1b13d737dcde`, `2026-12-14`) | SIM steps / `online` mode ([issue #72](https://github.com/omnipha/linux-qualcomm-sm8350/issues/72)); NMEA frames / `gnss-share` ([issue #73](https://github.com/omnipha/linux-qualcomm-sm8350/issues/73)) |
+| ✅ | NFC | `nxp-nci_i2c` `3-0028` (`884000.i2c-ml`), `/sys/class/nfc/nfc0`, `NETLINK_GENERIC` `DEV_UP`/`GET_DEVICE`/`DEV_DOWN` OK, IRQ `87` `0 -> 6` (`7.3.8-g1b13d737dcde`, `2026-12-14`) | Physical NFC tag polling untested ([issue #74](https://github.com/omnipha/linux-qualcomm-sm8350/issues/74)) |
 
 ## 🔊 Media and sensors
 
