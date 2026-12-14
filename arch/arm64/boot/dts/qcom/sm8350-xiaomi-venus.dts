@@ -659,11 +659,19 @@
 	status = "okay";
 };
 
+&gpi_dma2 {
+	status = "okay";
+};
+
 &qupv3_id_0 {
 	status = "okay";
 };
 
 &qupv3_id_1 {
+	status = "okay";
+};
+
+&qupv3_id_2 {
 	status = "okay";
 };
 
@@ -687,6 +695,25 @@
 	};
 };
 
+&i2c15 {
+	clock-frequency = <1000000>;
+	status = "okay";
+
+	nfc@28 {
+		compatible = "nxp,nxp-nci-i2c";
+		reg = <0x28>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <87 IRQ_TYPE_EDGE_RISING>;
+
+		enable-gpios = <&tlmm 62 GPIO_ACTIVE_HIGH>;
+		firmware-gpios = <&tlmm 86 GPIO_ACTIVE_HIGH>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_default_state>;
+	};
+};
+
 &tlmm {
 	gpio-reserved-ranges = <52 8>;
 
@@ -701,6 +728,13 @@
 		pins = "gpio24";
 		function = "gpio";
 		drive-strength = <8>;
+		bias-disable;
+	};
+
+	nfc_default_state: nfc-default-state {
+		pins = "gpio62", "gpio63", "gpio86", "gpio87";
+		function = "gpio";
+		drive-strength = <2>;
 		bias-disable;
 	};
 };

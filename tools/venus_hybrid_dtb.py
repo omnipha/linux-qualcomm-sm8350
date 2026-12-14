@@ -202,6 +202,22 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tbias-pull-up;
 \t\t\t\tphandle = <0x7c0>;
 \t\t\t};
+
+\t\t\tqup-i2c15-default-ml-state {
+\t\t\t\tpins = "gpio60", "gpio61";
+\t\t\t\tfunction = "qup15";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x7c2>;
+\t\t\t};
+
+\t\t\tnfc-default-ml-state {
+\t\t\t\tpins = "gpio62", "gpio63", "gpio86", "gpio87";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x7c3>;
+\t\t\t};
 """
 
     def _tlmm(blk: str) -> str:
@@ -575,6 +591,8 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/ufshc@1d84000",
         "/soc/ufsphy_mem@1d87000",
         "/soc/qcom,lpass@17300000",
+        "/soc/qcom,gpi-dma@800000",
+        "/soc/qcom,qupv3_2_geni_se@8c0000",
         "/soc/qcom,gpi-dma@a00000",
         "/soc/qcom,qupv3_1_geni_se@ac0000",
         "/soc/qcom,kgsl-iommu@3da0000",
@@ -620,14 +638,16 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         except KeyError:
             pass
 
-    # Disable stock i2c@a94000 without dropping child nodes referenced by
-    # dtbo_b[31] (fsa4480@42, pm8008i/j), and strip compatible so dtbo_b[31]
-    # status = "ok" cannot bind a duplicate geni-i2c driver alongside i2c-ml@a94000.
-    dts = replace_node_body(
-        dts,
-        "/soc/i2c@a94000",
-        lambda b: del_prop(set_prop(b, "status", '\t\t\tstatus = "disabled";'), "compatible"),
-    )
+    # Disable stock i2c@a94000 and i2c@884000 without dropping child nodes
+    # referenced by dtbo_b[31] (fsa4480@42, pm8008i/j, sn-nci@28), and strip
+    # compatible so dtbo_b[31] status = "ok" cannot bind a duplicate geni-i2c
+    # driver alongside i2c-ml@a94000 / i2c-ml@884000.
+    for stock_i2c_path in ("/soc/i2c@a94000", "/soc/i2c@884000"):
+        dts = replace_node_body(
+            dts,
+            stock_i2c_path,
+            lambda b: del_prop(set_prop(b, "status", '\t\t\tstatus = "disabled";'), "compatible"),
+        )
 
     # Replace downstream /soc/qcom,pmic_glink with mainline SM8350 pmic-glink +
     # usb-c-connector wired to usb@a600000 (role-switch), phy-ml@88e8000
@@ -1229,6 +1249,59 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 
 """
 
+    nfc_ml_nodes = """\t\tdma-controller-ml@800000 {
+\t\t\tcompatible = "qcom,sm8350-gpi-dma", "qcom,sm6350-gpi-dma";
+\t\t\t#dma-cells = <3>;
+\t\t\treg = <0x800000 0x60000>;
+\t\t\tinterrupts = <0 588 4 0 589 4 0 590 4 0 591 4 0 592 4 0 593 4 0 594 4 0 595 4 0 596 4 0 597 4 0 598 4 0 599 4>;
+\t\t\tdma-channels = <12>;
+\t\t\tdma-channel-mask = <0xff>;
+\t\t\tiommus = <0x28 0x5f6 0>;
+\t\t\tstatus = "okay";
+\t\t\tphandle = <0x7c4>;
+\t\t};
+
+\t\tgeniqup-ml@8c0000 {
+\t\t\tcompatible = "qcom,geni-se-qup";
+\t\t\treg = <0x8c0000 0x6000>;
+\t\t\tclock-names = "m-ahb", "s-ahb";
+\t\t\tclocks = <0x2e 125 0x2e 126>;
+\t\t\tiommus = <0x28 0x5e3 0>;
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <1>;
+\t\t\tranges;
+\t\t\tstatus = "okay";
+
+\t\t\ti2c-ml@884000 {
+\t\t\t\tcompatible = "qcom,geni-i2c";
+\t\t\t\treg = <0x884000 0x4000>;
+\t\t\t\tclock-names = "se";
+\t\t\t\tclocks = <0x2e 111>;
+\t\t\t\tpinctrl-names = "default";
+\t\t\t\tpinctrl-0 = <0x7c2>;
+\t\t\t\tinterrupts = <0 583 4>;
+\t\t\t\tdmas = <0x7c4 0 1 3 0x7c4 1 1 3>;
+\t\t\t\tdma-names = "tx", "rx";
+\t\t\t\tclock-frequency = <1000000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\tnfc@28 {
+\t\t\t\t\tcompatible = "nxp,nxp-nci-i2c";
+\t\t\t\t\treg = <0x28>;
+\t\t\t\t\tinterrupt-parent = <0x90>;
+\t\t\t\t\tinterrupts = <87 1>;
+\t\t\t\t\tenable-gpios = <0x90 62 0>;
+\t\t\t\t\tfirmware-gpios = <0x90 86 0>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7c3>;
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
+"""
+
     mdss_ml_nodes = """\t\tdisplay-subsystem-ml@ae00000 {
 \t\t\tcompatible = "qcom,sm8350-mdss";
 \t\t\treg = <0xae00000 0x1000>;
@@ -1408,6 +1481,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 
     dts = insert_before_node(dts, "/soc/ufshc@1d84000", ufs_ml_nodes)
     dts = insert_before_node(dts, "/soc/ssusb@a600000", usb_ml_nodes)
+    dts = insert_before_node(dts, "/soc/qcom,qupv3_2_geni_se@8c0000", nfc_ml_nodes)
     dts = insert_before_node(dts, "/soc/qcom,mdss_mdp@ae00000", mdss_ml_nodes)
 
     # 11b. Mainline Adreno 660 GPU (phandle 0x71), GMU (0x7b0), and Adreno SMMU (0xea).
