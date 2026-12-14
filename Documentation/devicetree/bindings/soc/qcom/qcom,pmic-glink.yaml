@@ -79,6 +79,17 @@ properties:
       - const: charge_limit_end
       - const: charge_limit_delta
 
+  io-channels:
+    maxItems: 2
+    description:
+      Optional VADC fallback IIO channels for battery and USB-in voltage when
+      ADSP charger_pd is offline.
+
+  io-channel-names:
+    items:
+      - const: vbat
+      - const: usbin_v
+
 patternProperties:
   '^connector@\d$':
     $ref: /schemas/connector/usb-connector.yaml#
