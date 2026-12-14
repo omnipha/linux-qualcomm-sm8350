@@ -1210,7 +1210,7 @@ static irqreturn_t aw8695_irq(int irq, void *data)
 	err = regmap_read(haptics->regmap, AW8695_SYSINT, &read_buf);
 	if (err) {
 		dev_err(dev, "Failed to read SYSINT register: %d\n", err);
-		return err;
+		return IRQ_NONE;
 	}
 	dev_dbg(dev, "Interrupt: SYSINT=0x%x\n", read_buf);
 
@@ -1236,14 +1236,14 @@ static irqreturn_t aw8695_irq(int irq, void *data)
 	err = regmap_read(haptics->regmap, AW8695_DBGSTAT, &read_buf);
 	if (err) {
 		dev_err(dev, "Failed to read DBGSTAT register: %d\n", err);
-		return err;
+		return IRQ_NONE;
 	}
 	dev_dbg(dev, "Interrupt: DBGSTAT=0x%x\n", read_buf);
 
 	err = regmap_read(haptics->regmap, AW8695_SYSST, &read_buf);
 	if (err) {
 		dev_err(dev, "Failed to read SYSST register: %d\n", err);
-		return err;
+		return IRQ_NONE;
 	}
 	dev_dbg(dev, "Interrupt: SYSST=0x%x\n", read_buf);
 
@@ -1280,7 +1280,7 @@ static int aw8695_probe(struct i2c_client *client)
 	err = of_property_read_u32(dev->of_node, "awinic,f0-calibration-percent",
 				   &haptics->f0_cali_percent);
 	if (err)
-		return dev_err_probe(dev, err, "Failed to read awinic,f0-coefficient\n");
+		return dev_err_probe(dev, err, "Failed to read awinic,f0-calibration-percent\n");
 
 	err = of_property_read_u32(dev->of_node, "awinic,drive-level", &haptics->drive_level);
 	if (err)
@@ -1304,7 +1304,7 @@ static int aw8695_probe(struct i2c_client *client)
 	err = of_property_read_u32(dev->of_node, "awinic,f0-detection-trace",
 				   &haptics->f0_det_trace);
 	if (err)
-		dev_err_probe(dev, err, "Failed to read awinic,f0-detection-trace\n");
+		return dev_err_probe(dev, err, "Failed to read awinic,f0-detection-trace\n");
 
 	err = of_property_read_u8_array(dev->of_node, "awinic,boost-debug",
 					haptics->boost_debug, ARRAY_SIZE(haptics->boost_debug));
@@ -1338,11 +1338,6 @@ static int aw8695_probe(struct i2c_client *client)
 		return dev_err_probe(dev, PTR_ERR(haptics->reset_gpio),
 				     "Failed to get reset gpio\n");
 
-	err = devm_request_threaded_irq(dev, client->irq, NULL, aw8695_irq,
-		IRQF_ONESHOT, NULL, haptics);
-	if (err)
-		return dev_err_probe(dev, err, "Failed to request interrupt\n");
-
 	INIT_WORK(&haptics->play_work, aw8695_haptics_play_work);
 
 	haptics->input_dev->name = "aw8695-haptics";
@@ -1363,6 +1358,11 @@ static int aw8695_probe(struct i2c_client *client)
 	if (IS_ERR(haptics->regmap))
 		return dev_err_probe(dev, PTR_ERR(haptics->regmap),
 				     "Failed to allocate register map\n");
+
+	err = devm_request_threaded_irq(dev, client->irq, NULL, aw8695_irq,
+		IRQF_ONESHOT, NULL, haptics);
+	if (err)
+		return dev_err_probe(dev, err, "Failed to request interrupt\n");
 
 	err = aw8695_init(haptics);
 	if (err)

@@ -233,11 +233,11 @@ if id -u user >/dev/null 2>&1; then
 	chown 1000:1000 /run/user/1000
 fi
 
-# Stage ADSP firmware + PD-mapper JSON maps from read-only modem_b if absent.
-if [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] && [ -b /dev/disk/by-partlabel/modem_b ]; then
-	if mount -o ro /dev/disk/by-partlabel/modem_b /mnt/modem >/dev/null 2>&1; then
+# Stage ADSP and SLPI firmware + PD-mapper JSON maps from read-only modem_b if absent.
+if [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || [ ! -s /lib/firmware/qcom/sm8350/slpi.mdt ]; then
+	if [ -b /dev/disk/by-partlabel/modem_b ] && mount -o ro /dev/disk/by-partlabel/modem_b /mnt/modem >/dev/null 2>&1; then
 		if [ -d /mnt/modem/image ]; then
-			for pat in "adsp.*" "adspr.jsn" "adspua.jsn"; do
+			for pat in "adsp.*" "adspr.jsn" "adspua.jsn" "slpi.*" "slpir.jsn" "slpius.jsn"; do
 				cp /mnt/modem/image/${pat} /lib/firmware/qcom/sm8350/ 2>/dev/null || true
 			done
 			chmod 0644 /lib/firmware/qcom/sm8350/* 2>/dev/null || true

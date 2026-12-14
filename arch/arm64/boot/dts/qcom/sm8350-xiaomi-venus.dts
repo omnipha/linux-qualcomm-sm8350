@@ -92,6 +92,17 @@
 		};
 	};
 
+	fingerprint {
+		compatible = "goodix,gf3626";
+		interrupt-parent = <&tlmm>;
+		interrupts = <38 IRQ_TYPE_EDGE_RISING>;
+		reset-gpios = <&tlmm 39 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&vreg_l11c_2p96>;
+		firmware-name = "goodixfp";
+		pinctrl-names = "default";
+		pinctrl-0 = <&fp_int_default>;
+	};
+
 	pmic-glink {
 		compatible = "qcom,sm8350-pmic-glink", "qcom,pmic-glink";
 		#address-cells = <1>;
@@ -261,6 +272,11 @@
 
 &adsp {
 	firmware-name = "qcom/sm8350/adsp.mdt";
+	status = "okay";
+};
+
+&slpi {
+	firmware-name = "qcom/sm8350/slpi.mdt";
 	status = "okay";
 };
 
@@ -655,6 +671,10 @@
 	status = "okay";
 };
 
+&gpi_dma0 {
+	status = "okay";
+};
+
 &gpi_dma1 {
 	status = "okay";
 };
@@ -665,6 +685,48 @@
 
 &qupv3_id_1 {
 	status = "okay";
+};
+
+&spi1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&qup_spi1_default>;
+	status = "okay";
+
+	irled@0 {
+		compatible = "ir-spi-led";
+		reg = <0>;
+		spi-max-frequency = <19200000>;
+	};
+};
+
+&i2c6 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	haptics@5a {
+		compatible = "awinic,aw8697";
+		reg = <0x5a>;
+
+		interrupts-extended = <&tlmm 119 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 155 GPIO_ACTIVE_HIGH>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&aw8697_irq_default_state>;
+
+		awinic,f0-preset = <1700>;
+		awinic,f0-coefficient = <260>;
+		awinic,f0-calibration-percent = <7>;
+		awinic,drive-level = <73>;
+		awinic,f0-detection-play-time = <9>;
+		awinic,f0-detection-wait-time = <3>;
+		awinic,f0-detection-repeat = <1>;
+		awinic,f0-detection-trace = <31>;
+		awinic,boost-debug = /bits/ 8 <0x30 0xeb 0xd4>;
+		awinic,tset = /bits/ 8 <0x12>;
+		awinic,r-spare = /bits/ 8 <0x68>;
+		awinic,bemf-upper-threshold = <8>;
+		awinic,bemf-lower-threshold = <1016>;
+	};
 };
 
 &i2c13 {
@@ -701,6 +763,29 @@
 		pins = "gpio24";
 		function = "gpio";
 		drive-strength = <8>;
+		bias-disable;
+	};
+
+	aw8697_irq_default_state: aw8697-irq-default-state {
+		pins = "gpio119";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
+	fp_int_default: fp-int-default-state {
+		pins = "gpio38";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		input-enable;
+	};
+
+	qup_spi1_default: qup-spi1-default-state {
+		pins = "gpio8", "gpio9", "gpio10", "gpio11";
+		function = "qup1";
+		drive-strength = <6>;
 		bias-disable;
 	};
 };
