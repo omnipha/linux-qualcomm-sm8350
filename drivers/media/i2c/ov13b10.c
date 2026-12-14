@@ -6,6 +6,7 @@
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
+#include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
@@ -1191,6 +1192,7 @@ static int ov13b10_identify_module(struct ov13b10 *ov13b)
 	}
 
 	ov13b->identified = true;
+	dev_dbg(ov13b->dev, "identified chip id 0x%06x\n", val);
 
 	return 0;
 }
@@ -1480,7 +1482,8 @@ static int ov13b10_get_pm_resources(struct ov13b10 *ov13b)
 	int ret;
 
 	ov13b->reset = devm_gpiod_get_optional(ov13b->dev, "reset",
-					       GPIOD_OUT_LOW);
+					       is_acpi_device_node(dev_fwnode(ov13b->dev)) ?
+					       GPIOD_OUT_LOW : GPIOD_OUT_HIGH);
 	if (IS_ERR(ov13b->reset))
 		return dev_err_probe(ov13b->dev, PTR_ERR(ov13b->reset),
 				     "failed to get reset gpio\n");
@@ -1611,7 +1614,8 @@ static int ov13b10_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	full_power = acpi_dev_state_d0(ov13b->dev);
+	full_power = !is_acpi_device_node(dev_fwnode(ov13b->dev)) ||
+		     acpi_dev_state_d0(ov13b->dev);
 	if (full_power) {
 		ret = ov13b10_power_on(ov13b->dev);
 		if (ret) {
@@ -1673,7 +1677,8 @@ error_handler_free:
 	dev_err(ov13b->dev, "%s failed:%d\n", __func__, ret);
 
 error_power_off:
-	ov13b10_power_off(ov13b->dev);
+	if (full_power)
+		ov13b10_power_off(ov13b->dev);
 
 	return ret;
 }
@@ -1688,6 +1693,8 @@ static void ov13b10_remove(struct i2c_client *client)
 	ov13b10_free_controls(ov13b);
 
 	pm_runtime_disable(ov13b->dev);
+	if (!pm_runtime_status_suspended(ov13b->dev))
+		ov13b10_power_off(ov13b->dev);
 	pm_runtime_set_suspended(ov13b->dev);
 }
 
@@ -1705,11 +1712,18 @@ static const struct acpi_device_id ov13b10_acpi_ids[] = {
 MODULE_DEVICE_TABLE(acpi, ov13b10_acpi_ids);
 #endif
 
+static const struct of_device_id ov13b10_of_match[] = {
+	{ .compatible = "ovti,ov13b10" },
+	{ /* sentinel */ }
+};
+MODULE_DEVICE_TABLE(of, ov13b10_of_match);
+
 static struct i2c_driver ov13b10_i2c_driver = {
 	.driver = {
 		.name = "ov13b10",
 		.pm = pm_ptr(&ov13b10_pm_ops),
 		.acpi_match_table = ACPI_PTR(ov13b10_acpi_ids),
+		.of_match_table = ov13b10_of_match,
 	},
 	.probe = ov13b10_probe,
 	.remove = ov13b10_remove,

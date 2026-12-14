@@ -18,6 +18,7 @@
 
 /dts-v1/;
 
+#include <dt-bindings/clock/qcom,sm8350-camcc.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/iio/qcom,spmi-adc7-pm8350.h>
 #include <dt-bindings/iio/qcom,spmi-adc7-pm8350b.h>
@@ -25,6 +26,8 @@
 #include <dt-bindings/iio/qcom,spmi-adc7-pmr735a.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/media/video-interfaces.h>
 #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 #include <dt-bindings/sound/qcom,q6afe.h>
@@ -278,6 +281,57 @@
 		vdd-mic-bias-supply = <&vreg_bob>;
 
 		#sound-dai-cells = <1>;
+	};
+
+	/*
+	 * Stock dtbo_b[31] defines camera_wide_vana_ldo on TLMM GPIO 12 (2.8 V,
+	 * fed by vreg_bob). Display panel k2_38_08_0a only requests vddio + vdd,
+	 * while vreg_disp_avdd currently also holds GPIO 12 (shared non-exclusively
+	 * by regulator-fixed until display/camera GPIO 12 ownership is cross-checked
+	 * on hardware).
+	 */
+	cam_vana_wide: camera-wide-vana-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_wide_vana_ldo";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		startup-delay-us = <135>;
+		gpio = <&tlmm 12 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_bob>;
+	};
+
+	cam_vdig_front: camera-front-vdig-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_front_vdig_ldo";
+		regulator-min-microvolt = <1050000>;
+		regulator-max-microvolt = <1050000>;
+		startup-delay-us = <135>;
+		gpio = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_s12b_1p25>;
+	};
+
+	cam_vana_front: camera-front-vana-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_front_vana_ldo";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		startup-delay-us = <135>;
+		gpio = <&tlmm 66 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_bob>;
+	};
+
+	cam_vana_macro: camera-macro-vana-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "camera_macro_vana_ldo";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		startup-delay-us = <135>;
+		gpio = <&tlmm 34 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_bob>;
 	};
 };
 
@@ -673,6 +727,19 @@
 	io-channel-names = "thermal";
 };
 
+&pm8350c_flash {
+	status = "okay";
+
+	led-0 {
+		function = LED_FUNCTION_FLASH;
+		color = <LED_COLOR_ID_WHITE>;
+		led-sources = <1>;
+		led-max-microamp = <500000>;
+		flash-max-microamp = <1500000>;
+		flash-max-timeout-us = <1280000>;
+	};
+};
+
 &pmk8350_rtc {
 	status = "okay";
 };
@@ -960,6 +1027,118 @@
 	clock-frequency = <400000>;
 	status = "okay";
 
+	pm8008i: pmic@8 {
+		compatible = "qcom,pm8008";
+		reg = <0x08>;
+		reset-gpios = <&tlmm 33 GPIO_ACTIVE_LOW>;
+
+		vdd-l1-l2-supply = <&vreg_s12b_1p25>;
+		vdd-l3-l4-supply = <&vreg_bob>;
+		vdd-l5-supply = <&vreg_s1c_1p86>;
+		vdd-l6-supply = <&vreg_bob>;
+		vdd-l7-supply = <&vreg_bob>;
+
+		regulators {
+			pm8008i_l1: ldo1 {
+				regulator-name = "pm8008i_l1";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <1104000>;
+			};
+
+			pm8008i_l2: ldo2 {
+				regulator-name = "pm8008i_l2";
+				regulator-min-microvolt = <944000>;
+				regulator-max-microvolt = <1200000>;
+			};
+
+			pm8008i_l3: ldo3 {
+				regulator-name = "pm8008i_l3";
+				regulator-min-microvolt = <2696000>;
+				regulator-max-microvolt = <3000000>;
+			};
+
+			pm8008i_l4: ldo4 {
+				regulator-name = "pm8008i_l4";
+				regulator-min-microvolt = <2696000>;
+				regulator-max-microvolt = <2904000>;
+			};
+
+			pm8008i_l5: ldo5 {
+				regulator-name = "pm8008i_l5";
+				regulator-min-microvolt = <1696000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			pm8008i_l6: ldo6 {
+				regulator-name = "pm8008i_l6";
+				regulator-min-microvolt = <2696000>;
+				regulator-max-microvolt = <2904000>;
+			};
+
+			pm8008i_l7: ldo7 {
+				regulator-name = "pm8008i_l7";
+				regulator-min-microvolt = <2904000>;
+				regulator-max-microvolt = <3104000>;
+			};
+		};
+	};
+
+	pm8008j: pmic@c {
+		compatible = "qcom,pm8008";
+		reg = <0x0c>;
+		reset-gpios = <&tlmm 35 GPIO_ACTIVE_LOW>;
+
+		vdd-l1-l2-supply = <&vreg_s12b_1p25>;
+		vdd-l3-l4-supply = <&vreg_s1c_1p86>;
+		vdd-l5-supply = <&vreg_bob>;
+		vdd-l6-supply = <&vreg_bob>;
+		vdd-l7-supply = <&vreg_bob>;
+
+		regulators {
+			pm8008j_l1: ldo1 {
+				regulator-name = "pm8008j_l1";
+				regulator-min-microvolt = <944000>;
+				regulator-max-microvolt = <1152000>;
+			};
+
+			pm8008j_l2: ldo2 {
+				regulator-name = "pm8008j_l2";
+				regulator-min-microvolt = <944000>;
+				regulator-max-microvolt = <1056000>;
+			};
+
+			pm8008j_l3: ldo3 {
+				regulator-name = "pm8008j_l3";
+				regulator-min-microvolt = <1728000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			pm8008j_l4: ldo4 {
+				regulator-name = "pm8008j_l4";
+				regulator-min-microvolt = <1728000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			pm8008j_l5: ldo5 {
+				regulator-name = "pm8008j_l5";
+				regulator-min-microvolt = <2696000>;
+				regulator-max-microvolt = <2904000>;
+			};
+
+			pm8008j_l6: ldo6 {
+				regulator-name = "pm8008j_l6";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			pm8008j_l7: ldo7 {
+				regulator-name = "pm8008j_l7";
+				regulator-min-microvolt = <2808000>;
+				regulator-max-microvolt = <3600000>;
+			};
+		};
+	};
+
 	typec-mux@42 {
 		compatible = "fcs,fsa4480";
 		reg = <0x42>;
@@ -999,6 +1178,97 @@
 
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts_active_state>;
+	};
+};
+
+&cci0 {
+	status = "okay";
+};
+
+&cci0_i2c0 {
+	/*
+	 * Front selfie 20MP (cam-sensor1, CSIPHY5, MCLK5 19.2 MHz, reset TLMM 17):
+	 *   - Sensor (Samsung S5K3T2), EEPROM (eeprom1): CCI address/ID and
+	 *     mainline driver pending on-device CCI readback.
+	 *   - Supplies: vio=pm8008i_l5, vdig=cam_vdig_front, vana=cam_vana_front.
+	 */
+};
+
+&cci0_i2c1 {
+	/*
+	 * Rear wide 108MP (cam-sensor0, CSIPHY2, MCLK2 19.2 MHz, reset TLMM 16):
+	 *   - Sensor (Samsung S5KHMX), VCM (actuator0: vdd=pm8008i_l7, vio=pm8008i_l5),
+	 *     OIS (ois0: vaf=pm8008i_l6, vio=pm8008i_l5, shared MCLK2), EEPROM (eeprom0):
+	 *     CCI addresses/IDs and mainline drivers pending on-device CCI readback.
+	 *   - Supplies: vio=pm8008i_l5, vdig=pm8008i_l1 (1.056 V), vana=cam_vana_wide,
+	 *     vaf=pm8008i_l6.
+	 */
+};
+
+&cci1 {
+	status = "okay";
+};
+
+&cci1_i2c0 {
+	/*
+	 * Rear telemacro 5MP (cam-sensor3, CSIPHY4, MCLK4 19.2 MHz, reset TLMM 106):
+	 *   - Sensor (Samsung S5K5E9), VCM (actuator1: vdd=pm8008i_l4, vio=pm8008i_l5),
+	 *     EEPROM (eeprom3): CCI addresses/IDs and mainline drivers pending on-device
+	 *     CCI readback.
+	 *   - Supplies: vio=pm8008i_l5, vdig=pm8008i_l2 (1.2 V), vana=cam_vana_macro.
+	 */
+};
+
+&cci1_i2c1 {
+	/* Rear ultrawide 13MP (cam-sensor2, CSIPHY3, MCLK3, 4-lane D-PHY) */
+	camera@36 {
+		compatible = "ovti,ov13b10";
+		reg = <0x36>;
+		clocks = <&camcc CAM_CC_MCLK3_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK3_CLK>;
+		assigned-clock-rates = <19200000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk3_default>;
+		reset-gpios = <&tlmm 117 GPIO_ACTIVE_LOW>;
+		dovdd-supply = <&pm8008i_l5>;
+		avdd-supply = <&pm8008i_l3>;
+		dvdd-supply = <&pm8008i_l2>;
+		orientation = <1>;
+		rotation = <90>;
+
+		port {
+			ov13b10_ep: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <560000000>;
+				remote-endpoint = <&csiphy3_ep>;
+			};
+		};
+	};
+
+	/* EEPROM (eeprom2) also sits on cci1_i2c1; address pending CCI readback. */
+};
+
+&camss {
+	vdda-phy-supply = <&vreg_l5b_0p88>;
+	vdda-pll-supply = <&vreg_l6b_1p2>;
+	status = "okay";
+
+	ports {
+		/*
+		 * port@2 (CSIPHY2: rear wide S5KHMX), port@4 (CSIPHY4: rear macro S5K5E9),
+		 * and port@5 (CSIPHY5: front selfie S5K3T2) are deferred until their
+		 * sensor drivers and CCI chip IDs are verified on M2011K2G so they do
+		 * not block v4l2_async_nf_complete() for CSIPHY3.
+		 */
+		port@3 {
+			csiphy3_ep: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&ov13b10_ep>;
+			};
+		};
 	};
 };
 
@@ -1176,6 +1446,13 @@
 		pins = "gpio8", "gpio9", "gpio10", "gpio11";
 		function = "qup1";
 		drive-strength = <6>;
+		bias-disable;
+	};
+
+	cam_mclk5_default: cam-mclk5-default-state {
+		pins = "gpio105";
+		function = "cam_mclk";
+		drive-strength = <2>;
 		bias-disable;
 	};
 };
