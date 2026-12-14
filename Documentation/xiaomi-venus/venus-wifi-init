@@ -3,17 +3,21 @@
 # Bring up WCN6855 WLAN (ath11k_pci) on Xiaomi Mi 11 (M2011K2G, venus).
 set -u
 
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH="${PATH:+${PATH}:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 if command -v modprobe >/dev/null 2>&1; then
 	modprobe pci-pwrctrl-pwrseq >/dev/null 2>&1 || true
 	modprobe ath11k_pci >/dev/null 2>&1 || true
 fi
 
+sys_net="${VENUS_SYS_NET:-/sys/class/net}"
+serial_path="${VENUS_SOC_SERIAL:-/sys/devices/soc0/serial_number}"
+machine_id_path="${VENUS_MACHINE_ID:-/etc/machine-id}"
+
 iface=""
 i=0
 while [ "$i" -lt 40 ]; do
-	for cand in /sys/class/net/wlp* /sys/class/net/wlan*; do
+	for cand in "${sys_net}"/wlp* "${sys_net}"/wlan*; do
 		if [ -d "${cand}/wireless" ]; then
 			iface="${cand##*/}"
 			break 2
@@ -25,6 +29,50 @@ done
 [ -n "${iface}" ] || exit 0
 
 rfkill unblock wifi 2>/dev/null || true
+
+is_valid_unicast_mac() {
+	case "$1" in
+	00:00:00:00:00:00) return 1 ;;
+	[0-9a-fA-F][02468aceACE]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F])
+		return 0
+		;;
+	*) return 1 ;;
+	esac
+}
+
+derive_wifi_mac() {
+	seed=""
+	if [ -r "${serial_path}" ]; then
+		seed=$(tr -dc '0-9a-fA-F' < "${serial_path}")
+	fi
+	if [ -z "${seed}" ] && [ -r "${machine_id_path}" ]; then
+		seed=$(tr -dc '0-9a-fA-F' < "${machine_id_path}")
+	fi
+	[ -n "${seed}" ] || return 1
+	if command -v sha256sum >/dev/null 2>&1; then
+		hash=$(printf '%s-venus-wlan' "${seed}" | sha256sum | cut -c1-8)
+	else
+		hash=$(printf '%08s' "${seed}" | tr ' ' '0' | cut -c1-8)
+	fi
+	b1=$(printf '%s' "${hash}" | cut -c1-2)
+	b2=$(printf '%s' "${hash}" | cut -c3-4)
+	b3=$(printf '%s' "${hash}" | cut -c5-6)
+	b4=$(printf '%s' "${hash}" | cut -c7-8)
+	printf '02:00:%s:%s:%s:%s\n' "${b1}" "${b2}" "${b3}" "${b4}"
+}
+
+cur_mac=""
+if [ -r "${sys_net}/${iface}/address" ]; then
+	cur_mac=$(tr -d ' \t\r\n' < "${sys_net}/${iface}/address")
+fi
+
+if ! is_valid_unicast_mac "${cur_mac}"; then
+	if fallback_mac=$(derive_wifi_mac); then
+		ip link set dev "${iface}" down 2>/dev/null || true
+		ip link set dev "${iface}" address "${fallback_mac}" 2>/dev/null || true
+	fi
+fi
+
 ip link set dev "${iface}" up 2>/dev/null || true
 iw dev "${iface}" set power_save off 2>/dev/null || true
 

@@ -158,6 +158,13 @@ unmanaged-devices=interface-name:usb*;interface-name:ncm*;interface-name:rndis*;
 EOF
 chmod 0644 "${ROOT}/etc/NetworkManager/conf.d/10-unmanaged-usb.conf"
 
+cat > "${ROOT}/etc/NetworkManager/conf.d/20-venus-wifi.conf" <<'EOF'
+[device-venus-wifi]
+match-device=interface-name:wlp*;interface-name:wlan*
+wifi.scan-rand-mac-address=no
+EOF
+chmod 0644 "${ROOT}/etc/NetworkManager/conf.d/20-venus-wifi.conf"
+
 printf '[Manager]\nDefaultTimeoutStopSec=5s\n' > "${ROOT}/etc/systemd/system.conf.d/99-venus-timeout.conf"
 printf '[Manager]\nDefaultTimeoutStopSec=5s\n' > "${ROOT}/etc/systemd/user.conf.d/99-venus-timeout.conf"
 chmod 0644 "${ROOT}/etc/systemd/system.conf.d/99-venus-timeout.conf" \
