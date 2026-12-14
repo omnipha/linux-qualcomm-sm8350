@@ -256,3 +256,6 @@ Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `3b7ccf18-1a77-4999-9dea-163
 - **Regression checks & open remainder:**
   - `cpufreq` (`1804800`/`710400`/`844800`), `3d00000.gpu` (`315000000`), `card1-DSI-1` (`connected`), `remoteproc0` (`running`), `typec/port0` (`host [device]`, `source [sink]`), and `a600000.usb` (`configured`) remained green.
   - Unverified / blocked on host credentials: WPA2/3 association, DHCP lease, SSH over WLAN, and `iperf3` throughput (no AP credentials available in the unattended `VMWARE006` environment).
+- **Integrated `main` re-check (`7.3.8-g1b13d737dcde`, `boot_id` `70f6da84-2487-45d1-a819-bf0c40c4dcd6`, `2026-12-14`):**
+  - `ath11k_pci 0000:01:00.0` (`wlp1s0`, `WLAN.HSP.1.1.c3-00260-QCAHSPSWPL_V1_V2_SILICONZ-1.507839.2`): `iw dev wlp1s0 scan` discovered `30` BSSes; `hci0` `UP RUNNING` (`BT 5.2`, `BTFM.HSP.1.0.0-00893-QCAHSPROMZ-1.445309.1`) and `btmgmt --timeout 8 --index 0 find` discovered nearby BLE/BT devices.
+  - WPA2/3 association, DHCP lease, SSH over WLAN, and `iperf3` remain pending AP credentials (`nmcli device wifi connect "<SSID>" password "<PSK>" ifname wlp1s0`).
