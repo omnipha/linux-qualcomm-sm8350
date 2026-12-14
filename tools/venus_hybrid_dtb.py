@@ -450,6 +450,22 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tbias-disable;
 \t\t\t\tphandle = <0x7c7>;
 \t\t\t};
+
+\t\t\tqup-i2c15-default-ml-state {
+\t\t\t\tpins = "gpio60", "gpio61";
+\t\t\t\tfunction = "qup15";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x798>;
+\t\t\t};
+
+\t\t\tnfc-default-ml-state {
+\t\t\t\tpins = "gpio62", "gpio63", "gpio86", "gpio87";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x799>;
+\t\t\t};
 """
 
     def _tlmm(blk: str) -> str:
@@ -1050,6 +1066,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/qcom,lpass@17300000",
         "/soc/qcom,ssc@5c00000",
         "/soc/qcom,msm-ssc-sensors",
+        "/soc/qcom,gpi-dma@800000",
         "/soc/qcom,gpi-dma@900000",
         "/soc/qcom,qupv3_0_geni_se@9c0000",
         "/soc/qcom,mss@8a800000",
@@ -1105,15 +1122,16 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         except KeyError:
             pass
 
-    # Disable stock i2c@a80000, i2c@a94000, i2c@998000, spi@984000,
+    # Disable stock i2c@a80000, i2c@a94000, i2c@998000, i2c@884000, spi@984000,
     # qcom,msm-audio-apr, and stock cci0/cci1 without dropping child nodes
     # referenced by dtbo_b[31] (cs35l41@40/@42, fsa4480@42, pm8008i/j,
-    # aw8697_haptic@5A, ir-spi@0, cam-sensor0..3), and strip compatible so
-    # dtbo_b[31] status = "ok" cannot bind duplicate drivers.
+    # aw8697_haptic@5A, ir-spi@0, sn-nci@28, cam-sensor0..3), and strip compatible
+    # so dtbo_b[31] status = "ok" cannot bind duplicate drivers.
     for path in (
         "/soc/i2c@a80000",
         "/soc/i2c@a94000",
         "/soc/i2c@998000",
+        "/soc/i2c@884000",
         "/soc/spi@984000",
         "/soc/qcom,msm-audio-apr",
         "/soc/qcom,cci0",
@@ -2463,6 +2481,20 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 
 """
 
+    nfc_ml_nodes = """\t\tdma-controller-ml@800000 {
+\t\t\tcompatible = "qcom,sm8350-gpi-dma", "qcom,sm6350-gpi-dma";
+\t\t\t#dma-cells = <3>;
+\t\t\treg = <0x800000 0x60000>;
+\t\t\tinterrupts = <0 588 4 0 589 4 0 590 4 0 591 4 0 592 4 0 593 4 0 594 4 0 595 4 0 596 4 0 597 4 0 598 4 0 599 4>;
+\t\t\tdma-channels = <12>;
+\t\t\tdma-channel-mask = <0xff>;
+\t\t\tiommus = <0x28 0x5f6 0>;
+\t\t\tstatus = "okay";
+\t\t\tphandle = <0x79a>;
+\t\t};
+
+"""
+
     mdss_ml_nodes = """\t\tdisplay-subsystem-ml@ae00000 {
 \t\t\tcompatible = "qcom,sm8350-mdss";
 \t\t\treg = <0xae00000 0x1000>;
@@ -2642,6 +2674,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 
     dts = insert_before_node(dts, "/soc/ufshc@1d84000", ufs_ml_nodes)
     dts = insert_before_node(dts, "/soc/ssusb@a600000", usb_ml_nodes)
+    dts = insert_before_node(dts, "/soc/qcom,qupv3_2_geni_se@8c0000", nfc_ml_nodes)
     dts = insert_before_node(dts, "/soc/qcom,mdss_mdp@ae00000", mdss_ml_nodes)
 
     wlan_bt_ml_nodes = """\t\tgeniqup-ml@8c0000 {
@@ -2654,6 +2687,33 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t#size-cells = <1>;
 \t\t\tranges;
 \t\t\tstatus = "okay";
+
+\t\t\ti2c-ml@884000 {
+\t\t\t\tcompatible = "qcom,geni-i2c";
+\t\t\t\treg = <0x884000 0x4000>;
+\t\t\t\tclock-names = "se";
+\t\t\t\tclocks = <0x2e 111>;
+\t\t\t\tpinctrl-names = "default";
+\t\t\t\tpinctrl-0 = <0x798>;
+\t\t\t\tinterrupts = <0 583 4>;
+\t\t\t\tdmas = <0x79a 0 1 3 0x79a 1 1 3>;
+\t\t\t\tdma-names = "tx", "rx";
+\t\t\t\tclock-frequency = <1000000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\tnfc@28 {
+\t\t\t\t\tcompatible = "nxp,nxp-nci-i2c";
+\t\t\t\t\treg = <0x28>;
+\t\t\t\t\tinterrupt-parent = <0x90>;
+\t\t\t\t\tinterrupts = <87 1>;
+\t\t\t\t\tenable-gpios = <0x90 62 0>;
+\t\t\t\t\tfirmware-gpios = <0x90 86 0>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x799>;
+\t\t\t\t};
+\t\t\t};
 
 \t\t\tserial@890000 {
 \t\t\t\tcompatible = "qcom,geni-uart";
