@@ -361,6 +361,40 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tbias-disable;
 \t\t\t\tphandle = <0x7e9>;
 \t\t\t};
+
+\t\t\tqup-spi1-default-ml-state {
+\t\t\t\tpins = "gpio8", "gpio9", "gpio10", "gpio11";
+\t\t\t\tfunction = "qup1";
+\t\t\t\tdrive-strength = <6>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x791>;
+\t\t\t};
+
+\t\t\tqup-i2c6-default-ml-state {
+\t\t\t\tpins = "gpio28", "gpio29";
+\t\t\t\tfunction = "qup6";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x792>;
+\t\t\t};
+
+\t\t\taw8697-irq-ml-state {
+\t\t\t\tpins = "gpio119";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tinput-enable;
+\t\t\t\tphandle = <0x793>;
+\t\t\t};
+
+\t\t\tfp-int-ml-state {
+\t\t\t\tpins = "gpio38";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-down;
+\t\t\t\tinput-enable;
+\t\t\t\tphandle = <0x794>;
+\t\t\t};
 """
 
     def _tlmm(blk: str) -> str:
@@ -612,6 +646,17 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t};
 \t};
 
+\tfingerprint {
+\t\tcompatible = "goodix,gf3626";
+\t\tinterrupt-parent = <0x90>;
+\t\tinterrupts = <38 1>;
+\t\treset-gpios = <0x90 39 1>;
+\t\tvdd-supply = <0x71f>;
+\t\tfirmware-name = "goodixfp";
+\t\tpinctrl-names = "default";
+\t\tpinctrl-0 = <0x794>;
+\t};
+
 \topp-table-qup100mhz {
 \t\tcompatible = "operating-points-v2";
 \t\tphandle = <0x709>;
@@ -812,6 +857,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tphandle = <0x71e>;
 \t\t\t\t};
 
+\t\t\t\tldo11 {
+\t\t\t\t\tregulator-name = "vreg_l11c_2p96";
+\t\t\t\t\tregulator-min-microvolt = <2400000>;
+\t\t\t\t\tregulator-max-microvolt = <3008000>;
+\t\t\t\t\tregulator-initial-mode = <3>;
+\t\t\t\t\tphandle = <0x71f>;
+\t\t\t\t};
+
 \t\t\t\tldo12 {
 \t\t\t\t\tregulator-name = "vreg_l12c_1p8";
 \t\t\t\t\tregulator-min-microvolt = <1800000>;
@@ -877,6 +930,10 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/ufshc@1d84000",
         "/soc/ufsphy_mem@1d87000",
         "/soc/qcom,lpass@17300000",
+        "/soc/qcom,ssc@5c00000",
+        "/soc/qcom,msm-ssc-sensors",
+        "/soc/qcom,gpi-dma@900000",
+        "/soc/qcom,qupv3_0_geni_se@9c0000",
         "/soc/qcom,gpi-dma@a00000",
         "/soc/qcom,qupv3_1_geni_se@ac0000",
         "/soc/qcom,pcie@1c00000",
@@ -928,22 +985,22 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         except KeyError:
             pass
 
-    # Disable stock i2c@a80000 and i2c@a94000 without dropping child nodes referenced
-    # by dtbo_b[31] (cs35l41@40/@42, fsa4480@42, pm8008i/j), and strip compatible so
-    # dtbo_b[31] status = "ok" cannot bind duplicate geni-i2c drivers.
-    for stock_i2c_path in ("/soc/i2c@a80000", "/soc/i2c@a94000"):
+    # Disable stock i2c@a80000, i2c@a94000, i2c@998000, spi@984000, and
+    # qcom,msm-audio-apr without dropping child nodes referenced by dtbo_b[31]
+    # (cs35l41@40/@42, fsa4480@42, pm8008i/j, aw8697_haptic@5A, ir-spi@0),
+    # and strip compatible so dtbo_b[31] status = "ok" cannot bind duplicate drivers.
+    for path in (
+        "/soc/i2c@a80000",
+        "/soc/i2c@a94000",
+        "/soc/i2c@998000",
+        "/soc/spi@984000",
+        "/soc/qcom,msm-audio-apr",
+    ):
         dts = replace_node_body(
             dts,
-            stock_i2c_path,
+            path,
             lambda b: del_prop(set_prop(b, "status", '\t\t\tstatus = "disabled";'), "compatible"),
         )
-
-    # Disable stock /soc/qcom,msm-audio-apr without dropping children targeted by dtbo_b[31].
-    dts = replace_node_body(
-        dts,
-        "/soc/qcom,msm-audio-apr",
-        lambda b: del_prop(set_prop(b, "status", '\t\t\tstatus = "disabled";'), "compatible"),
-    )
 
     # Replace downstream /soc/qcom,pmic_glink with mainline SM8350 pmic-glink +
     # usb-c-connector wired to usb@a600000 (role-switch), phy-ml@88e8000
@@ -1464,6 +1521,91 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t};
 \t\t};
 
+\t\tdma-controller-ml@900000 {
+\t\t\tcompatible = "qcom,sm8350-gpi-dma", "qcom,sm6350-gpi-dma";
+\t\t\t#dma-cells = <3>;
+\t\t\treg = <0x900000 0x60000>;
+\t\t\tinterrupts = <0 244 4 0 245 4 0 246 4 0 247 4 0 248 4 0 249 4 0 250 4 0 251 4 0 252 4 0 253 4 0 254 4 0 255 4>;
+\t\t\tdma-channels = <12>;
+\t\t\tdma-channel-mask = <0x7e>;
+\t\t\tiommus = <0x28 0x5b6 0>;
+\t\t\tstatus = "okay";
+\t\t\tphandle = <0x790>;
+\t\t};
+
+\t\tgeniqup-ml@9c0000 {
+\t\t\tcompatible = "qcom,geni-se-qup";
+\t\t\treg = <0x9c0000 0x6000>;
+\t\t\tclock-names = "m-ahb", "s-ahb";
+\t\t\tclocks = <0x2e 121 0x2e 122>;
+\t\t\tiommus = <0x28 0x5a3 0>;
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <1>;
+\t\t\tranges;
+\t\t\tstatus = "okay";
+
+\t\t\tspi-ml@984000 {
+\t\t\t\tcompatible = "qcom,geni-spi";
+\t\t\t\treg = <0x984000 0x4000>;
+\t\t\t\tclock-names = "se";
+\t\t\t\tclocks = <0x2e 79>;
+\t\t\t\tpinctrl-names = "default";
+\t\t\t\tpinctrl-0 = <0x791>;
+\t\t\t\tinterrupts = <0 602 4>;
+\t\t\t\tpower-domains = <0x702 0>;
+\t\t\t\toperating-points-v2 = <0x709>;
+\t\t\t\tdmas = <0x790 0 1 1 0x790 1 1 1>;
+\t\t\t\tdma-names = "tx", "rx";
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\tirled@0 {
+\t\t\t\t\tcompatible = "ir-spi-led";
+\t\t\t\t\treg = <0>;
+\t\t\t\t\tspi-max-frequency = <19200000>;
+\t\t\t\t};
+\t\t\t};
+
+\t\t\ti2c-ml@998000 {
+\t\t\t\tcompatible = "qcom,geni-i2c";
+\t\t\t\treg = <0x998000 0x4000>;
+\t\t\t\tclock-names = "se";
+\t\t\t\tclocks = <0x2e 89>;
+\t\t\t\tpinctrl-names = "default";
+\t\t\t\tpinctrl-0 = <0x792>;
+\t\t\t\tinterrupts = <0 607 4>;
+\t\t\t\tdmas = <0x790 0 6 3 0x790 1 6 3>;
+\t\t\t\tdma-names = "tx", "rx";
+\t\t\t\tclock-frequency = <400000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\thaptics@5a {
+\t\t\t\t\tcompatible = "awinic,aw8697";
+\t\t\t\t\treg = <0x5a>;
+\t\t\t\t\tinterrupts-extended = <0x90 119 2>;
+\t\t\t\t\treset-gpios = <0x90 155 0>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x793>;
+\t\t\t\t\tawinic,f0-preset = <1700>;
+\t\t\t\t\tawinic,f0-coefficient = <260>;
+\t\t\t\t\tawinic,f0-calibration-percent = <7>;
+\t\t\t\t\tawinic,drive-level = <73>;
+\t\t\t\t\tawinic,f0-detection-play-time = <9>;
+\t\t\t\t\tawinic,f0-detection-wait-time = <3>;
+\t\t\t\t\tawinic,f0-detection-repeat = <1>;
+\t\t\t\t\tawinic,f0-detection-trace = <31>;
+\t\t\t\t\tawinic,boost-debug = /bits/ 8 <0x30 0xeb 0xd4>;
+\t\t\t\t\tawinic,tset = /bits/ 8 <0x12>;
+\t\t\t\t\tawinic,r-spare = /bits/ 8 <0x68>;
+\t\t\t\t\tawinic,bemf-upper-threshold = <8>;
+\t\t\t\t\tawinic,bemf-lower-threshold = <1016>;
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
 \t\tdma-controller-ml@a00000 {
 \t\t\tcompatible = "qcom,sm8350-gpi-dma", "qcom,sm6350-gpi-dma";
 \t\t\t#dma-cells = <3>;
@@ -1940,6 +2082,57 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\treg = <0 3>;
 \t\t\t\tqcom,tx-port-mapping = <1 1 2 3>;
 \t\t\t\tphandle = <0x7e6>;
+\t\t\t};
+\t\t};
+
+\t\tremoteproc-ml@5c00000 {
+\t\t\tcompatible = "qcom,sm8350-slpi-pas";
+\t\t\treg = <0x5c00000 0x4000>;
+\t\t\tinterrupts-extended = <0x29 9 1 0xcc 0 1 0xcc 1 1 0xcc 2 1 0xcc 3 1>;
+\t\t\tinterrupt-names = "wdog", "fatal", "ready", "handover", "stop-ack";
+\t\t\tclocks = <0x701 0>;
+\t\t\tclock-names = "xo";
+\t\t\tpower-domains = <0x702 4 0x702 5>;
+\t\t\tpower-domain-names = "lcx", "lmx";
+\t\t\tmemory-region = <0xcb>;
+\t\t\tqcom,qmp = <0x2d>;
+\t\t\tqcom,smem-states = <0xcd 0>;
+\t\t\tqcom,smem-state-names = "stop";
+\t\t\tfirmware-name = "qcom/sm8350/slpi.mdt";
+\t\t\tstatus = "okay";
+
+\t\t\tglink-edge {
+\t\t\t\tinterrupts-extended = <0x2a 4 0 1>;
+\t\t\t\tmboxes = <0x2a 4 0>;
+\t\t\t\tlabel = "slpi";
+\t\t\t\tqcom,remote-pid = <3>;
+
+\t\t\t\tfastrpc {
+\t\t\t\t\tcompatible = "qcom,fastrpc";
+\t\t\t\t\tqcom,glink-channels = "fastrpcglink-apps-dsp";
+\t\t\t\t\tlabel = "sdsp";
+\t\t\t\t\tqcom,non-secure-domain;
+\t\t\t\t\t#address-cells = <1>;
+\t\t\t\t\t#size-cells = <0>;
+
+\t\t\t\t\tcompute-cb@1 {
+\t\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\t\treg = <1>;
+\t\t\t\t\t\tiommus = <0x28 0x541 0>;
+\t\t\t\t\t};
+
+\t\t\t\t\tcompute-cb@2 {
+\t\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\t\treg = <2>;
+\t\t\t\t\t\tiommus = <0x28 0x542 0>;
+\t\t\t\t\t};
+
+\t\t\t\t\tcompute-cb@3 {
+\t\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\t\treg = <3>;
+\t\t\t\t\t\tiommus = <0x28 0x543 0>;
+\t\t\t\t\t};
+\t\t\t\t};
 \t\t\t};
 \t\t};
 

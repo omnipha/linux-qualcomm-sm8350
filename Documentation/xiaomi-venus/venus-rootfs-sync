@@ -252,12 +252,15 @@ if id -u user >/dev/null 2>&1; then
 	chown 1000:1000 /run/user/1000
 fi
 
-# Stage ADSP + WCN6855 WLAN firmware + PD-mapper JSON maps from read-only modem_b if absent.
-if { [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || [ ! -s /lib/firmware/ath11k/WCN6855/hw1.1/amss.bin ]; } && [ -b /dev/disk/by-partlabel/modem_b ]; then
+# Stage ADSP, SLPI, and WCN6855 WLAN firmware + PD-mapper JSON maps from read-only modem_b if absent.
+if { [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || \
+     [ ! -s /lib/firmware/qcom/sm8350/slpi.mdt ] || \
+     [ ! -s /lib/firmware/ath11k/WCN6855/hw1.1/amss.bin ]; } && \
+   [ -b /dev/disk/by-partlabel/modem_b ]; then
 	if mount -o ro /dev/disk/by-partlabel/modem_b /mnt/modem >/dev/null 2>&1; then
 		if [ -d /mnt/modem/image ]; then
-			if [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ]; then
-				for pat in "adsp.*" "adspr.jsn" "adspua.jsn"; do
+			if [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || [ ! -s /lib/firmware/qcom/sm8350/slpi.mdt ]; then
+				for pat in "adsp.*" "adspr.jsn" "adspua.jsn" "slpi.*" "slpir.jsn" "slpius.jsn"; do
 					cp /mnt/modem/image/${pat} /lib/firmware/qcom/sm8350/ 2>/dev/null || true
 				done
 				chmod 0644 /lib/firmware/qcom/sm8350/* 2>/dev/null || true
