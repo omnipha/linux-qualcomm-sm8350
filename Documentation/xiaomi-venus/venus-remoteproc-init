@@ -65,8 +65,9 @@ while [ "${w}" -lt 20 ]; do
 	w=$((w + 1))
 done
 
-# Ensure PMIC GLINK, UCSI, and Type-C altmode modules are loaded once ADSP is up.
+# Ensure PMIC GLINK, battery manager, UCSI, and Type-C altmode modules are loaded once ADSP is up.
 modprobe qcom_pmic_glink >/dev/null 2>&1 || true
+modprobe qcom_battmgr >/dev/null 2>&1 || true
 modprobe ucsi_glink >/dev/null 2>&1 || true
 modprobe pmic_glink_altmode >/dev/null 2>&1 || true
 

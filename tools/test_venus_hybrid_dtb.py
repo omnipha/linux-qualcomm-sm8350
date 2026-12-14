@@ -95,7 +95,16 @@ class VenusHybridDtbTest(unittest.TestCase):
         self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,spmi@c440000/qcom,pmr735b@5"))
         self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,spmi@c440000/qcom,pmk8350@0/vadc@3100"))
         adc_blk = _node_text(dts, "/soc/qcom,spmi@c440000/qcom,pmk8350@0/adc-ml@3100")
-        self.assertIn("channel@403", adc_blk)
+        for expected_adc in (
+            "channel@146",
+            "channel@147",
+            "channel@347",
+            "channel@34a",
+            "channel@34b",
+            "channel@403",
+            "channel@44b",
+        ):
+            self.assertIn(expected_adc, adc_blk)
         self.assertNotIn("channel@503", adc_blk)
         self.assertNotIn("reg = <0x503>", adc_blk)
 
@@ -139,8 +148,13 @@ class VenusHybridDtbTest(unittest.TestCase):
         self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,gpi-dma@a00000"))
         self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,qupv3_1_geni_se@ac0000"))
         self.assertIn('compatible = "qcom,sm8350-aoss-qmp", "qcom,aoss-qmp";', _node_text(dts, "/soc/qcom,qmp-aop@c300000"))
-        self.assertIn('compatible = "qcom,sm8350-pmic-glink", "qcom,pmic-glink";', _node_text(dts, "/soc/qcom,pmic_glink"))
-        self.assertIn('compatible = "usb-c-connector";', _node_text(dts, "/soc/qcom,pmic_glink"))
+        pg_blk = _node_text(dts, "/soc/qcom,pmic_glink")
+        self.assertIn('compatible = "qcom,sm8350-pmic-glink", "qcom,pmic-glink";', pg_blk)
+        self.assertIn('io-channels = <0x757 0x38f 0x757 0x311>;', pg_blk)
+        self.assertIn('io-channel-names = "vbat", "usbin_v";', pg_blk)
+        self.assertIn('compatible = "usb-c-connector";', pg_blk)
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,pmic_glink_legacy_stubs"))
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,pmic_glink_legacy_stubs/qcom,battery_charger"))
         qmp_blk = _node_text(dts, "/soc/phy-ml@88e8000")
         self.assertIn('compatible = "qcom,sm8350-qmp-usb3-dp-phy";', qmp_blk)
         self.assertIn("#phy-cells = <0x01>;", qmp_blk)
@@ -196,7 +210,10 @@ class VenusHybridDtbTest(unittest.TestCase):
                 self.assertIn('compatible = "qcom,sm8350-qmp-usb3-dp-phy";', _node_text(merged_dts, "/soc/phy-ml@88e8000"))
                 self.assertIn('dr_mode = "otg";', _node_text(merged_dts, "/soc/usb-ml@a6f8800"))
                 self.assertIn('compatible = "fcs,fsa4480";', _node_text(merged_dts, "/soc/geniqup-ml@ac0000/i2c-ml@a94000"))
-                self.assertIn('compatible = "qcom,sm8350-pmic-glink", "qcom,pmic-glink";', _node_text(merged_dts, "/soc/qcom,pmic_glink"))
+                merged_pg = _node_text(merged_dts, "/soc/qcom,pmic_glink")
+                self.assertIn('compatible = "qcom,sm8350-pmic-glink", "qcom,pmic-glink";', merged_pg)
+                self.assertIn('io-channel-names = "vbat", "usbin_v";', merged_pg)
+                self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,pmic_glink_legacy_stubs/qcom,battery_charger"))
                 self.assertIn('compatible = "qcom,sm8350-adsp-pas";', _node_text(merged_dts, "/soc/remoteproc-ml@3000000"))
 
 

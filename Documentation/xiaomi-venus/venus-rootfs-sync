@@ -423,7 +423,7 @@ EOF
 [Unit]
 Description=Xiaomi Mi 11 (venus) Qualcomm ADSP, PMIC GLINK, UCSI, and post-ADSP USB recovery
 After=venus-early-setup.service ssh.service
-Before=venus-boot-ok.service
+Before=venus-boot-ok.service upower.service
 ConditionPathExists=/usr/local/sbin/venus-remoteproc-init
 
 [Service]
