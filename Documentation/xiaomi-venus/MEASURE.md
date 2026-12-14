@@ -282,7 +282,7 @@ amixer -c 0 sget 'Bottom Speaker Digital PCM'
 # Short low-volume 1 kHz speaker test (listen physically to both top 0x42 and bottom 0x40 speakers):
 speaker-test -D hw:0,0 -c 2 -t sine -f 1000 -l 1
 
-# Internal DMIC capture (Mic1):
+# Internal microphone capture (Mic1: WCD9385 ADC1/AMIC1 + ADC2/AMIC3):
 alsaucm -c hw:0 set _verb HiFi set _enadev Mic1
 arecord -D hw:0,2 -f S16_LE -r 48000 -c 2 -d 2 /tmp/mic1.wav
 python3 - <<'PY'
