@@ -110,7 +110,7 @@ install -d -m 0755 \
 cat > "${ROOT}/etc/modprobe.d/venus-remoteproc.conf" <<'EOF'
 # Prevent udev coldplug from auto-booting ADSP/MPSS before USB gadget, SSH,
 # tqftpserv, and rmtfs are up; venus-remoteproc.service loads remoteproc drivers
-# and runs post-ADSP USB recovery (#67, #72).
+# and runs post-ADSP USB recovery (#67, #72, #73).
 blacklist qcom_q6v5_pas
 blacklist qcom_q6v5_mss
 EOF
@@ -254,9 +254,10 @@ if id -u user >/dev/null 2>&1; then
 	chown 1000:1000 /run/user/1000
 fi
 
-# Stage ADSP, SLPI, MPSS, and WCN6855 WLAN firmware + PD-mapper JSON maps from read-only modem_b if absent.
+# Stage ADSP, SLPI, MPSS, IPA, and WCN6855 WLAN firmware + PD-mapper JSON maps from read-only modem_b if absent.
 if { [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || \
      [ ! -s /lib/firmware/qcom/sm8350/slpi.mdt ] || \
+     [ ! -s /lib/firmware/qcom/sm8350/ipa_fws.mdt ] || \
      [ ! -s /lib/firmware/qcom/sm8350/modem.mdt ] || \
      [ ! -s /lib/firmware/ath11k/WCN6855/hw1.1/amss.bin ]; } && \
    [ -b /dev/disk/by-partlabel/modem_b ]; then
@@ -264,9 +265,11 @@ if { [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || \
 		if [ -d /mnt/modem/image ]; then
 			if [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || \
 			   [ ! -s /lib/firmware/qcom/sm8350/slpi.mdt ] || \
+			   [ ! -s /lib/firmware/qcom/sm8350/ipa_fws.mdt ] || \
 			   [ ! -s /lib/firmware/qcom/sm8350/modem.mdt ]; then
 				for pat in "adsp.*" "adspr.jsn" "adspua.jsn" \
 					   "slpi.*" "slpir.jsn" "slpius.jsn" \
+					   "ipa_fws.*" \
 					   "modem.*" "modemr.jsn" "modemuw.jsn"; do
 					cp /mnt/modem/image/${pat} /lib/firmware/qcom/sm8350/ 2>/dev/null || true
 				done
@@ -298,7 +301,6 @@ if [ ! -s /lib/firmware/qca/hpbtfw10.tlv ] && [ -b /dev/disk/by-partlabel/blueto
 		umount /mnt/bluetooth >/dev/null 2>&1 || true
 	fi
 fi
-
 # Stage read-only RAM copies of modemst1/2/fsg/fsc for rmtfs (never write UFS calibration).
 for pair in "modemst1:modem_fs1" "modemst2:modem_fs2" "fsg:modem_fsg" "fsc:modem_fsc"; do
 	src="/dev/disk/by-partlabel/${pair%%:*}"

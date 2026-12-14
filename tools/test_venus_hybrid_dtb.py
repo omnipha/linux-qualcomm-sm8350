@@ -275,6 +275,30 @@ class VenusHybridDtbTest(unittest.TestCase):
         self.assertIn('firmware-name = "qcom/sm8350/modem.mdt";', mpss_blk)
         self.assertIn('label = "modem";', mpss_blk)
 
+        # Verify mainline MPSS remoteproc (with modem GLINK edge for QRTR/QMI LOC),
+        # IPA, IMEM modem-tables SRAM, and rmtfs_mem.
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,mss@8a800000"))
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,ipa@1e00000"))
+        rmtfs_blk = _node_text(dts, "/reserved-memory/memory@9f000000")
+        self.assertIn('compatible = "qcom,rmtfs-mem";', rmtfs_blk)
+        self.assertIn("reg = <0x00 0x9f000000 0x00 0x300000>;", rmtfs_blk)
+        self.assertIn("qcom,client-id = <1>;", rmtfs_blk)
+        self.assertIn("qcom,vmid = <15>;", rmtfs_blk)
+        sram_blk = _node_text(dts, "/soc/sram-ml@14680000")
+        self.assertIn('compatible = "qcom,imem", "mmio-sram";', sram_blk)
+        self.assertIn("modem-tables@3d000", sram_blk)
+        ipa_blk = _node_text(dts, "/soc/ipa-ml@1e40000")
+        self.assertIn('compatible = "qcom,sm8350-ipa";', ipa_blk)
+        self.assertIn("memory-region = <0x2ca>;", ipa_blk)
+        self.assertIn("sram = <0x7f0>;", ipa_blk)
+        self.assertIn('firmware-name = "qcom/sm8350/ipa_fws.mdt";', ipa_blk)
+        mpss_blk = _node_text(dts, "/soc/remoteproc-ml@4080000")
+        self.assertIn('compatible = "qcom,sm8350-mpss-pas";', mpss_blk)
+        self.assertIn("memory-region = <0xb7>;", mpss_blk)
+        self.assertIn('firmware-name = "qcom/sm8350/modem.mdt";', mpss_blk)
+        self.assertIn('label = "modem";', mpss_blk)
+        self.assertIn("qcom,remote-pid = <1>;", mpss_blk)
+
         with tempfile.TemporaryDirectory() as td:
             dts_p = os.path.join(td, "hybrid.dts")
             dtb_p = os.path.join(td, "hybrid.dtb")
@@ -380,7 +404,9 @@ class VenusHybridDtbTest(unittest.TestCase):
                 self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,ipa@1e00000"))
                 self.assertIn('compatible = "qcom,rmtfs-mem";', _node_text(merged_dts, "/reserved-memory/memory@9f000000"))
                 self.assertIn('compatible = "qcom,sm8350-ipa";', _node_text(merged_dts, "/soc/ipa-ml@1e40000"))
-                self.assertIn('compatible = "qcom,sm8350-mpss-pas";', _node_text(merged_dts, "/soc/remoteproc-ml@4080000"))
+                mpss_merged = _node_text(merged_dts, "/soc/remoteproc-ml@4080000")
+                self.assertIn('compatible = "qcom,sm8350-mpss-pas";', mpss_merged)
+                self.assertIn('label = "modem";', mpss_merged)
 
 
 if __name__ == "__main__":

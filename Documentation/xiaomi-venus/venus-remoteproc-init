@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Start Qualcomm ADSP and MPSS (modem) remoteprocs, IPA, and PMIC GLINK / UCSI /
-# altmode on Xiaomi Mi 11 (M2011K2G, venus, SM8350) persistent rootfs after USB
-# gadget, SSH, tqftpserv, and rmtfs are up, then recover the USB-C gadget after
-# stock ADSP charger_pd runs PM8350B BC1.2/APSD.
+# Start Qualcomm ADSP, SLPI, and MPSS (modem) remoteprocs, IPA, QRTR/GNSS, and
+# PMIC GLINK / UCSI / altmode on Xiaomi Mi 11 (M2011K2G, venus, SM8350) persistent
+# rootfs after USB gadget, SSH, tqftpserv, and rmtfs are up, then recover the
+# USB-C gadget after stock ADSP charger_pd runs PM8350B BC1.2/APSD.
 
 set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -18,13 +18,14 @@ if [ -d /sys/class/net/usb0 ]; then
 	ip link set dev usb0 up 2>/dev/null || true
 fi
 
-# Ensure Type-C SBU mux, RMTFS mem, QRTR, IPA, PD mapper, and GLINK transport
-# are ready before ADSP and MPSS boot.
+# Ensure Type-C SBU mux, RMTFS mem, QRTR, IPA, PD mapper, GNSS core, and GLINK
+# transport are ready before ADSP, SLPI, and MPSS boot.
 modprobe fsa4480 >/dev/null 2>&1 || true
 modprobe qcom_rmtfs_mem >/dev/null 2>&1 || true
 modprobe qrtr_smd >/dev/null 2>&1 || true
 modprobe qrtr_tun >/dev/null 2>&1 || true
 modprobe ipa >/dev/null 2>&1 || true
+modprobe gnss >/dev/null 2>&1 || true
 modprobe qcom_pd_mapper >/dev/null 2>&1 || true
 modprobe qcom_glink_smem >/dev/null 2>&1 || true
 modprobe qcom_q6v5_pas >/dev/null 2>&1 || true
