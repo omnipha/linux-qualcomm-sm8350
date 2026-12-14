@@ -18,7 +18,7 @@ Xiaomi SM8350 ABL selects slot `_b` (while slot `_a` remains untouched on stock 
 3. **Debian PID 1 (`systemd`) -> Persistent `userdata` (`ext4`):**
    - `PARTLABEL=userdata` (`/dev/sda34`, `~224.6 GiB` on `SKhynix HN8T15BZGKX016` LUN0) is mounted at `/` via `/etc/fstab` (`defaults,noatime`).
    - On first boot, `venus-early-setup` expands the initial `4096 MiB` ext4 image online with `resize2fs` to the full `userdata` partition capacity, ensures `usb0` (`172.16.42.1/24`) remains `UP` and unmanaged by `NetworkManager`, and keeps `/etc/systemd/network/10-usb0-gadget.link` (`NamePolicy=keep kernel`).
-   - `venus-watchdog.service` re-arms the `600 s` fastboot failsafe in `sysinit.target` until `venus-boot-ok.service` confirms both `usb0` (`172.16.42.1`) and `ssh.service` are active and creates `/run/boot-ok`.
+   - `venus-watchdog.service` re-arms the `600 s` fastboot failsafe in `sysinit.target` until `venus-boot-ok.service` confirms both `usb0` (`172.16.42.1`) and `ssh.service` are active, creates `/run/boot-ok`, and runs `qbootctl -m` (if `qbootctl` is installed) to mark only the current boot slot successful (`qbootctl.service` is ordered strictly after `venus-boot-ok.service` via `10-venus-boot-ok.conf` and `ConditionPathExists=/run/boot-ok`).
    - Note: `console=ttyGS0` is omitted from the persistent-rootfs kernel command line (`console=ttyMSM0,115200n8 console=tty0`) and `serial-getty@ttyGS0.service` is masked so USB gadget disconnect/re-enumeration never stalls PID 1.
 
 ## 2. Building the Rootfs (`deck`, `keel`, `rudder`)

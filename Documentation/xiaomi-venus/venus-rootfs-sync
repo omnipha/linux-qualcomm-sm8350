@@ -404,21 +404,47 @@ chmod 0755 "${ROOT}/usr/local/sbin/venus-watchdog"
 cat > "${ROOT}/usr/local/sbin/venus-boot-ok" <<'EOF'
 #!/bin/sh
 set -eu
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH="${PATH:+${PATH}:}/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+run_dir="${VENUS_RUN_DIR:-/run}"
+boot_ok_file="${run_dir}/boot-ok"
+timeout_s="${VENUS_BOOT_OK_TIMEOUT:-30}"
+kmsg="${VENUS_KMSG:-/dev/kmsg}"
 
 i=0
-while [ "$i" -lt 30 ]; do
+while [ "$i" -lt "${timeout_s}" ]; do
 	if ip addr show dev usb0 2>/dev/null | grep -q '172\.16\.42\.1/' && \
 	   systemctl is-active --quiet ssh.service 2>/dev/null; then
-		touch /run/boot-ok
-		echo "venus-boot-ok: usb0 (172.16.42.1) and ssh.service verified; disarmed watchdog" > /dev/kmsg 2>/dev/null || true
+		mkdir -p "${run_dir}"
+		touch "${boot_ok_file}"
+		echo "venus-boot-ok: usb0 (172.16.42.1) and ssh.service verified; disarmed watchdog" >> "${kmsg}" 2>/dev/null || true
+
+		qbootctl_bin=""
+		if command -v qbootctl >/dev/null 2>&1; then
+			qbootctl_bin="$(command -v qbootctl)"
+		elif [ -x /usr/bin/qbootctl ]; then
+			qbootctl_bin="/usr/bin/qbootctl"
+		fi
+
+		if [ -n "${qbootctl_bin}" ]; then
+			if slot_msg="$("${qbootctl_bin}" -m 2>&1)"; then
+				printf '%s\n' "${slot_msg}"
+				echo "venus-boot-ok: ${slot_msg}" >> "${kmsg}" 2>/dev/null || true
+			else
+				printf 'venus-boot-ok: qbootctl -m failed: %s\n' "${slot_msg}" >&2
+				echo "venus-boot-ok: qbootctl -m failed: ${slot_msg}" >> "${kmsg}" 2>/dev/null || true
+				exit 1
+			fi
+		else
+			echo "venus-boot-ok: qbootctl not installed; skipped active slot boot-success mark" >> "${kmsg}" 2>/dev/null || true
+		fi
 		exit 0
 	fi
 	sleep 1
 	i=$((i + 1))
 done
 
-echo "venus-boot-ok: usb0 or ssh.service not ready; leaving watchdog armed" > /dev/kmsg 2>/dev/null || true
+echo "venus-boot-ok: usb0 or ssh.service not ready; leaving watchdog armed" >> "${kmsg}" 2>/dev/null || true
 exit 1
 EOF
 chmod 0755 "${ROOT}/usr/local/sbin/venus-boot-ok"
@@ -440,6 +466,7 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 		"${ROOT}/etc/systemd/system/sysinit.target.wants" \
 		"${ROOT}/etc/systemd/system/ssh.service.d" \
 		"${ROOT}/etc/systemd/system/rmtfs.service.d" \
+		"${ROOT}/etc/systemd/system/qbootctl.service.d" \
 		"${ROOT}/etc/systemd/system/hexagonrpcd.service.d" \
 		"${ROOT}/etc/systemd/system/deck.service.d"
 
@@ -510,6 +537,18 @@ EOF
 	chmod 0644 "${ROOT}/etc/systemd/system/venus-boot-ok.service"
 	ln -sf ../venus-boot-ok.service \
 		"${ROOT}/etc/systemd/system/multi-user.target.wants/venus-boot-ok.service"
+
+	cat > "${ROOT}/etc/systemd/system/qbootctl.service.d/10-venus-boot-ok.conf" <<'EOF'
+[Unit]
+After=venus-boot-ok.service
+Requires=venus-boot-ok.service
+ConditionPathExists=/run/boot-ok
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/qbootctl.service.d/10-venus-boot-ok.conf"
+	if [ -f "${ROOT}/usr/lib/systemd/system/qbootctl.service" ]; then
+		ln -sf /usr/lib/systemd/system/qbootctl.service \
+			"${ROOT}/etc/systemd/system/multi-user.target.wants/qbootctl.service"
+	fi
 
 	cat > "${ROOT}/etc/systemd/system/rmtfs.service.d/10-venus-ram-ro.conf" <<'EOF'
 [Unit]
