@@ -395,6 +395,15 @@
 		no-map;
 	};
 
+	rmtfs_mem: memory@9f000000 {
+		compatible = "qcom,rmtfs-mem";
+		reg = <0x0 0x9f000000 0x0 0x300000>;
+		no-map;
+
+		qcom,client-id = <1>;
+		qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
+	};
+
 	hyp_reserved_mem: memory@d6000000 {
 		reg = <0x0 0xd6000000 0x0 0x800000>;
 		no-map;
@@ -429,6 +438,16 @@
 
 &adsp {
 	firmware-name = "qcom/sm8350/adsp.mdt";
+	status = "okay";
+};
+
+&ipa {
+	firmware-name = "qcom/sm8350/ipa_fws.mdt";
+	status = "okay";
+};
+
+&mpss {
+	firmware-name = "qcom/sm8350/modem.mdt";
 	status = "okay";
 };
 
