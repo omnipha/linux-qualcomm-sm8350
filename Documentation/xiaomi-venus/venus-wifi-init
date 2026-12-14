@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Bring up WCN6855 WLAN (ath11k_pci) on Xiaomi Mi 11 (M2011K2G, venus).
+set -u
+
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+if command -v modprobe >/dev/null 2>&1; then
+	modprobe pci-pwrctrl-pwrseq >/dev/null 2>&1 || true
+	modprobe ath11k_pci >/dev/null 2>&1 || true
+fi
+
+iface=""
+i=0
+while [ "$i" -lt 40 ]; do
+	for cand in /sys/class/net/wlp* /sys/class/net/wlan*; do
+		if [ -d "${cand}/wireless" ]; then
+			iface="${cand##*/}"
+			break 2
+		fi
+	done
+	sleep 0.5
+	i=$((i + 1))
+done
+[ -n "${iface}" ] || exit 0
+
+rfkill unblock wifi 2>/dev/null || true
+ip link set dev "${iface}" up 2>/dev/null || true
+iw dev "${iface}" set power_save off 2>/dev/null || true
+
+exit 0

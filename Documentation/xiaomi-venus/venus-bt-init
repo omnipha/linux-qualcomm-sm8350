@@ -1,0 +1,94 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Configure WCN6855 Bluetooth (hci_uart) on Xiaomi Mi 11 (M2011K2G, venus)
+# when NVM reports an unset BD_ADDR (HCI_QUIRK_USE_BDADDR_PROPERTY) without DT
+# local-bd-address, leaving hci0 unconfigured / DOWN RAW.
+set -u
+
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+run_btmgmt() {
+	# BlueZ btmgmt hangs when stdin is /dev/null (systemd default); feed an EOF pipe.
+	printf '' | timeout 10 btmgmt "$@" 2>/dev/null
+}
+
+if command -v modprobe >/dev/null 2>&1; then
+	modprobe hci_uart >/dev/null 2>&1 || true
+fi
+
+command -v btmgmt >/dev/null 2>&1 || exit 0
+
+idx=""
+i=0
+while [ "$i" -lt 40 ]; do
+	for cand in /sys/class/bluetooth/hci*; do
+		if [ -d "${cand}" ]; then
+			idx="${cand##*/hci}"
+			break 2
+		fi
+	done
+	sleep 0.5
+	i=$((i + 1))
+done
+[ -n "${idx}" ] || exit 0
+
+# Derive a deterministic locally-administered BD_ADDR from SoC serial or machine-id
+# (02:01:... so it stays distinct from WLAN's 02:00:... derived address).
+bdaddr=""
+if [ -r /sys/devices/soc0/serial_number ]; then
+	soc_ser="$(tr -dc '0-9' < /sys/devices/soc0/serial_number 2>/dev/null || true)"
+	if [ -n "${soc_ser}" ]; then
+		bdaddr="$(awk -v n="${soc_ser}" 'BEGIN { printf "02:01:%02x:%02x:%02x:%02x", int(n/16777216)%256, int(n/65536)%256, int(n/256)%256, n%256 }')"
+	fi
+fi
+if [ -z "${bdaddr}" ] && [ -r /etc/machine-id ]; then
+	mid="$(tr -dc '0-9a-fA-F' < /etc/machine-id 2>/dev/null | cut -c1-8 || true)"
+	if [ "${#mid}" -eq 8 ]; then
+		bdaddr="$(printf '%s' "${mid}" | sed -E 's/(..)(..)(..)(..)/02:01:\1:\2:\3:\4/' | tr 'A-F' 'a-f')"
+	fi
+fi
+[ -n "${bdaddr}" ] || exit 0
+
+# Wait briefly for MGMT to register hci<idx> either as configured or unconfigured.
+i=0
+configured=0
+needs_public_addr=0
+while [ "$i" -lt 20 ]; do
+	if run_btmgmt --index "${idx}" info | grep -q "^hci${idx}:"; then
+		configured=1
+		break
+	fi
+	if run_btmgmt config | awk -v h="hci${idx}:" '
+		$0 ~ "^"h { in_dev=1; next }
+		/^hci[0-9]+:/ { in_dev=0 }
+		in_dev && /missing options:.*public-address/ { found=1 }
+		END { exit(found ? 0 : 1) }'; then
+		needs_public_addr=1
+		break
+	fi
+	sleep 0.5
+	i=$((i + 1))
+done
+
+if [ "${needs_public_addr}" -eq 1 ]; then
+	run_btmgmt --index "${idx}" public-addr "${bdaddr}" >/dev/null || true
+
+	i=0
+	while [ "$i" -lt 20 ]; do
+		if run_btmgmt --index "${idx}" info | grep -q "^hci${idx}:"; then
+			configured=1
+			break
+		fi
+		sleep 0.5
+		i=$((i + 1))
+	done
+fi
+
+if [ "${configured}" -eq 1 ]; then
+	rfkill unblock bluetooth 2>/dev/null || true
+	if ! run_btmgmt --index "${idx}" info | grep -q "current settings:.*powered"; then
+		run_btmgmt --index "${idx}" power on >/dev/null || true
+	fi
+fi
+
+exit 0

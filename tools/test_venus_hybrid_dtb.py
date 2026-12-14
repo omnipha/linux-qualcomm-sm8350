@@ -179,6 +179,28 @@ class VenusHybridDtbTest(unittest.TestCase):
         self.assertIn('status = "disabled";', lpass_blk)
         self.assertNotIn("mboxes =", lpass_blk)
 
+        # Verify mainline WCN6855 PMU, PMR735A rails, PCIe0 + PHY, and Bluetooth UART18.
+        pmu_blk = _node_text(dts, "/wcn6855-pmu")
+        self.assertIn('compatible = "qcom,wcn6855-pmu";', pmu_blk)
+        self.assertIn("wlan-enable-gpios = <0x90 64 0>;", pmu_blk)
+        self.assertIn("bt-enable-gpios = <0x90 65 0>;", pmu_blk)
+        self.assertIn("swctrl-gpios = <0x90 153 0>;", pmu_blk)
+        self.assertIn('compatible = "qcom,pmr735a-rpmh-regulators";', _node_text(dts, "/soc/rsc@18200000/regulators-2-ml"))
+        self.assertIn('compatible = "qcom,sm8350-qmp-gen3x1-pcie-phy";', _node_text(dts, "/soc/phy-ml@1c06000"))
+        pcie_blk = _node_text(dts, "/soc/pcie-ml@1c00000")
+        self.assertIn('compatible = "qcom,pcie-sm8350";', pcie_blk)
+        self.assertIn('compatible = "pci17cb,1103";', pcie_blk)
+        self.assertIn("perst-gpios = <0x90 94 1>;", pcie_blk)
+        self.assertIn("wake-gpios = <0x90 96 0>;", pcie_blk)
+        bt_blk = _node_text(dts, "/soc/geniqup-ml@8c0000/serial@890000")
+        self.assertIn('compatible = "qcom,geni-uart";', bt_blk)
+        self.assertIn('compatible = "qcom,wcn6855-bt";', bt_blk)
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,pcie@1c00000"))
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,cnss-qca6490@b0000000"))
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/bt_qca6490"))
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,qup_uart@890000"))
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,qupv3_2_geni_se@8c0000"))
+
         with tempfile.TemporaryDirectory() as td:
             dts_p = os.path.join(td, "hybrid.dts")
             dtb_p = os.path.join(td, "hybrid.dtb")
@@ -232,6 +254,14 @@ class VenusHybridDtbTest(unittest.TestCase):
                 self.assertIn("qcom,qmp = <0x2d>;", merged_adsp)
                 self.assertNotIn("iommus =", merged_adsp)
                 self.assertNotIn("qcom,pil-reloc-info", merged_dts)
+                self.assertIn('compatible = "qcom,wcn6855-pmu";', _node_text(merged_dts, "/wcn6855-pmu"))
+                self.assertIn('compatible = "qcom,pcie-sm8350";', _node_text(merged_dts, "/soc/pcie-ml@1c00000"))
+                self.assertIn('compatible = "qcom,wcn6855-bt";', _node_text(merged_dts, "/soc/geniqup-ml@8c0000/serial@890000"))
+                self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,pcie@1c00000"))
+                self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,cnss-qca6490@b0000000"))
+                self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/bt_qca6490"))
+                self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,qup_uart@890000"))
+                self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,qupv3_2_geni_se@8c0000"))
 
 
 if __name__ == "__main__":
