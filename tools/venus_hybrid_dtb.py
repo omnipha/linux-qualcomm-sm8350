@@ -1153,6 +1153,8 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t#address-cells = <1>;
 \t\t\t#size-cells = <0>;
 \t\t\torientation-gpios = <0x90 81 0>;
+\t\t\tio-channels = <0x757 0x38f 0x757 0x311>;
+\t\t\tio-channel-names = "vbat", "usbin_v";
 
 \t\t\tconnector@0 {
 \t\t\t\tcompatible = "usb-c-connector";
@@ -1361,6 +1363,22 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\tqcom,pre-scaling = <1 1>;
 \t\t\t\t\t};
 
+\t\t\t\t\tchannel@146 {
+\t\t\t\t\t\treg = <0x146>;
+\t\t\t\t\t\tlabel = "pm8350_hot_pocket_therm";
+\t\t\t\t\t\tqcom,ratiometric;
+\t\t\t\t\t\tqcom,hw-settle-time = <200>;
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@147 {
+\t\t\t\t\t\treg = <0x147>;
+\t\t\t\t\t\tlabel = "pm8350_wide_rfc_therm";
+\t\t\t\t\t\tqcom,ratiometric;
+\t\t\t\t\t\tqcom,hw-settle-time = <200>;
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
 \t\t\t\t\tchannel@18e {
 \t\t\t\t\t\treg = <0x18e>;
 \t\t\t\t\t\tlabel = "pm8350_vph_pwr";
@@ -1379,6 +1397,30 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\tqcom,pre-scaling = <1 16>;
 \t\t\t\t\t};
 
+\t\t\t\t\tchannel@347 {
+\t\t\t\t\t\treg = <0x347>;
+\t\t\t\t\t\tlabel = "pm8350_cam_flash_therm";
+\t\t\t\t\t\tqcom,ratiometric;
+\t\t\t\t\t\tqcom,hw-settle-time = <200>;
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@34a {
+\t\t\t\t\t\treg = <0x34a>;
+\t\t\t\t\t\tlabel = "pm8350b_wl_chg_therm";
+\t\t\t\t\t\tqcom,ratiometric;
+\t\t\t\t\t\tqcom,hw-settle-time = <200>;
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@34b {
+\t\t\t\t\t\treg = <0x34b>;
+\t\t\t\t\t\tlabel = "pm8350b_usb_conn_therm";
+\t\t\t\t\t\tqcom,ratiometric;
+\t\t\t\t\t\tqcom,hw-settle-time = <200>;
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
 \t\t\t\t\tchannel@38e {
 \t\t\t\t\t\treg = <0x38e>;
 \t\t\t\t\t\tlabel = "pm8350b_vph_pwr";
@@ -1394,6 +1436,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tchannel@403 {
 \t\t\t\t\t\treg = <0x403>;
 \t\t\t\t\t\tlabel = "pmr735a_die_temp";
+\t\t\t\t\t\tqcom,pre-scaling = <1 1>;
+\t\t\t\t\t};
+
+\t\t\t\t\tchannel@44b {
+\t\t\t\t\t\treg = <0x44b>;
+\t\t\t\t\t\tlabel = "pm8350b_rear_tof_therm";
+\t\t\t\t\t\tqcom,ratiometric;
+\t\t\t\t\t\tqcom,hw-settle-time = <200>;
 \t\t\t\t\t\tqcom,pre-scaling = <1 1>;
 \t\t\t\t\t};
 \t\t\t\t};

@@ -497,10 +497,10 @@ EOF
 
 	cat > "${ROOT}/etc/systemd/system/venus-remoteproc.service" <<'EOF'
 [Unit]
-Description=Xiaomi Mi 11 (venus) Qualcomm ADSP/MPSS, IPA, PMIC GLINK, UCSI, and post-ADSP USB recovery
+Description=Xiaomi Mi 11 (venus) Qualcomm ADSP/SLPI/MPSS, IPA, PMIC GLINK, battmgr, UCSI, and post-ADSP USB recovery
 After=venus-early-setup.service ssh.service tqftpserv.service rmtfs.service
 Wants=tqftpserv.service rmtfs.service
-Before=venus-boot-ok.service
+Before=venus-boot-ok.service upower.service
 ConditionPathExists=/usr/local/sbin/venus-remoteproc-init
 
 [Service]

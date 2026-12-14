@@ -10,6 +10,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/nvmem-consumer.h>
+#include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/power_supply.h>
 #include <linux/property.h>
@@ -1820,6 +1821,25 @@ static const struct of_device_id qcom_battmgr_of_variants[] = {
 
 static char *qcom_battmgr_battery[] = { "battery" };
 
+static bool qcom_battmgr_has_external_fg(void)
+{
+	struct device_node *np;
+
+	if (of_machine_is_compatible("oneplus,lemonadep"))
+		return true;
+
+	np = of_find_compatible_node(NULL, NULL, "ti,bq28z610");
+	if (np) {
+		bool avail = of_device_is_available(np);
+
+		of_node_put(np);
+		if (avail)
+			return true;
+	}
+
+	return false;
+}
+
 static int qcom_battmgr_probe(struct auxiliary_device *adev,
 			      const struct auxiliary_device_id *id)
 {
@@ -1895,11 +1915,13 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
 					     "failed to register wireless charing power supply\n");
 	} else {
 		/*
-		 * SM8350 platforms use an external fuel gauge for battery
-		 * telemetry while ADSP charger_pd leaves battery properties
-		 * unfilled; only register USB and wireless supplies there.
+		 * SM8350 platforms with an AP-side external fuel gauge (such as
+		 * OnePlus 9 Pro ti,bq28z610) leave ADSP charger_pd battery
+		 * properties unfilled; skip bat_psy there while registering it
+		 * on SM8350 boards that route the fuel gauge through ADSP.
 		 */
-		if (battmgr->variant != QCOM_BATTMGR_SM8350) {
+		if (battmgr->variant != QCOM_BATTMGR_SM8350 ||
+		    !qcom_battmgr_has_external_fg()) {
 			if (battmgr->variant == QCOM_BATTMGR_SM8550)
 				psy_desc = &sm8550_bat_psy_desc;
 			else

@@ -118,6 +118,9 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 		orientation-gpios = <&tlmm 81 GPIO_ACTIVE_HIGH>;
+		io-channels = <&pmk8350_vadc PM8350B_ADC7_VBAT_SNS>,
+			      <&pmk8350_vadc PM8350B_ADC7_USB_IN_V_16>;
+		io-channel-names = "vbat", "usbin_v";
 
 		connector@0 {
 			compatible = "usb-c-connector";
@@ -811,6 +814,22 @@
 		qcom,pre-scaling = <1 1>;
 	};
 
+	channel@146 {
+		reg = <PM8350_ADC7_AMUX_THM3_100K_PU(1)>;
+		label = "pm8350_hot_pocket_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@147 {
+		reg = <PM8350_ADC7_AMUX_THM4_100K_PU(1)>;
+		label = "pm8350_wide_rfc_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+
 	channel@18e {
 		reg = <PM8350_ADC7_VPH_PWR(1)>;
 		label = "pm8350_vph_pwr";
@@ -829,6 +848,30 @@
 		qcom,pre-scaling = <1 16>;
 	};
 
+	channel@347 {
+		reg = <PM8350B_ADC7_AMUX_THM4_100K_PU>;
+		label = "pm8350_cam_flash_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@34a {
+		reg = <PM8350B_ADC7_GPIO1_100K_PU>;
+		label = "pm8350b_wl_chg_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@34b {
+		reg = <PM8350B_ADC7_GPIO2_100K_PU>;
+		label = "pm8350b_usb_conn_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+
 	channel@38e {
 		reg = <PM8350B_ADC7_VPH_PWR>;
 		label = "pm8350b_vph_pwr";
@@ -844,6 +887,14 @@
 	channel@403 {
 		reg = <PMR735A_ADC7_DIE_TEMP>;
 		label = "pmr735a_die_temp";
+		qcom,pre-scaling = <1 1>;
+	};
+
+	channel@44b {
+		reg = <PMR735A_ADC7_GPIO2_100K_PU>;
+		label = "pm8350b_rear_tof_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
 		qcom,pre-scaling = <1 1>;
 	};
 };
