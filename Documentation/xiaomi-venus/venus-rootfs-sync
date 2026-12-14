@@ -198,10 +198,10 @@ cat > "${ROOT}/etc/dconf/db/local.d/00-venus-unlocked" <<'EOF'
 [org/gnome/desktop/screensaver]
 lock-enabled=false
 lock-delay=uint32 0
-idle-activation-enabled=false
+idle-activation-enabled=true
 
 [org/gnome/desktop/session]
-idle-delay=uint32 0
+idle-delay=uint32 300
 
 [org/gnome/desktop/lockdown]
 disable-lock-screen=true
@@ -224,6 +224,9 @@ sleep-inactive-battery-type='nothing'
 sleep-inactive-battery-timeout=0
 EOF
 chmod 0644 "${ROOT}/etc/dconf/db/local.d/00-venus-unlocked"
+if command -v dconf >/dev/null 2>&1; then
+	dconf update "${ROOT}/etc/dconf/db" >/dev/null 2>&1 || true
+fi
 
 cat > "${ROOT}/etc/systemd/logind.conf.d/10-venus-ignore-power.conf" <<'EOF'
 [Login]
