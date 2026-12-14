@@ -7,6 +7,11 @@ set -u
 
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+run_btmgmt() {
+	# BlueZ btmgmt hangs when stdin is /dev/null (systemd default); feed an EOF pipe.
+	printf '' | timeout 10 btmgmt "$@" 2>/dev/null
+}
+
 if command -v modprobe >/dev/null 2>&1; then
 	modprobe hci_uart >/dev/null 2>&1 || true
 fi
@@ -49,11 +54,11 @@ i=0
 configured=0
 needs_public_addr=0
 while [ "$i" -lt 20 ]; do
-	if btmgmt info 2>/dev/null | grep -q "^hci${idx}:"; then
+	if run_btmgmt --index "${idx}" info | grep -q "^hci${idx}:"; then
 		configured=1
 		break
 	fi
-	if btmgmt config 2>/dev/null | awk -v h="hci${idx}:" '
+	if run_btmgmt config | awk -v h="hci${idx}:" '
 		$0 ~ "^"h { in_dev=1; next }
 		/^hci[0-9]+:/ { in_dev=0 }
 		in_dev && /missing options:.*public-address/ { found=1 }
@@ -66,11 +71,11 @@ while [ "$i" -lt 20 ]; do
 done
 
 if [ "${needs_public_addr}" -eq 1 ]; then
-	timeout 10 btmgmt --index "${idx}" public-addr "${bdaddr}" >/dev/null 2>&1 || true
+	run_btmgmt --index "${idx}" public-addr "${bdaddr}" >/dev/null || true
 
 	i=0
 	while [ "$i" -lt 20 ]; do
-		if btmgmt info 2>/dev/null | grep -q "^hci${idx}:"; then
+		if run_btmgmt --index "${idx}" info | grep -q "^hci${idx}:"; then
 			configured=1
 			break
 		fi
@@ -81,8 +86,8 @@ fi
 
 if [ "${configured}" -eq 1 ]; then
 	rfkill unblock bluetooth 2>/dev/null || true
-	if ! btmgmt --index "${idx}" info 2>/dev/null | grep -q "current settings:.*powered"; then
-		timeout 10 btmgmt --index "${idx}" power on >/dev/null 2>&1 || true
+	if ! run_btmgmt --index "${idx}" info | grep -q "current settings:.*powered"; then
+		run_btmgmt --index "${idx}" power on >/dev/null || true
 	fi
 fi
 
