@@ -13,13 +13,13 @@
 
 ✅ works · 🟡 partial · ⚪ not measured · 🔴 blocked
 
-Measured on `M2011K2G` (`1` unit, `VMWARE006`), kernel `7.3.8-gd53cfe8a396f` (commit `d53cfe8a3`, `2026-12-13`) through `7.3.8-g760b332eef7a` (commit `760b332ee`, `2026-12-14`). Results do not transfer to other units or models.
+Measured on `M2011K2G` (`1` unit, `VMWARE006`), kernel `7.3.8-gd53cfe8a396f` (commit `d53cfe8a3`, `2026-12-13`) through `7.3.8-g1b13d737dcde` (commit `1b13d737d`, `2026-12-14`). Results do not transfer to other units or models.
 
 ## 🧱 Core
 
 | | Area | State | Open |
 |---|---|---|---|
-| ✅ | Boot, storage | UFS 3.1 `HS_GEAR4` 2L (`1033.0 MiB/s` QD4 read, `38.4k` IOPS), ICE `1056.4 MiB/s`, QSEECOM `0x1402000` (`7.3.8-g5ce4b60a9b4e`, `2026-12-13`) | QCE `BROKEN` upstream |
+| ✅ | Boot, storage | UFS 3.1 `HS_GEAR4` 2L (`1033.0 MiB/s` QD4 read, `38.4k` IOPS), ICE `1056.4 MiB/s`, QSEECOM `0x1402000`, ADSP PAS `running` (`0` SMMU/reloc faults, `7.3.8-g1b13d737dcde`, `2026-12-14`) | QCE `BROKEN` upstream |
 | ✅ | Persistent rootfs | Debian 13 (`trixie`) ext4 on `userdata` (`/dev/sda34`, `221G`), `deck`/`keel`/`rudder`, reboot `boot_id` verified (`7.3.8-g0f18caa5537d`, `2026-12-13`) | |
 | ✅ | Fastboot return | `601.25 s` watchdog return to `18d1:d00d` via `nvmem-reboot-mode` (`7.3.8-gd53cfe8a396f`, `2026-12-13`) | TZ-owned WDT; panic reset untested |
 | ✅ | Thermal, cpufreq | 33 zones (29 TSENS + 4 PMIC), 3 cpufreq policies (`0.30–1.80`, `0.71–2.42`, `0.84–2.84 GHz`), LMh DCVSH + `90 °C` trip (`7.3.8-g2dcbfd4b1cae`, `2026-12-13`) | `PMR735B` unpopulated on SID 5 |

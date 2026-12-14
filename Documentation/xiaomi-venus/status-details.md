@@ -302,3 +302,18 @@ Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `e350fa39-69d8-481f-a67d-7fd
   - `arecord -D hw:0,2 -r 48000 -f S16_LE -d 2` recorded only HPF step decay on `TX_MACRO` `DMIC0..7` (`[-7098, 0]`, `-22403` at `TX_DEC0 Volume = 100`), `[0, 0]` on `VA_CODEC_DMA_TX_0`, and `[0, 0]` on `WCD9385` `ADC1`/`ADC2` (`SWR_MIC`) even during low-volume (`Digital PCM Volume = 657`, `Analog = 2`) `1 kHz` `aplay -D hw:0,0` speaker playback.
   - Register dump of `3220000.codec-ml-tx_macro` during `SWR_MIC` capture showed `088` (`CDC_TX_TOP_CSR_SWR_CTRL`) = `0x00000000` and `0d0`/`0d4` (`SWR_AMIC0/1_CTL`) = `0x0e` (upstream `lpass-tx-macro.c` omits SM8350 Bolero v2.0 `SWR_CTRL` enable & `AMIC0/1` divider setup).
   - Updated `sound/soc/codecs/lpass-tx-macro.c` for `qcom,sm8350`/`qcom,lahaina` `SWR_MIC` (`0x0088 |= 0x01`, `0x00d0`/`0x00d4 = 0x0c`, `0x00c0..0x00cc = 0x00`), rebuilt `snd-soc-lpass-tx-macro.ko`, and installed via `venus-kernel-update`. On subsequent `systemctl reboot`, USB `usb 3-2` disconnected (`02:17:57`) and did not re-enumerate (`lsusb`, `fastboot devices`, `ssh` absent in unattended setup), leaving post-patch AMIC capture, physical speaker acoustic confirmation, and `alsaucm` (`alsa-ucm-conf` missing on rootfs) open for verification after physical recovery.
+
+## ADSP PAS Relocation & Cold-Boot Verification (`M2011K2G`, `7.3.8-g1b13d737dcde`, `2026-12-14`, Issue `#86`)
+
+Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0c40c4dcd6`) running integrated `main` (`7.3.8-g1b13d737dcde`, commit `1b13d737d`, `2026-12-14`, flashed to `boot_b` / `vendor_boot_b` with hybrid DTB + persistent Debian `userdata` rootfs and `/lib/modules/7.3.8-g1b13d737dcde`, `/proc/sys/kernel/tainted` = `0`, `/run/boot-ok` present):
+
+- **Artifact SHA-256 (`1b13d737d`, persistent `userdata` boot build):**
+  - `Image` (`21,254,152` B): `9d12a26903c558319f657a6a7edefccd5209322f70216389ce5b79d60142a45f`
+  - `sm8350-xiaomi-venus.dtb` (hybrid, `457,198` B padded to `476,052` B): `f23ddfd6eac3c4e7f61296fa254bd232c021f2e99e1538c9660baa00a5bf9c31`
+  - `boot.img`: `dbcbb0cca2ca2a0643d5fc4673c55211027866c3d9bf11553fb754841644cd21`
+  - `vendor_boot.img` (`100,663,296` B): `5886c19db6c9b9f3b229afbdbc4a6cb75cde9e061ecd55ef1be958553fd9b211`
+- **ADSP PAS & USB gadget recovery:**
+  - `remoteproc remoteproc0` (`3000000.remoteproc-ml`, `adsp`) booted `qcom/sm8350/adsp.mdt` (`8,780` B) cleanly to **`running`**; `PDR` indications received from `msm/adsp/audio_pd` (`state: 0x1fffffff`) and `msm/adsp/charger_pd` (`state: 0x1fffffff`), registering APR services `4:3`, `4:4`, `4:7`, `4:8`.
+  - `0` panic, `NULL` dereference, `pil_reloc`, or `arm-smmu` `Unhandled context fault` errors in `dmesg`.
+  - `/run/adsp-usb-recover.log`: `venus-adsp-usb-recover: a600000.usb state=configured`; `/sys/class/udc/a600000.usb/state` = `configured`; USB SSH `172.16.42.1` (`1d6b:0104`) stayed operational.
+  - Note: the 2026-12-13 23:05 owner photo (`adsp-pil-panic-2026-12-13.jpg`) shows early boot log output without a readable panic or stack trace and does not establish an ADSP PAS panic.
