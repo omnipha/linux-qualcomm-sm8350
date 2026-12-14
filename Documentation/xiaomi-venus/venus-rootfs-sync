@@ -92,9 +92,11 @@ install -d -m 0755 \
 	"${ROOT}/var/lib/systemd/linger"
 
 cat > "${ROOT}/etc/modprobe.d/venus-remoteproc.conf" <<'EOF'
-# Prevent udev coldplug from auto-booting ADSP before USB gadget and SSH are up;
-# venus-remoteproc.service loads qcom_q6v5_pas and runs post-ADSP USB recovery (#67).
+# Prevent udev coldplug from auto-booting ADSP/MPSS before USB gadget, SSH,
+# tqftpserv, and rmtfs are up; venus-remoteproc.service loads remoteproc drivers
+# and runs post-ADSP USB recovery (#67, #72, #73).
 blacklist qcom_q6v5_pas
+blacklist qcom_q6v5_mss
 EOF
 chmod 0644 "${ROOT}/etc/modprobe.d/venus-remoteproc.conf"
 
@@ -226,18 +228,21 @@ cat > "${ROOT}/usr/local/sbin/venus-early-setup" <<'EOF'
 set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-mkdir -p /run/pstore /run/dbus /run/sshd /run/user/1000 /var/lib/tqftpserv \
+mkdir -p /run/pstore /run/dbus /run/sshd /run/user/1000 /run/rmtfs /var/lib/tqftpserv \
 	/mnt/modem /lib/firmware/qcom/sm8350
 chmod 0755 /run/sshd
 if id -u user >/dev/null 2>&1; then
 	chown 1000:1000 /run/user/1000
 fi
 
-# Stage ADSP firmware + PD-mapper JSON maps from read-only modem_b if absent.
-if [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] && [ -b /dev/disk/by-partlabel/modem_b ]; then
+# Stage ADSP, MPSS, and IPA firmware + PD-mapper JSON maps from read-only modem_b if absent.
+if { [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || \
+     [ ! -s /lib/firmware/qcom/sm8350/modem.mdt ] || \
+     [ ! -s /lib/firmware/qcom/sm8350/ipa_fws.mdt ]; } && \
+   [ -b /dev/disk/by-partlabel/modem_b ]; then
 	if mount -o ro /dev/disk/by-partlabel/modem_b /mnt/modem >/dev/null 2>&1; then
 		if [ -d /mnt/modem/image ]; then
-			for pat in "adsp.*" "adspr.jsn" "adspua.jsn"; do
+			for pat in "adsp.*" "adspr.jsn" "adspua.jsn" "ipa_fws.*" "modem.*" "modemr.jsn" "modemuw.jsn"; do
 				cp /mnt/modem/image/${pat} /lib/firmware/qcom/sm8350/ 2>/dev/null || true
 			done
 			chmod 0644 /lib/firmware/qcom/sm8350/* 2>/dev/null || true
@@ -245,6 +250,15 @@ if [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] && [ -b /dev/disk/by-partlabel/mo
 		umount /mnt/modem >/dev/null 2>&1 || true
 	fi
 fi
+
+# Stage read-only RAM copies of modemst1/2/fsg/fsc for rmtfs (never write UFS calibration).
+for pair in "modemst1:modem_fs1" "modemst2:modem_fs2" "fsg:modem_fsg" "fsc:modem_fsc"; do
+	src="/dev/disk/by-partlabel/${pair%%:*}"
+	dst="/run/rmtfs/${pair#*:}"
+	if [ -b "${src}" ] && [ ! -s "${dst}" ]; then
+		cp "${src}" "${dst}" && chmod 0400 "${dst}" || true
+	fi
+done
 
 if [ ! -s /etc/machine-id ] && command -v dbus-uuidgen >/dev/null 2>&1; then
 	dbus-uuidgen > /etc/machine-id 2>/dev/null || true
@@ -350,6 +364,7 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 		"${ROOT}/etc/systemd/system/graphical.target.wants" \
 		"${ROOT}/etc/systemd/system/sysinit.target.wants" \
 		"${ROOT}/etc/systemd/system/ssh.service.d" \
+		"${ROOT}/etc/systemd/system/rmtfs.service.d" \
 		"${ROOT}/etc/systemd/system/deck.service.d"
 
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/systemd-firstboot.service"
@@ -419,10 +434,22 @@ EOF
 	ln -sf ../venus-boot-ok.service \
 		"${ROOT}/etc/systemd/system/multi-user.target.wants/venus-boot-ok.service"
 
+	cat > "${ROOT}/etc/systemd/system/rmtfs.service.d/10-venus-ram-ro.conf" <<'EOF'
+[Unit]
+After=venus-early-setup.service
+ConditionPathExists=/dev/qcom_rmtfs_mem1
+
+[Service]
+ExecStart=
+ExecStart=/usr/bin/rmtfs -r -o /run/rmtfs
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/rmtfs.service.d/10-venus-ram-ro.conf"
+
 	cat > "${ROOT}/etc/systemd/system/venus-remoteproc.service" <<'EOF'
 [Unit]
-Description=Xiaomi Mi 11 (venus) Qualcomm ADSP, PMIC GLINK, UCSI, and post-ADSP USB recovery
-After=venus-early-setup.service ssh.service
+Description=Xiaomi Mi 11 (venus) Qualcomm ADSP/MPSS, IPA, PMIC GLINK, UCSI, and post-ADSP USB recovery
+After=venus-early-setup.service ssh.service tqftpserv.service rmtfs.service
+Wants=tqftpserv.service rmtfs.service
 Before=venus-boot-ok.service
 ConditionPathExists=/usr/local/sbin/venus-remoteproc-init
 

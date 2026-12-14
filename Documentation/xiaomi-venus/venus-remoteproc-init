@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Start Qualcomm ADSP remoteproc and PMIC GLINK / UCSI / altmode on
-# Xiaomi Mi 11 (M2011K2G, venus, SM8350) persistent rootfs after USB gadget
-# and SSH are up, then recover the USB-C gadget after stock ADSP charger_pd
-# runs PM8350B BC1.2/APSD.
+# Start Qualcomm ADSP and MPSS (modem) remoteprocs, IPA, QRTR/GNSS, and PMIC
+# GLINK / UCSI / altmode on Xiaomi Mi 11 (M2011K2G, venus, SM8350) persistent
+# rootfs after USB gadget, SSH, tqftpserv, and rmtfs are up, then recover the
+# USB-C gadget after stock ADSP charger_pd runs PM8350B BC1.2/APSD.
 
 set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -18,52 +18,80 @@ if [ -d /sys/class/net/usb0 ]; then
 	ip link set dev usb0 up 2>/dev/null || true
 fi
 
-# Ensure Type-C SBU mux, PD mapper, and GLINK transport are ready before ADSP boots
-# so msm/adsp/charger_pd resolves immediately once ADSP comes online.
+# Ensure Type-C SBU mux, RMTFS mem, QRTR, IPA, PD mapper, GNSS core, and GLINK
+# transport are ready before ADSP and MPSS boot.
 modprobe fsa4480 >/dev/null 2>&1 || true
+modprobe qcom_rmtfs_mem >/dev/null 2>&1 || true
+modprobe qrtr_smd >/dev/null 2>&1 || true
+modprobe qrtr_tun >/dev/null 2>&1 || true
+modprobe ipa >/dev/null 2>&1 || true
+modprobe gnss >/dev/null 2>&1 || true
 modprobe qcom_pd_mapper >/dev/null 2>&1 || true
 modprobe qcom_glink_smem >/dev/null 2>&1 || true
 modprobe qcom_q6v5_pas >/dev/null 2>&1 || true
+modprobe qcom_q6v5_mss >/dev/null 2>&1 || true
 
 w=0
 while [ "${w}" -lt 20 ]; do
 	found=0
-	for r in /sys/class/remoteproc/remoteproc*; do
-		[ -r "${r}/name" ] || continue
-		if [ "$(cat "${r}/name")" = "adsp" ]; then
-			found=1
-			break
-		fi
+	for name in adsp modem; do
+		for r in /sys/class/remoteproc/remoteproc*; do
+			[ -r "${r}/name" ] || continue
+			if [ "$(cat "${r}/name")" = "${name}" ]; then
+				found=$((found + 1))
+				break
+			fi
+		done
 	done
-	[ "${found}" = "1" ] && break
+	[ "${found}" -ge 2 ] && break
 	sleep 0.5
 	w=$((w + 1))
 done
 
 adsp_up=0
-for r in /sys/class/remoteproc/remoteproc*; do
-	[ -r "${r}/name" ] || continue
-	if [ "$(cat "${r}/name")" = "adsp" ]; then
-		if [ "$(cat "${r}/state")" != "running" ]; then
-			echo start > "${r}/state" 2>/dev/null || true
+modem_started=0
+for name in adsp modem; do
+	for r in /sys/class/remoteproc/remoteproc*; do
+		[ -r "${r}/name" ] || continue
+		if [ "$(cat "${r}/name")" = "${name}" ]; then
+			if [ "$(cat "${r}/state")" != "running" ]; then
+				echo start > "${r}/state" 2>/dev/null || true
+			fi
+			if [ "${name}" = "adsp" ]; then
+				adsp_up=1
+			elif [ "${name}" = "modem" ]; then
+				modem_started=1
+			fi
 		fi
-		adsp_up=1
-	fi
+	done
 done
 
 w=0
 while [ "${w}" -lt 20 ]; do
 	adsp_ok=0
+	modem_ok=0
 	for r in /sys/class/remoteproc/remoteproc*; do
 		[ -r "${r}/name" ] || continue
-		if [ "$(cat "${r}/name")" = "adsp" ] && [ "$(cat "${r}/state")" = "running" ]; then
-			adsp_ok=1
-		fi
+		n="$(cat "${r}/name")"
+		s="$(cat "${r}/state")"
+		[ "${n}" = "adsp" ] && [ "${s}" = "running" ] && adsp_ok=1
+		[ "${n}" = "modem" ] && [ "${s}" = "running" ] && modem_ok=1
 	done
-	[ "${adsp_ok}" = "1" ] && break
+	[ "${adsp_ok}" = "1" ] && { [ "${modem_started}" = "0" ] || [ "${modem_ok}" = "1" ]; } && break
 	sleep 0.5
 	w=$((w + 1))
 done
+
+if [ "${modem_started}" = "1" ]; then
+	w=0
+	while [ "${w}" -lt 20 ] && [ ! -d /sys/class/net/rmnet_ipa0 ]; do
+		sleep 0.5
+		w=$((w + 1))
+	done
+	if [ -d /sys/class/net/rmnet_ipa0 ]; then
+		ip link set dev rmnet_ipa0 up 2>/dev/null || true
+	fi
+fi
 
 # Ensure PMIC GLINK, UCSI, and Type-C altmode modules are loaded once ADSP is up.
 modprobe qcom_pmic_glink >/dev/null 2>&1 || true

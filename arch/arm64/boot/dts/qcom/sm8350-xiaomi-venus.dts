@@ -11,9 +11,12 @@
  *   - Early-boot console (simple-framebuffer + uart2), USB 2.0 peripheral
  *     gadget console at a600000.dwc3 (ttyGS0 + usb0), UFS storage, PMIC keys,
  *     PMK8350 SDAM2 reboot-mode, ramoops, and RPMh regulator rails.
- *   - Display panel driver, touchscreen, WLAN/BT, audio, modem, GPS, cameras,
+ *   - Display panel driver, touchscreen, WLAN/BT, audio, cameras,
  *     and sensors remain disabled or omitted until individually enabled and
  *     measured on hardware.
+ *   - Modem (MPSS remoteproc + IPA + RMTFS) is enabled for QRTR/QMI LOC GNSS
+ *     (stock live.dts / dtbo_b[31] expose no separate GNSS regulator, LNA GPIO,
+ *     UART, or "location" GLINK edge; RF/eLNA is managed by MPSS).
  */
 
 /dts-v1/;
@@ -227,6 +230,15 @@
 		no-map;
 	};
 
+	rmtfs_mem: memory@9f000000 {
+		compatible = "qcom,rmtfs-mem";
+		reg = <0x0 0x9f000000 0x0 0x300000>;
+		no-map;
+
+		qcom,client-id = <1>;
+		qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
+	};
+
 	hyp_reserved_mem: memory@d6000000 {
 		reg = <0x0 0xd6000000 0x0 0x800000>;
 		no-map;
@@ -261,6 +273,21 @@
 
 &adsp {
 	firmware-name = "qcom/sm8350/adsp.mdt";
+	status = "okay";
+};
+
+&ipa {
+	firmware-name = "qcom/sm8350/ipa_fws.mdt";
+	status = "okay";
+};
+
+/*
+ * GNSS uses MPSS QMI_LOC over QRTR (IPCRTR on the "modem" glink-edge);
+ * stock live.dts / dtbo_b[31] define no separate GNSS regulator, eLNA GPIO,
+ * UART, or "location" glink-edge.
+ */
+&mpss {
+	firmware-name = "qcom/sm8350/modem.mdt";
 	status = "okay";
 };
 
