@@ -317,3 +317,17 @@ Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0
   - `0` panic, `NULL` dereference, `pil_reloc`, or `arm-smmu` `Unhandled context fault` errors in `dmesg`.
   - `/run/adsp-usb-recover.log`: `venus-adsp-usb-recover: a600000.usb state=configured`; `/sys/class/udc/a600000.usb/state` = `configured`; USB SSH `172.16.42.1` (`1d6b:0104`) stayed operational.
   - Note: the 2026-12-13 23:05 owner photo (`adsp-pil-panic-2026-12-13.jpg`) shows early boot log output without a readable panic or stack trace and does not establish an ADSP PAS panic.
+
+## SLPI, FastRPC, AW8697 Haptics, Goodix Fingerprint & IR Blaster (`M2011K2G`, `7.3.8-g1b13d737dcde`, `2026-12-14`, Issue `#70`)
+
+Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0c40c4dcd6`) running integrated `main` (`7.3.8-g1b13d737dcde`, commit `1b13d737d`, `2026-12-14`):
+
+- **SLPI & FastRPC:**
+  - Reserved memory `pil_slpi_region@89a00000` (`48,128` KiB); `remoteproc1` (`5c00000.remoteproc-ml`, `slpi`) booted `qcom/sm8350/slpi.mdt` (`8,700` B) to **`running`**.
+  - `/dev/fastrpc-sdsp` (`10, 260`) registered (`compute-cb@1..3` in IOMMU groups `22..24`); `qrtr-lookup` confirmed **`400  1  0  9  16  Snapdragon Sensor Core service`** on node `9`. (`hexagonrpcd` and `iio-sensor-proxy`/`ssccli` are not installed on the rootfs, so userspace IMU/ALS streaming remains untested.)
+- **AW8697 haptics (`998000.i2c-ml`, `0-005a`):**
+  - `aw8695-haptics` bound `/dev/input/event5`; `EVIOCSFF` + `200 ms` `FF_RUMBLE` (`0x8000`) + `EVIOCRMFF` succeeded cleanly (`998000.i2c-ml` `GICv3 639` IRQ incremented `711 -> 823`, `+112`; physical vibration feel unconfirmed unattended).
+- **Goodix GF3626 fingerprint:**
+  - `goodix_fp fingerprint: probed (irq=194, firmware=goodixfp)` registered `/dev/goodix_fp` (`10, 258`), `uinput-goodix` (`input4`), `/dev/tee0`, and `/dev/teepriv0` (physical finger enrollment/auth untested).
+- **IR blaster (`984000.spi-ml`, `spi0.0`):**
+  - `ir-spi` registered `rc0` and `/dev/lirc0` (`237, 0`); `ir-ctl -d /dev/lirc0 --features` reported raw IR TX, scancode encoder, carrier, and duty-cycle support, and `ir-ctl -d /dev/lirc0 -S nec:0x10ef00ff` transmitted without error.
