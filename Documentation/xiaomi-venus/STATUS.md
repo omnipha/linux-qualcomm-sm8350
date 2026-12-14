@@ -30,7 +30,7 @@ Measured on `M2011K2G` (`1` unit, `VMWARE006`), kernel `7.3.8-gd53cfe8a396f` (co
 |---|---|---|---|
 | ✅ | Display, backlight | Native `msm` DPU/DSI (`card1-DSI-1`, `38_08_0a`, `1440×3200 @ 120 Hz` DSC 1.1, upright `keel`/`deck`, `0` SMMU/underrun errs) & `ae94000.dsi.0` DBV `0..2047` (`7.3.8-g75d66d1538fd`, `2026-12-13`) | `60 Hz` / `90 Hz` mode switching & panel power-off/suspend untested |
 | 🟡 | Keys | `pmic_pwrkey`, `pmic_resin`, `gpio-keys` registered (`7.3.8-gd53cfe8a396f`, `2026-12-13`) | Physical keypress events untested |
-| ⚪ | Touch | Not measured | ST FTS SPI ([issue #65](https://github.com/omnipha/linux-qualcomm-sm8350/issues/65)) |
+| 🟡 | Touch | `stmfts_spi` `spi0.0` probed (`chip_id 0x3639`, `fw 0x0083`, `cfg 0x0047`, `7 MHz`), `event2` `0..1439×0..3199`, IRQ `148` (`7.3.8-gbd43d5fc456f`, `2026-12-13`) | Live `evtest` finger touch/IRQ capture pending physical screen tap ([issue #65](https://github.com/omnipha/linux-qualcomm-sm8350/issues/65)) |
 | ✅ | GPU | Adreno 660, GMU `v3.1.8`, `freedreno` `FD660` GLES 3.2 (`909.4 FPS` Julia / `99.9 FPS` `es2gears_wayland`, `keel`), devfreq `315–840 MHz` (`7.3.8-g0f3fe922d8c7`, `2026-12-13`) | Vulkan ICD (`mesa-vulkan-drivers`) not installed |
 
 ## 📡 Connectivity

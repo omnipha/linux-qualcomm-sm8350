@@ -202,6 +202,22 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tbias-pull-up;
 \t\t\t\tphandle = <0x7c0>;
 \t\t\t};
+
+\t\t\tqup-spi11-ml-state {
+\t\t\t\tpins = "gpio48", "gpio49", "gpio50", "gpio51";
+\t\t\t\tfunction = "qup11";
+\t\t\t\tdrive-strength = <6>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x771>;
+\t\t\t};
+
+\t\t\tts-active-ml-state {
+\t\t\t\tpins = "gpio22", "gpio23";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <8>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x772>;
+\t\t\t};
 """
 
     def _tlmm(blk: str) -> str:
@@ -371,6 +387,36 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\tphandle = <0x74d>;
 \t};
 
+\t\ttouch-avdd-regulator {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "touch_avdd";
+\t\tregulator-min-microvolt = <3300000>;
+\t\tregulator-max-microvolt = <3300000>;
+\t\tgpio = <0x90 132 0>;
+\t\tenable-active-high;
+\t\tphandle = <0x770>;
+\t};
+
+\topp-table-qup100mhz {
+\t\tcompatible = "operating-points-v2";
+\t\tphandle = <0x709>;
+
+\t\topp-50000000 {
+\t\t\topp-hz = /bits/ 64 <50000000>;
+\t\t\trequired-opps = <0x707>;
+\t\t};
+
+\t\topp-75000000 {
+\t\t\topp-hz = /bits/ 64 <75000000>;
+\t\t\trequired-opps = <0x708>;
+\t\t};
+
+\t\topp-100000000 {
+\t\t\topp-hz = /bits/ 64 <100000000>;
+\t\t\trequired-opps = <0x704>;
+\t\t};
+\t};
+
 """
     dts = insert_before_node(dts, "/soc", top_vph)
 
@@ -394,8 +440,8 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tphandle = <0x703>;
 
 \t\t\t\t\topp1 { opp-level = <16>; };
-\t\t\t\t\topp2 { opp-level = <48>; };
-\t\t\t\t\topp3 { opp-level = <64>; };
+\t\t\t\t\topp2 { opp-level = <48>; phandle = <0x707>; };
+\t\t\t\t\topp3 { opp-level = <64>; phandle = <0x708>; };
 \t\t\t\t\topp4 { opp-level = <128>; phandle = <0x704>; };
 \t\t\t\t\topp5 { opp-level = <192>; phandle = <0x705>; };
 \t\t\t\t\topp6 { opp-level = <256>; phandle = <0x706>; };
@@ -536,6 +582,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tphandle = <0x71d>;
 \t\t\t\t};
 
+\t\t\t\tldo2 {
+\t\t\t\t\tregulator-name = "vreg_l2c_1p8";
+\t\t\t\t\tregulator-min-microvolt = <1800000>;
+\t\t\t\t\tregulator-max-microvolt = <1800000>;
+\t\t\t\t\tregulator-initial-mode = <3>;
+\t\t\t\t\tphandle = <0x71e>;
+\t\t\t\t};
+
 \t\t\t\tldo12 {
 \t\t\t\t\tregulator-name = "vreg_l12c_1p8";
 \t\t\t\t\tregulator-min-microvolt = <1800000>;
@@ -602,6 +656,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         "/soc/qcom,ife2",
         "/soc/qcom,ife-lite0",
         "/soc/qcom,ife-lite1",
+        "/soc/spi@a8c000",
     ]:
         try:
             dts = replace_node_body(dts, disable_path, _stub_disabled)
@@ -1171,6 +1226,38 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\tranges;
 \t\t\tstatus = "okay";
 
+\t\t\tspi-ml@a8c000 {
+\t\t\t\tcompatible = "qcom,geni-spi";
+\t\t\t\treg = <0xa8c000 0x4000>;
+\t\t\t\tclock-names = "se";
+\t\t\t\tclocks = <0x2e 101>;
+\t\t\t\tpinctrl-names = "default";
+\t\t\t\tpinctrl-0 = <0x771>;
+\t\t\t\tinterrupts = <0 356 4>;
+\t\t\t\tpower-domains = <0x702 0>;
+\t\t\t\toperating-points-v2 = <0x709>;
+\t\t\t\tdmas = <0x7c1 0 3 1 0x7c1 1 3 1>;
+\t\t\t\tdma-names = "tx", "rx";
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\ttouchscreen@0 {
+\t\t\t\t\tcompatible = "st,ftm5-spi";
+\t\t\t\t\treg = <0>;
+\t\t\t\t\tspi-max-frequency = <7000000>;
+\t\t\t\t\tinterrupt-parent = <0x90>;
+\t\t\t\t\tinterrupts = <23 8>;
+\t\t\t\t\treset-gpios = <0x90 22 1>;
+\t\t\t\t\tvdd-supply = <0x71e>;
+\t\t\t\t\tavdd-supply = <0x770>;
+\t\t\t\t\ttouchscreen-size-x = <1440>;
+\t\t\t\t\ttouchscreen-size-y = <3200>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x772>;
+\t\t\t\t};
+\t\t\t};
+
 \t\t\ti2c-ml@a94000 {
 \t\t\t\tcompatible = "qcom,geni-i2c";
 \t\t\t\treg = <0xa94000 0x4000>;
@@ -1499,14 +1586,15 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
     # 12. Pre-disable dtbo_b[31] camera gpio-regulator@0..3 (their vin-supply points
     #     to downstream stock rpmh-regulator-bobc1 / rpmh-regulator-smpb12 which have
     #     no mainline driver, leaving 0..3.gpio-regulator permanently deferred), and
-    #     pre-disable stock dtbo_b[31] display_gpio_regulator@1 / display_panel_vddd
-    #     so our mainline panel regulators own GPIO 12 and GPIO 83 exclusively.
+    #     pre-disable stock dtbo_b[31] display_gpio_regulator@1 / display_panel_vddd /
+    #     touch_avddsource_vreg so our mainline regulators own GPIO 12, 83, and 132.
     gpio_reg_stubs = "".join(
         f'\n\t\tgpio-regulator@{idx} {{\n\t\t\tstatus = "disabled";\n\t\t}};\n'
         for idx in range(4)
     ) + (
         '\n\t\tdisplay_gpio_regulator@1 {\n\t\t\tstatus = "disabled";\n\t\t};\n'
         '\n\t\tdisplay_panel_vddd {\n\t\t\tstatus = "disabled";\n\t\t};\n'
+        '\n\t\ttouch_avddsource_vreg {\n\t\t\tstatus = "disabled";\n\t\t};\n'
         '\n\t\tqcom,dsi-display-primary {\n\t\t\tstatus = "disabled";\n\t\t};\n'
     )
     dts = replace_node_body(
