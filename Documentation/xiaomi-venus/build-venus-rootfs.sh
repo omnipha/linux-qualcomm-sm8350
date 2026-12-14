@@ -239,7 +239,10 @@ verify_rootfs_contract() {
 			die "forbidden upstream package installed: ${forbidden}"
 		fi
 	done
-	for required in keel deck deck-common deck-mobile-tweaks deck-plugins rudder rudder-common openssh-server systemd seatd sudo kbd; do
+	for required in \
+		keel deck deck-common deck-mobile-tweaks deck-plugins rudder rudder-common \
+		openssh-server systemd seatd sudo kbd \
+		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy; do
 		grep -q "^${required}	" "${PKG_LIST}" || die "required package missing: ${required}"
 	done
 	for bin in \
@@ -249,6 +252,11 @@ verify_rootfs_contract() {
 		usr/bin/rudder \
 		usr/bin/chvt \
 		usr/bin/sudo \
+		usr/bin/vulkaninfo \
+		usr/bin/hexagonrpcd \
+		usr/libexec/hexagonrpc/hexagonrpcd \
+		usr/bin/monitor-sensor \
+		usr/libexec/iio-sensor-proxy \
 		sbin/init \
 		sbin/reboot-bootloader \
 		usr/local/sbin/venus-early-setup \
@@ -261,6 +269,22 @@ verify_rootfs_contract() {
 		usr/local/sbin/gadget-setup.sh; do
 		sudo -n test -x "${root}/${bin}" || die "missing executable in rootfs: /${bin}"
 	done
+	sudo -n test -s "${root}/usr/share/vulkan/icd.d/freedreno_icd.json" || die "missing freedreno Vulkan ICD JSON"
+	sudo -n test -s "${root}/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so" || die "missing freedreno Vulkan ICD library"
+	sudo -n test -f "${root}/usr/lib/systemd/system/hexagonrpcd.service" || die "missing hexagonrpcd.service"
+	sudo -n test -f "${root}/usr/lib/systemd/system/iio-sensor-proxy.service" || die "missing iio-sensor-proxy.service"
+	sudo -n test -f "${root}/etc/systemd/system/hexagonrpcd.service.d/override.conf" || die "missing hexagonrpcd.service.d/override.conf"
+	sudo -n test -L "${root}/etc/systemd/system/default.target.wants/hexagonrpcd.service" || die "hexagonrpcd.service not enabled in default.target.wants"
+	sudo -n test -d "${root}/var/lib/venus/sensors" || die "missing /var/lib/venus/sensors"
+	while IFS= read -r link; do
+		local target
+		target="$(sudo -n readlink "${link}")"
+		case "${target}" in
+			/dev/null) ;;
+			/*) sudo -n test -e "${root}${target}" || die "broken systemd wants symlink: ${link#${root}} -> ${target}" ;;
+			*) sudo -n test -e "$(dirname "${link}")/${target}" || die "broken systemd wants symlink: ${link#${root}} -> ${target}" ;;
+		esac
+	done < <(sudo -n find "${root}/etc/systemd/system" -path '*.wants/*' -type l)
 	sudo -n test -s "${root}/root/.ssh/authorized_keys" || die "missing /root/.ssh/authorized_keys"
 	sudo -n test -s "${root}/home/${OMNIPHA_USER}/.ssh/authorized_keys" || die "missing /home/${OMNIPHA_USER}/.ssh/authorized_keys"
 	sudo -n test -f "${root}/etc/sudoers.d/90-${OMNIPHA_USER}" || die "missing sudoers drop-in"
@@ -289,9 +313,9 @@ main() {
 		sudo openssh-server ca-certificates curl nano less procps psmisc iproute2 e2fsprogs gdisk dosfstools parted python3 libglib2.0-bin libcap2-bin kmod kbd
 		seatd polkitd upower gnome-session-bin gnome-session-common gnome-settings-daemon librsvg2-common gnome-backgrounds desktop-file-utils
 		libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gsettings-desktop-schemas mutter-common feedbackd
-		gnome-console libgl1-mesa-dri libegl-mesa0 libgbm1 libgles2 mesa-utils-bin libinput-bin libinput-tools evtest grim slurp wlr-randr
+		gnome-console libgl1-mesa-dri libegl-mesa0 libgbm1 libgles2 mesa-utils-bin mesa-vulkan-drivers vulkan-tools libinput-bin libinput-tools evtest grim slurp wlr-randr
 		network-manager wpasupplicant iw wireless-regdb bluez rfkill systemd-timesyncd
-		rmtfs tqftpserv qrtr-tools libqmi-utils modemmanager gnss-share
+		rmtfs tqftpserv qrtr-tools libqmi-utils modemmanager gnss-share hexagonrpcd iio-sensor-proxy
 		alsa-utils i2c-tools v4l-utils
 		fonts-dejavu-core fonts-lato fonts-noto-core adwaita-icon-theme hunspell-en-us
 	)

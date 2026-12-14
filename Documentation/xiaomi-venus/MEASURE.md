@@ -39,7 +39,7 @@ git rev-parse --short HEAD
 
 3. **Optional full Debian rootfs rebuild (needed if flashing `userdata`):**
 
-   Builds `out/rootfs-venus/venus-rootfs.simg` with matching `/lib/modules/<krel>`, updated [`venus-remoteproc-init`](venus-remoteproc-init), [`venus-rootfs-sync`](venus-rootfs-sync), UCM2 profiles, `modemmanager`, and `gnss-share`:
+   Builds `out/rootfs-venus/venus-rootfs.simg` with matching `/lib/modules/<krel>`, updated [`venus-remoteproc-init`](venus-remoteproc-init), [`venus-rootfs-sync`](venus-rootfs-sync), UCM2 profiles, `modemmanager`, `gnss-share`, `mesa-vulkan-drivers`, `vulkan-tools`, `hexagonrpcd`, and `iio-sensor-proxy`:
 
    ```sh
    ./Documentation/xiaomi-venus/build-venus-rootfs.sh \
@@ -115,7 +115,7 @@ Notes on `dtbo_b`, `vbmeta_b`, and optional `userdata`:
   Wait ~10–15 s for `1d6b:0104` (`rndis_host` + `cdc_acm`) to enumerate on the host (if ADSP starts on boot, [`venus-adsp-usb-recover.sh`](venus-adsp-usb-recover.sh) automatically rebinds `a600000.usb` after ~4 s, causing a brief ~5 s USB reconnect).
 
   > [!NOTE]
-  > If you skipped flashing `userdata` and booted `1ee540728` onto an older Debian rootfs, sync `/lib/modules/$(uname -r)` and [`venus-rootfs-sync`](venus-rootfs-sync) over SSH before running the `=m` module checks below:
+  > If you skipped flashing `userdata` and booted `1ee540728` onto an older Debian rootfs, install any newly staged userspace tools (`apt-get update && apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy`) and sync `/lib/modules/$(uname -r)` and [`venus-rootfs-sync`](venus-rootfs-sync) over SSH before running the `=m` module, Vulkan, and sensor checks below:
   >
   > ```sh
   > # On host:
@@ -362,7 +362,18 @@ ir-ctl -d /dev/lirc0 --features
 ir-ctl -d /dev/lirc0 -S nec:0x10ef00ff
 ```
 
-Note: live IMU/ALS/proximity streaming over QRTR (`svc=400`) additionally requires `hexagonrpcd` (serving `socinfo`/registry over `/dev/fastrpc-sdsp`) and `iio-sensor-proxy`/`ssccli` if installed on the rootfs.
+# 5. SLPI HexagonRPC + sensor streaming over QRTR svc=400 (#101):
+ls -la /dev/fastrpc-sdsp /var/lib/venus/sensors/
+systemctl status hexagonrpcd --no-pager
+journalctl -b 0 -u hexagonrpcd --no-pager -n 40
+qrtr-lookup | grep -iE '400|sensor|ssc' || qrtr-lookup
+systemctl status iio-sensor-proxy --no-pager || true
+timeout 10 monitor-sensor || true
+```
+
+Note on sensor userspace (`#101`):
+- `hexagonrpcd.service` is configured via `/etc/systemd/system/hexagonrpcd.service.d/override.conf` to run `/usr/bin/hexagonrpcd` with `hexagonrpcd_device=/dev/fastrpc-sdsp`, `hexagonrpcd_dsp=sdsp`, and `hexagonrpcd_fw_dir=/var/lib/venus/sensors/` after `venus-remoteproc.service`. If `journalctl -u hexagonrpcd` shows SLPI requesting sensor registry/config files under `/var/lib/venus/sensors/sensors/`, note the missing paths for follow-up staging.
+- Debian `trixie` `iio-sensor-proxy` (`3.7-3`) is compiled without `libssc` (`iio-sensor-proxy` in `trixie` only binds kernel IIO/hwmon/input drivers). If `monitor-sensor` reports no sensors over QRTR `svc=400`, confirm whether `svc=400` responds directly over `AF_QIPCRTR` or install a `libssc`-enabled `iio-sensor-proxy` / `ssccli` build to capture live IMU/ALS streaming samples.
 
 ---
 
@@ -510,6 +521,27 @@ grep -E 'nxp-nci|884000|87' /proc/interrupts
 ```
 
 If `nfctool` is installed and a physical NFC tag is available, test tag polling with `nfctool -d nfc0 -p`.
+
+---
+
+### 3.11 `#66` / `#101` — Adreno 660 Vulkan (`freedreno` `FD660` / Turnip)
+
+Verify the staged Freedreno Vulkan ICD (`mesa-vulkan-drivers`) and `vulkan-tools` (`vulkaninfo`, `vkcube`) on `3d00000.gpu` / `renderD128`:
+
+```sh
+ls -la /usr/share/vulkan/icd.d/freedreno_icd.json /usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so
+vulkaninfo --summary
+
+# Scripted Vulkan device / extension / queue check (must report Adreno 660 / FD660, not llvmpipe):
+vulkaninfo | grep -E 'apiVersion|driverVersion|driverID|driverName|driverInfo|deviceName|deviceType|VK_KHR_wayland_surface'
+
+# Wayland Vulkan smoke test inside the live keel session (30 frames):
+su - user -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 timeout 15 vkcube --wsi wayland --c 30'
+
+# Confirm zero GPU hangs / SMMU context faults and check devfreq activity:
+dmesg | tail -n 30 | grep -iE 'kgsl|adreno|gmu|3d00000|arm-smmu|Unhandled context fault'
+cat /sys/class/devfreq/3d00000.gpu/trans_stat
+```
 
 ---
 

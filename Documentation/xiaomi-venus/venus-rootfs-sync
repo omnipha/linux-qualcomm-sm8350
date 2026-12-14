@@ -105,7 +105,8 @@ install -d -m 0755 \
 	"${ROOT}/etc/systemd/system.conf.d" \
 	"${ROOT}/etc/systemd/timesyncd.conf.d" \
 	"${ROOT}/etc/systemd/user.conf.d" \
-	"${ROOT}/var/lib/systemd/linger"
+	"${ROOT}/var/lib/systemd/linger" \
+	"${ROOT}/var/lib/venus/sensors"
 
 cat > "${ROOT}/etc/modprobe.d/venus-remoteproc.conf" <<'EOF'
 # Prevent udev coldplug from auto-booting ADSP/MPSS before USB gadget, SSH,
@@ -411,10 +412,12 @@ chmod 0644 "${ROOT}/etc/ssh/sshd_config.d/99-venus-ssh.conf"
 if [ -d "${ROOT}/etc/systemd/system" ]; then
 	install -d -m 0755 \
 		"${ROOT}/etc/systemd/system/multi-user.target.wants" \
+		"${ROOT}/etc/systemd/system/default.target.wants" \
 		"${ROOT}/etc/systemd/system/graphical.target.wants" \
 		"${ROOT}/etc/systemd/system/sysinit.target.wants" \
 		"${ROOT}/etc/systemd/system/ssh.service.d" \
 		"${ROOT}/etc/systemd/system/rmtfs.service.d" \
+		"${ROOT}/etc/systemd/system/hexagonrpcd.service.d" \
 		"${ROOT}/etc/systemd/system/deck.service.d"
 
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/systemd-firstboot.service"
@@ -424,6 +427,7 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/hibernate.target"
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/hybrid-sleep.target"
 	rm -f "${ROOT}/etc/systemd/system/getty.target.wants/getty@tty1.service"
+	rm -f "${ROOT}/etc/systemd/system/hexagonrpcd.service"
 
 	cat > "${ROOT}/etc/systemd/system/ssh.service.d/10-runtime-dir.conf" <<'EOF'
 [Service]
@@ -552,6 +556,25 @@ EOF
 	chmod 0644 "${ROOT}/etc/systemd/system/venus-bt-init.service"
 	ln -sf ../venus-bt-init.service \
 		"${ROOT}/etc/systemd/system/multi-user.target.wants/venus-bt-init.service"
+
+	cat > "${ROOT}/etc/systemd/system/hexagonrpcd.service.d/override.conf" <<'EOF'
+[Unit]
+After=systemd-modules-load.service systemd-udev-trigger.service venus-early-setup.service venus-remoteproc.service
+Wants=venus-remoteproc.service
+
+[Service]
+Environment="hexagonrpcd_device=/dev/fastrpc-sdsp"
+Environment="hexagonrpcd_dsp=sdsp"
+Environment="hexagonrpcd_fw_dir=/var/lib/venus/sensors/"
+ExecStartPre=/bin/sh -c 'w=0; while [ ! -r /dev/fastrpc-sdsp ] && [ "$w" -lt 50 ]; do sleep 0.2; w=$((w + 1)); done'
+Restart=always
+RestartSec=2
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/hexagonrpcd.service.d/override.conf"
+	if [ -f "${ROOT}/usr/lib/systemd/system/hexagonrpcd.service" ]; then
+		ln -sf /usr/lib/systemd/system/hexagonrpcd.service \
+			"${ROOT}/etc/systemd/system/default.target.wants/hexagonrpcd.service"
+	fi
 
 	cat > "${ROOT}/etc/systemd/system/deck.service.d/10-venus-deps.conf" <<'EOF'
 [Unit]
