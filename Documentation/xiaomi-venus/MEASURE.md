@@ -385,12 +385,12 @@ Capture 5 raw frames from rear ultrawide `ov13b10` (`cci1_i2c1` `0x36` -> `msm_c
 ```sh
 # Adjust exact entity names/bus index if media-ctl -p shows a different I2C/CSID/VFE index:
 media-ctl -d /dev/media0 -r
-media-ctl -d /dev/media0 -l '"ov13b10 14-0036":0->"msm_csiphy3":0[1],"msm_csiphy3":1->"msm_csid0":0[1],"msm_csid0":1->"msm_vfe0_rdi0":0[1]'
-media-ctl -d /dev/media0 -V '"ov13b10 14-0036":0[fmt:SGRBG10_1X10/4208x3120 field:none]'
+media-ctl -d /dev/media0 -l '"ov13b10 7-0036":0->"msm_csiphy3":0[1],"msm_csiphy3":1->"msm_csid0":0[1],"msm_csid0":1->"msm_vfe0_rdi0":0[1]'
+media-ctl -d /dev/media0 -V '"ov13b10 7-0036":0[fmt:SGRBG10_1X10/4208x3120 field:none]'
 media-ctl -d /dev/media0 -V '"msm_csiphy3":0[fmt:SGRBG10_1X10/4208x3120 field:none]'
 media-ctl -d /dev/media0 -V '"msm_csid0":0[fmt:SGRBG10_1X10/4208x3120 field:none]'
 media-ctl -d /dev/media0 -V '"msm_vfe0_rdi0":0[fmt:SGRBG10_1X10/4208x3120 field:none]'
-v4l2-ctl -d /dev/video0 --set-fmt-video=width=4208,height=3120,pixelformat=pGAA
+v4l2-ctl -d /dev/video0 --set-fmt-video=width=4208,height=3120,pixelformat=pgAA
 v4l2-ctl -d /dev/video0 --stream-mmap=4 --stream-count=5 --stream-to=/tmp/ov13b10.raw
 ls -lh /tmp/ov13b10.raw
 dmesg | tail -n 30 | grep -iE 'camss|csiphy|csid|vfe|ov13b10|arm-smmu'

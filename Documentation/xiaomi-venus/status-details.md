@@ -331,3 +331,16 @@ Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0
   - `goodix_fp fingerprint: probed (irq=194, firmware=goodixfp)` registered `/dev/goodix_fp` (`10, 258`), `uinput-goodix` (`input4`), `/dev/tee0`, and `/dev/teepriv0` (physical finger enrollment/auth untested).
 - **IR blaster (`984000.spi-ml`, `spi0.0`):**
   - `ir-spi` registered `rc0` and `/dev/lirc0` (`237, 0`); `ir-ctl -d /dev/lirc0 --features` reported raw IR TX, scancode encoder, carrier, and duty-cycle support, and `ir-ctl -d /dev/lirc0 -S nec:0x10ef00ff` transmitted without error.
+
+## Camera Subsystem, PM8008 & OV13B10 Raw Capture (`M2011K2G`, `7.3.8-g1b13d737dcde`, `2026-12-14`, Issue `#71`)
+
+Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0c40c4dcd6`) running integrated `main` (`7.3.8-g1b13d737dcde`, commit `1b13d737d`, `2026-12-14`):
+
+- **CAMCC, PM8008, CCI & CAMSS topology:**
+  - `pm8008i_l1..l7`, `camera_front_vdig_ldo`, `camera_front_vana_ldo`, `camera_macro_vana_ldo`, and `camera_wide_vana_ldo` registered in `/sys/class/regulator/`.
+  - `cci0`/`cci1` registered `i2c-4..7` (`Qualcomm-CCI`); `ac6a000.isp-ml` (`qcom-camss`) bound `/dev/media0`, `/dev/video0..16`, and `/dev/v4l-subdev0..28`.
+  - `ov13b10 7-0036` (`cci1_i2c1` `0x36` -> `i2c-7` `UU`) bound `msm_csiphy3:0` (`SGRBG10_1X10/4208x3120`).
+- **OV13B10 5-frame raw capture & open items:**
+  - Linked `ov13b10 7-0036:0 -> msm_csiphy3:0 -> msm_csiphy3:1 -> msm_csid0:0 -> msm_csid0:1 -> msm_vfe0_rdi0:0` (`SGRBG10_1X10/4208x3120`) and streamed `/dev/video0` with `pixelformat=pgAA` (`10-bit Bayer GRGR/BGBG Packed`; `pGAA` is `GBGB/RGRG` and returns `-EPIPE`).
+  - `v4l2-ctl --stream-mmap=4 --stream-count=5 --stream-to=/tmp/ov13b10.raw` captured `5` frames (`79M`, first 16 bytes `100f0f0ffc10100f10ea101010102010`, `65,305 / 65,536` non-zero bytes in first 64 KiB) with `0` `arm-smmu` or `camss` errors.
+  - `/sys/class/leds/` was absent (`leds-qcom-flash` not probed); `S5KHMX`, `S5K5E9`, and `S5K3T2` remain deferred in DTS.

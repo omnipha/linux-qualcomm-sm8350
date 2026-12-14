@@ -46,7 +46,7 @@ Measured on `M2011K2G` (`1` unit, `VMWARE006`), kernel `7.3.8-gd53cfe8a396f` (co
 | | Area | State | Open |
 |---|---|---|---|
 | 🟡 | Audio | ADSP `running`, APR, Bolero/SWR, WCD9385, dual CS35L41 (`0x40`/`0x42`), ALSA `card 0 [X11]` (`MultiMedia1..3`) cold-boot verified (`7.3.8-g9da71355bab0-dirty`, `2026-12-14`) | Mic capture (`TX_TOP_CSR_SWR_CTRL` fix), acoustic speaker confirmation, `alsa-ucm-conf` ([issue #69](https://github.com/omnipha/linux-qualcomm-sm8350/issues/69)) |
-| ⚪ | Cameras | Not measured | CAMCC, CCI, CAMSS, PM8008 ([issue #71](https://github.com/omnipha/linux-qualcomm-sm8350/issues/71)) |
+| ✅ | Cameras | `camcc`, `pm8008i_l1..l7`, `cci0/1` (`i2c-4..7`), `camss` (`/dev/media0`, `video0..16`), `ov13b10 7-0036` 5 raw `4208×3120` `pgAA` frames captured (`7.3.8-g1b13d737dcde`, `2026-12-14`) | `leds-qcom-flash` `/sys/class/leds/` absent; `S5KHMX`/`S5K5E9`/`S5K3T2` deferred ([issue #71](https://github.com/omnipha/linux-qualcomm-sm8350/issues/71)) |
 | ✅ | Sensors, fingerprint | SLPI `running`, `/dev/fastrpc-sdsp`, QRTR `svc=400`; `aw8695-haptics` `FF_RUMBLE` (`998000.i2c-ml` IRQ `711 -> 823`); `/dev/goodix_fp` (`irq=194`); `ir-spi` `rc0` `/dev/lirc0` (`ir-ctl` TX OK) (`7.3.8-g1b13d737dcde`, `2026-12-14`) | `hexagonrpcd`/IMU streaming, physical feel/finger auth untested ([issue #70](https://github.com/omnipha/linux-qualcomm-sm8350/issues/70)) |
 | ⚪ | Battery, charger | Not measured | Fuel gauge, `qcom_battmgr`, wireless ([issue #63](https://github.com/omnipha/linux-qualcomm-sm8350/issues/63)) |
 
