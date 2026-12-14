@@ -2,8 +2,11 @@
 // Copyright (c) 2020, Linaro Limited
 
 #include <dt-bindings/sound/qcom,q6afe.h>
+#include <linux/interrupt.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/platform_device.h>
+#include <sound/cs35l41.h>
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
 #include <sound/pcm.h>
@@ -78,6 +81,9 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
+	struct snd_soc_dai *cdai;
+	unsigned int rx_slot[2];
+	int i, ret;
 
 	switch (cpu_dai->id) {
 	case PRIMARY_MI2S_RX:
@@ -102,7 +108,31 @@ static int sm8250_snd_startup(struct snd_pcm_substream *substream)
 			Q6AFE_LPASS_CLK_ID_TER_MI2S_IBIT,
 			MI2S_BCLK_RATE, SNDRV_PCM_STREAM_PLAYBACK);
 		snd_soc_dai_set_fmt(cpu_dai, fmt);
-		snd_soc_dai_set_fmt(codec_dai, codec_dai_fmt);
+		for_each_rtd_codec_dais(rtd, i, cdai) {
+			snd_soc_dai_set_fmt(cdai, codec_dai_fmt);
+			if (of_device_is_compatible(cdai->component->dev->of_node,
+						    "cirrus,cs35l41")) {
+				ret = snd_soc_component_set_sysclk(cdai->component,
+								   CS35L41_CLKID_SCLK,
+								   0, MI2S_BCLK_RATE,
+								   SND_SOC_CLOCK_IN);
+				if (ret)
+					return ret;
+				ret = snd_soc_dai_set_sysclk(cdai,
+							     CS35L41_CLKID_SCLK,
+							     MI2S_BCLK_RATE,
+							     SND_SOC_CLOCK_IN);
+				if (ret)
+					return ret;
+				rx_slot[0] = (i & 1) ? 1 : 0;
+				rx_slot[1] = (i & 1) ? 0 : 1;
+				ret = snd_soc_dai_set_channel_map(cdai, 0, NULL,
+								  ARRAY_SIZE(rx_slot),
+								  rx_slot);
+				if (ret)
+					return ret;
+			}
+		}
 		break;
 	case QUINARY_MI2S_RX:
 		codec_dai_fmt |= SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S;

@@ -11,6 +11,7 @@
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/init.h>
+#include <linux/iopoll.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
@@ -1203,7 +1204,7 @@ int cs35l41_probe(struct cs35l41_private *cs35l41, const struct cs35l41_hw_cfg *
 {
 	u32 regid, reg_revid, i, mtl_revid, int_status, chipid_match;
 	int irq_pol = 0;
-	int ret;
+	int ret, rc = 0;
 
 	if (hw_cfg) {
 		cs35l41->hw_cfg = *hw_cfg;
@@ -1250,10 +1251,15 @@ int cs35l41_probe(struct cs35l41_private *cs35l41, const struct cs35l41_hw_cfg *
 
 	usleep_range(2000, 2100);
 
-	ret = regmap_read_poll_timeout(cs35l41->regmap, CS35L41_IRQ1_STATUS4,
-				       int_status, int_status & CS35L41_OTP_BOOT_DONE,
-				       1000, 100000);
+	/* Retry transient I2C errors while the amp finishes coming out of reset. */
+	ret = read_poll_timeout(regmap_read, rc,
+				rc == 0 && (int_status & CS35L41_OTP_BOOT_DONE),
+				1000, 100000, false,
+				cs35l41->regmap, CS35L41_IRQ1_STATUS4,
+				&int_status);
 	if (ret) {
+		if (rc)
+			ret = rc;
 		dev_err_probe(cs35l41->dev, ret,
 			      "Failed waiting for OTP_BOOT_DONE\n");
 		goto err;

@@ -12,6 +12,7 @@
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
 #include <sound/tlv.h>
+#include <linux/of.h>
 #include <linux/of_clk.h>
 #include <linux/clk-provider.h>
 
@@ -286,6 +287,8 @@ struct tx_macro {
 	int dec_mode[NUM_DECIMATORS];
 	struct lpass_macro *pds;
 	bool bcs_clk_en;
+	bool sm8350_swr_ctrl;
+	unsigned long swr_mic_dec_mask;
 };
 #define to_tx_macro(_hw) container_of(_hw, struct tx_macro, hw)
 
@@ -1009,6 +1012,26 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 					0x01, 0x01);
 			tx->bcs_clk_en = true;
 		}
+		if (tx->sm8350_swr_ctrl &&
+		    (snd_soc_component_read(component,
+				CDC_TX_INP_MUX_ADC_MUXn_CFG1(decimator)) & SWR_MIC)) {
+			/* SM8350 Bolero v2.0 needs TX SWR_MIC enable and dividers */
+			set_bit(decimator, &tx->swr_mic_dec_mask);
+			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_CTRL,
+						      0x01, 0x01);
+			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_AMIC0_CTL,
+						      0x0E, 0x0C);
+			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_AMIC1_CTL,
+						      0x0E, 0x0C);
+			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_DMIC0_CTL,
+						      0x0E, 0x00);
+			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_DMIC1_CTL,
+						      0x0E, 0x00);
+			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_DMIC2_CTL,
+						      0x0E, 0x00);
+			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_DMIC3_CTL,
+						      0x0E, 0x00);
+		}
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
 		hpf_cut_off_freq =
@@ -1047,6 +1070,11 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 			}
 		}
 		cancel_delayed_work_sync(&tx->tx_mute_dwork[decimator].dwork);
+		if (tx->sm8350_swr_ctrl &&
+		    test_and_clear_bit(decimator, &tx->swr_mic_dec_mask) &&
+		    !tx->swr_mic_dec_mask)
+			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_CTRL,
+						      0x01, 0x00);
 		break;
 	case SND_SOC_DAPM_POST_PMD:
 		snd_soc_component_write_field(component, tx_vol_ctl_reg,
@@ -2313,6 +2341,8 @@ static int tx_macro_probe(struct platform_device *pdev)
 	dev_set_drvdata(dev, tx);
 
 	tx->dev = dev;
+	tx->sm8350_swr_ctrl = of_machine_is_compatible("qcom,sm8350") ||
+			      of_machine_is_compatible("qcom,lahaina");
 
 	/* Set active_decimator default value */
 	tx->active_decimator[TX_MACRO_AIF1_CAP] = -1;

@@ -45,7 +45,7 @@ Measured on `M2011K2G` (`1` unit, `VMWARE006`), kernel `7.3.8-gd53cfe8a396f` (co
 
 | | Area | State | Open |
 |---|---|---|---|
-| ⚪ | Audio | Not measured | ADSP, WCD938x, dual CS35L41 ([issue #69](https://github.com/omnipha/linux-qualcomm-sm8350/issues/69)) |
+| 🟡 | Audio | ADSP `running`, APR, Bolero/SWR, WCD9385, dual CS35L41 (`0x40`/`0x42`), ALSA `card 0 [X11]` (`MultiMedia1..3`) cold-boot verified (`7.3.8-g9da71355bab0-dirty`, `2026-12-14`) | Mic capture (`TX_TOP_CSR_SWR_CTRL` fix), acoustic speaker confirmation, `alsa-ucm-conf` ([issue #69](https://github.com/omnipha/linux-qualcomm-sm8350/issues/69)) |
 | ⚪ | Cameras | Not measured | CAMCC, CCI, CAMSS, PM8008 ([issue #71](https://github.com/omnipha/linux-qualcomm-sm8350/issues/71)) |
 | ⚪ | Sensors, fingerprint | Not measured | SLPI, Goodix, AW8697, ir-spi ([issue #70](https://github.com/omnipha/linux-qualcomm-sm8350/issues/70)) |
 | ⚪ | Battery, charger | Not measured | Fuel gauge, `qcom_battmgr`, wireless ([issue #63](https://github.com/omnipha/linux-qualcomm-sm8350/issues/63)) |
