@@ -32,6 +32,7 @@
 #define CDC_TX_TOP_CSR_TOP_CFG0		(0x0080)
 #define CDC_TX_TOP_CSR_ANC_CFG		(0x0084)
 #define CDC_TX_TOP_CSR_SWR_CTRL		(0x0088)
+#define CDC_TX_TOP_CSR_SWR_CTRL_EN_MASK	BIT(0)
 #define CDC_TX_TOP_CSR_FREQ_MCLK	(0x0090)
 #define CDC_TX_TOP_CSR_DEBUG_BUS	(0x0094)
 #define CDC_TX_TOP_CSR_DEBUG_EN		(0x0098)
@@ -48,11 +49,14 @@
 #define CDC_TX_TOP_CSR_SWR_DMIC3_CTL	(0x00CC)
 #define CDC_TX_TOP_CSR_SWR_AMIC0_CTL	(0x00D0)
 #define CDC_TX_TOP_CSR_SWR_AMIC1_CTL	(0x00D4)
+#define CDC_TX_SWR_AMIC_CLK_SEL_MASK	GENMASK(3, 1)
+#define CDC_TX_SWR_AMIC_CLK_DIV_16	0x0C
 #define CDC_TX_INP_MUX_ADC_MUXn_CFG0(n)	(0x0100 + 0x8 * n)
 #define CDC_TX_MACRO_SWR_MIC_MUX_SEL_MASK GENMASK(3, 0)
 #define CDC_TX_MACRO_DMIC_MUX_SEL_MASK GENMASK(7, 4)
 #define CDC_TX_INP_MUX_ADC_MUX0_CFG0	(0x0100)
 #define CDC_TX_INP_MUX_ADC_MUXn_CFG1(n)	(0x0104 + 0x8 * n)
+#define CDC_TX_ADC_MUX_SEL_MASK		GENMASK(1, 0)
 #define CDC_TX_INP_MUX_ADC_MUX0_CFG1	(0x0104)
 #define CDC_TX_INP_MUX_ADC_MUX1_CFG0	(0x0108)
 #define CDC_TX_INP_MUX_ADC_MUX1_CFG1	(0x010C)
@@ -1013,24 +1017,27 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 			tx->bcs_clk_en = true;
 		}
 		if (tx->sm8350_swr_ctrl &&
-		    (snd_soc_component_read(component,
-				CDC_TX_INP_MUX_ADC_MUXn_CFG1(decimator)) & SWR_MIC)) {
+		    ((snd_soc_component_read(component,
+				CDC_TX_INP_MUX_ADC_MUXn_CFG1(decimator)) &
+		      CDC_TX_ADC_MUX_SEL_MASK) == SWR_MIC)) {
+			int dmic;
+
 			/* SM8350 Bolero v2.0 needs TX SWR_MIC enable and dividers */
 			set_bit(decimator, &tx->swr_mic_dec_mask);
 			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_CTRL,
-						      0x01, 0x01);
+						      CDC_TX_TOP_CSR_SWR_CTRL_EN_MASK,
+						      CDC_TX_TOP_CSR_SWR_CTRL_EN_MASK);
 			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_AMIC0_CTL,
-						      0x0E, 0x0C);
+						      CDC_TX_SWR_AMIC_CLK_SEL_MASK,
+						      CDC_TX_SWR_AMIC_CLK_DIV_16);
 			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_AMIC1_CTL,
-						      0x0E, 0x0C);
-			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_DMIC0_CTL,
-						      0x0E, 0x00);
-			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_DMIC1_CTL,
-						      0x0E, 0x00);
-			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_DMIC2_CTL,
-						      0x0E, 0x00);
-			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_DMIC3_CTL,
-						      0x0E, 0x00);
+						      CDC_TX_SWR_AMIC_CLK_SEL_MASK,
+						      CDC_TX_SWR_AMIC_CLK_DIV_16);
+			for (dmic = 0; dmic < 4; dmic++)
+				snd_soc_component_update_bits(component,
+							      CDC_TX_TOP_CSR_SWR_DMICn_CTL(dmic),
+							      CDC_TX_SWR_DMIC_CLK_SEL_MASK,
+							      CDC_TX_SWR_MIC_CLK_DEFAULT);
 		}
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
@@ -1074,7 +1081,7 @@ static int tx_macro_enable_dec(struct snd_soc_dapm_widget *w,
 		    test_and_clear_bit(decimator, &tx->swr_mic_dec_mask) &&
 		    !tx->swr_mic_dec_mask)
 			snd_soc_component_update_bits(component, CDC_TX_TOP_CSR_SWR_CTRL,
-						      0x01, 0x00);
+						      CDC_TX_TOP_CSR_SWR_CTRL_EN_MASK, 0);
 		break;
 	case SND_SOC_DAPM_POST_PMD:
 		snd_soc_component_write_field(component, tx_vol_ctl_reg,
@@ -2318,8 +2325,12 @@ static int tx_macro_probe(struct platform_device *pdev)
 		goto err;
 	}
 
-	/* Update defaults for lpass sc7280 */
-	if (of_device_is_compatible(np, "qcom,sc7280-lpass-tx-macro")) {
+	tx->sm8350_swr_ctrl = of_machine_is_compatible("qcom,sm8350") ||
+			      of_machine_is_compatible("qcom,lahaina");
+
+	/* Update defaults for lpass sc7280 (not SM8350 Bolero v2.0) */
+	if (!tx->sm8350_swr_ctrl &&
+	    of_device_is_compatible(np, "qcom,sc7280-lpass-tx-macro")) {
 		for (reg = 0; reg < ARRAY_SIZE(tx_defaults); reg++) {
 			switch (tx_defaults[reg].reg) {
 			case CDC_TX_TOP_CSR_SWR_AMIC0_CTL:
@@ -2341,8 +2352,6 @@ static int tx_macro_probe(struct platform_device *pdev)
 	dev_set_drvdata(dev, tx);
 
 	tx->dev = dev;
-	tx->sm8350_swr_ctrl = of_machine_is_compatible("qcom,sm8350") ||
-			      of_machine_is_compatible("qcom,lahaina");
 
 	/* Set active_decimator default value */
 	tx->active_decimator[TX_MACRO_AIF1_CAP] = -1;

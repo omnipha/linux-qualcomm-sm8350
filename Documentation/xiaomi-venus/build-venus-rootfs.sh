@@ -316,7 +316,7 @@ main() {
 		gnome-console libgl1-mesa-dri libegl-mesa0 libgbm1 libgles2 mesa-utils-bin mesa-vulkan-drivers vulkan-tools libinput-bin libinput-tools evtest grim slurp wlr-randr
 		network-manager wpasupplicant iw wireless-regdb bluez rfkill systemd-timesyncd
 		rmtfs tqftpserv qrtr-tools libqmi-utils modemmanager gnss-share hexagonrpcd iio-sensor-proxy
-		alsa-utils i2c-tools v4l-utils
+		alsa-utils alsa-ucm-conf i2c-tools v4l-utils
 		fonts-dejavu-core fonts-lato fonts-noto-core adwaita-icon-theme hunspell-en-us
 	)
 	local pkg_csv
