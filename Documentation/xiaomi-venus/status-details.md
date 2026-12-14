@@ -351,3 +351,24 @@ Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0
 
 - **I2C & NFC registration:** `nxp-nci_i2c` bound `3-0028` (`884000.i2c-ml`, `i2c15`) and registered `/sys/class/nfc/nfc0` (`PF_NFC`, NFC Core `0.1`).
 - **NCI genetlink exercise (`NETLINK_GENERIC` `nfc` family `26`):** `NFC_CMD_DEV_UP` -> `NFC_CMD_GET_DEVICE` -> `NFC_CMD_DEV_DOWN` completed without error; `/proc/interrupts` incremented `msmgpio 87 Edge nxp-nci_i2c` `0 -> 6` (`+6`) and `GICv3 615 Level 884000.i2c-ml` `0 -> 24` (`+24`). Physical NFC tag polling (`nfctool -d nfc0 -p`) was not tested without a tag.
+
+## Battery, Fuel Gauge, Charger & PMK8350 VADC (`M2011K2G`, `7.3.8-g1b13d737dcde`, `2026-12-14`, Issue `#63`)
+
+Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0c40c4dcd6`) running integrated `main` (`7.3.8-g1b13d737dcde`, commit `1b13d737d`, `2026-12-14`):
+
+- **Power supplies & `upower`:**
+  - `/sys/class/power_supply/` exposed `qcom-battmgr-bat`, `qcom-battmgr-usb` (`ONLINE=1`, `VOLTAGE_NOW=5088000` uV, `CURRENT_NOW=281000` uA, `USB_TYPE=PD/PD_PPS`), `qcom-battmgr-wls` (`ONLINE=0`), and `ucsi-source-psy-pmic_glink.ucsi.01` (`ONLINE=1`, `USB_TYPE=C [PD] PD_PPS`).
+  - `upower -d` (`1.90.9`) reported `battery_qcom_battmgr_bat` (`present: yes`, `state: fully-charged`, `voltage: 4.422 V`, `percentage: 100%`, `temperature: 30000 degrees C`).
+  - Open quirks: `dmesg` logs `qcom_battmgr.pmic_glink_power_supply pmic_glink.power-supply.0: invalid payload length for 0x13 request: 132` and `power_supply qcom-battmgr-bat: driver failed to report 'time_to_full_avg' property: -110` on periodic polls; `upower` temperature scaling (`30000`) and Qi wireless pad / proprietary `idt9412.bin` charging remain untested.
+- **PMK8350 VADC (`iio:device0`, `c440000.qcom,spmi:qcom,pmk8350@0:adc-ml@3100`):**
+  - All `18` `in_*_input` channels read cleanly, including `pm8350_cam_flash_therm` (`27101`), `pm8350_hot_pocket_therm` (`-40960`), `pm8350_wide_rfc_therm` (`29099`), `pm8350b_rear_tof_therm` (`56638`), `pm8350b_usb_conn_therm` (`31543`), `pm8350b_wl_chg_therm` (`54678`), `pm8350b_vbat_sns` (`4422534` uV), `pm8350b_usb_in_v_div_16` (`5086496` uV), `pm8350_vph_pwr` (`4455621` uV), and `pm8350b_vph_pwr` (`4460682` uV).
+
+## Integrated `main` Partial Subsystem Re-Checks (`M2011K2G`, `7.3.8-g1b13d737dcde`, `2026-12-14`, Issue `#100`)
+
+Measured on `M2011K2G` (`7.3.8-g1b13d737dcde`, `boot_id` `70f6da84-2487-45d1-a819-bf0c40c4dcd6`, `deck.service` `active`, `card1-DSI-1` `connected` `1440x3200`, `a600000.usb` `configured`, `/run/boot-ok` present, `devices_deferred` = `6046000.replicator` + `6b06000.replicator` only):
+
+- **Touch (`#65`, PR `#78` open):** `stmfts_spi` enumerated on `spi1.0` (`a8c000.spi-ml`, `chip_id=0x3639`, `fw=0x0083`, `cfg=0x0047`, `3199x1439`, `event2`), `174: 771 ... msmgpio 23 Level spi1.0`, `ABS_X=1419`, `ABS_Y=2444`; live `evtest` finger tap capture remains pending.
+- **WLAN/BT (`#68`, PR `#79` open):** `ath11k_pci` (`wlp1s0`) scanned `30` BSSes; `hci0` `UP RUNNING` BT 5.2 + `btmgmt find` succeeded; WPA2/3 association, DHCP, SSH over WLAN, and `iperf3` remain pending AP credentials.
+- **Audio (`#69`/`#96`, PR `#80` open):** Installed `alsa-ucm-conf` (`1.2.14-1`) on `userdata`; `alsaucm -c hw:0` switching (`Speaker`/`Mic1`/`Headset`), `speaker-test` (`-20 dB`), and pre-`014518e88` `TX_MACRO` regmap (`088=0x01`, `0d0=0x0c`, `0d4=0x0c`; HPF decay `[-3549, 0]` `rms_ac=348.5`) verified. Built `468bd7143` (`014518e88`) and staged `7.3.8-g468bd714319e` modules + UCM2 onto `userdata`; `venus-reboot-fastboot` disconnected `usb 3-2` (`not attached`, `typec/port1-partner` present), blocking `fastboot flash` until physical USB re-plug.
+- **Modem (`#72`, PR `#83` open):** Staged `ipa_fws.*` from read-only `vendor_a` (`super`), `ipa 1e40000.ipa-ml` + `rmnet_ipa0 <UP,LOWER_UP>`, `remoteproc2` `modem` `running`, `rmtfs`/`tqftpserv`/`ModemManager` active, `mmcli -L` modem `0`, `66` QRTR services, `qmicli` DMS/NAS/UIM OK (`no-atr-received (3)` without SIM); `online` mode (`DeviceNotReady`), registration, and cellular data remain pending SIM.
+- **GNSS (`#73`, PR `#84` open):** `QMI_LOC` (`svc=16`, port `95`) active and direct `qmicli -d qrtr://0 --loc-get-operation-mode` returned `standalone`; `qmicli --loc-follow-nmea` received `0` frames indoors in `12 s` (`mmcli --location-enable-gps-nmea` `GeneralError`; `gnss-share.service` exited `1` with `unknown group geoclue` and `stm` `/dev/gnss0`).
