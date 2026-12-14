@@ -202,6 +202,54 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tbias-pull-up;
 \t\t\t\tphandle = <0x7c0>;
 \t\t\t};
+
+\t\t\tcci0-default-ml-state {
+\t\t\t\tpins = "gpio107", "gpio108", "gpio109", "gpio110";
+\t\t\t\tfunction = "cci_i2c";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x7c2>;
+\t\t\t};
+
+\t\t\tcci0-sleep-ml-state {
+\t\t\t\tpins = "gpio107", "gpio108", "gpio109", "gpio110";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-down;
+\t\t\t\tphandle = <0x7c3>;
+\t\t\t};
+
+\t\t\tcci1-default-ml-state {
+\t\t\t\tpins = "gpio111", "gpio112", "gpio113", "gpio114";
+\t\t\t\tfunction = "cci_i2c";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-up;
+\t\t\t\tphandle = <0x7c4>;
+\t\t\t};
+
+\t\t\tcci1-sleep-ml-state {
+\t\t\t\tpins = "gpio111", "gpio112", "gpio113", "gpio114";
+\t\t\t\tfunction = "gpio";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-pull-down;
+\t\t\t\tphandle = <0x7c5>;
+\t\t\t};
+
+\t\t\tcam-mclk3-default-ml-state {
+\t\t\t\tpins = "gpio103";
+\t\t\t\tfunction = "cam_mclk";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x7c6>;
+\t\t\t};
+
+\t\t\tcam-mclk5-default-ml-state {
+\t\t\t\tpins = "gpio105";
+\t\t\t\tfunction = "cam_mclk";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x7c7>;
+\t\t\t};
 """
 
     def _tlmm(blk: str) -> str:
@@ -302,6 +350,21 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t};"""
     dts = replace_node(dts, "/soc/qcom,gpucc@3d90000", gpucc_new)
 
+    # 7a1b. camcc@ad00000 (phandle 0x31): mainline qcom,sm8350-camcc.
+    camcc_new = """\t\tqcom,camcc@ad00000 {
+\t\t\tcompatible = "qcom,sm8350-camcc";
+\t\t\treg = <0xad00000 0x10000>;
+\t\t\tclocks = <0x701 0x00 0x3ba>;
+\t\t\tclock-names = "bi_tcxo", "sleep_clk";
+\t\t\tpower-domains = <0x702 6>;
+\t\t\trequired-opps = <0x704>;
+\t\t\t#clock-cells = <0x01>;
+\t\t\t#reset-cells = <0x01>;
+\t\t\t#power-domain-cells = <0x01>;
+\t\t\tphandle = <0x31>;
+\t\t};"""
+    dts = replace_node(dts, "/soc/qcom,camcc@ad00000", camcc_new)
+
     # 7a2. refgen-regulator@88e7000 (phandle 0xde): mainline qcom,sm8350-refgen-regulator.
     def _refgen(blk: str) -> str:
         blk = set_prop(
@@ -369,6 +432,54 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\tenable-active-high;
 \t\tregulator-boot-on;
 \t\tphandle = <0x74d>;
+\t};
+
+\tcamera-wide-vana-regulator {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "camera_wide_vana_ldo";
+\t\tregulator-min-microvolt = <2800000>;
+\t\tregulator-max-microvolt = <2800000>;
+\t\tstartup-delay-us = <135>;
+\t\tgpio = <0x90 12 0>;
+\t\tenable-active-high;
+\t\tvin-supply = <0x71c>;
+\t\tphandle = <0x7c8>;
+\t};
+
+\tcamera-front-vdig-regulator {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "camera_front_vdig_ldo";
+\t\tregulator-min-microvolt = <1050000>;
+\t\tregulator-max-microvolt = <1050000>;
+\t\tstartup-delay-us = <135>;
+\t\tgpio = <0x90 93 0>;
+\t\tenable-active-high;
+\t\tvin-supply = <0x70c>;
+\t\tphandle = <0x7c9>;
+\t};
+
+\tcamera-front-vana-regulator {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "camera_front_vana_ldo";
+\t\tregulator-min-microvolt = <2800000>;
+\t\tregulator-max-microvolt = <2800000>;
+\t\tstartup-delay-us = <135>;
+\t\tgpio = <0x90 66 0>;
+\t\tenable-active-high;
+\t\tvin-supply = <0x71c>;
+\t\tphandle = <0x7ca>;
+\t};
+
+\tcamera-macro-vana-regulator {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "camera_macro_vana_ldo";
+\t\tregulator-min-microvolt = <2800000>;
+\t\tregulator-max-microvolt = <2800000>;
+\t\tstartup-delay-us = <135>;
+\t\tgpio = <0x90 34 0>;
+\t\tenable-active-high;
+\t\tvin-supply = <0x71c>;
+\t\tphandle = <0x7cb>;
 \t};
 
 """
@@ -620,14 +731,16 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
         except KeyError:
             pass
 
-    # Disable stock i2c@a94000 without dropping child nodes referenced by
-    # dtbo_b[31] (fsa4480@42, pm8008i/j), and strip compatible so dtbo_b[31]
-    # status = "ok" cannot bind a duplicate geni-i2c driver alongside i2c-ml@a94000.
-    dts = replace_node_body(
-        dts,
-        "/soc/i2c@a94000",
-        lambda b: del_prop(set_prop(b, "status", '\t\t\tstatus = "disabled";'), "compatible"),
-    )
+    # Disable stock i2c@a94000 and stock cci0/cci1 without dropping child nodes
+    # referenced by dtbo_b[31] (fsa4480@42, pm8008i/j, cam-sensor0..3), and strip
+    # compatible so dtbo_b[31] status = "ok" cannot bind duplicate drivers
+    # alongside i2c-ml@a94000 / cci-ml@*.
+    for p in ("/soc/i2c@a94000", "/soc/qcom,cci0", "/soc/qcom,cci1"):
+        dts = replace_node_body(
+            dts,
+            p,
+            lambda b: del_prop(set_prop(b, "status", '\t\t\tstatus = "disabled";'), "compatible"),
+        )
 
     # Replace downstream /soc/qcom,pmic_glink with mainline SM8350 pmic-glink +
     # usb-c-connector wired to usb@a600000 (role-switch), phy-ml@88e8000
@@ -923,6 +1036,25 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t#thermal-sensor-cells = <0x00>;
 \t\t\t\t\tphandle = <0x75a>;
 \t\t\t\t};
+
+\t\t\t\tqcom,flash_led@ee00 {
+\t\t\t\t\tstatus = "disabled";
+\t\t\t\t};
+
+\t\t\t\tled-controller-ml@ee00 {
+\t\t\t\t\tcompatible = "qcom,pm8350c-flash-led", "qcom,spmi-flash-led";
+\t\t\t\t\treg = <0xee00>;
+\t\t\t\t\tstatus = "okay";
+
+\t\t\t\t\tled-0 {
+\t\t\t\t\t\tfunction = "flash";
+\t\t\t\t\t\tcolor = <0>;
+\t\t\t\t\t\tled-sources = <1>;
+\t\t\t\t\t\tled-max-microamp = <500000>;
+\t\t\t\t\t\tflash-max-microamp = <1500000>;
+\t\t\t\t\t\tflash-max-timeout-us = <1280000>;
+\t\t\t\t\t};
+\t\t\t\t};
 \t\t\t};
 
 \t\t\tqcom,pm8350b@3 {
@@ -1186,6 +1318,130 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t#size-cells = <0>;
 \t\t\t\tstatus = "okay";
 
+\t\t\t\tpmic@8 {
+\t\t\t\t\tcompatible = "qcom,pm8008";
+\t\t\t\t\treg = <0x08>;
+\t\t\t\t\treset-gpios = <0x90 33 1>;
+\t\t\t\t\tvdd-l1-l2-supply = <0x70c>;
+\t\t\t\t\tvdd-l3-l4-supply = <0x71c>;
+\t\t\t\t\tvdd-l5-supply = <0x71a>;
+\t\t\t\t\tvdd-l6-supply = <0x71c>;
+\t\t\t\t\tvdd-l7-supply = <0x71c>;
+
+\t\t\t\t\tregulators {
+\t\t\t\t\t\tldo1 {
+\t\t\t\t\t\t\tregulator-name = "pm8008i_l1";
+\t\t\t\t\t\t\tregulator-min-microvolt = <1000000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <1104000>;
+\t\t\t\t\t\t\tphandle = <0x7d0>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo2 {
+\t\t\t\t\t\t\tregulator-name = "pm8008i_l2";
+\t\t\t\t\t\t\tregulator-min-microvolt = <944000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <1200000>;
+\t\t\t\t\t\t\tphandle = <0x7d1>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo3 {
+\t\t\t\t\t\t\tregulator-name = "pm8008i_l3";
+\t\t\t\t\t\t\tregulator-min-microvolt = <2696000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <3000000>;
+\t\t\t\t\t\t\tphandle = <0x7d2>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo4 {
+\t\t\t\t\t\t\tregulator-name = "pm8008i_l4";
+\t\t\t\t\t\t\tregulator-min-microvolt = <2696000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <2904000>;
+\t\t\t\t\t\t\tphandle = <0x7d3>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo5 {
+\t\t\t\t\t\t\tregulator-name = "pm8008i_l5";
+\t\t\t\t\t\t\tregulator-min-microvolt = <1696000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <1800000>;
+\t\t\t\t\t\t\tphandle = <0x7d4>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo6 {
+\t\t\t\t\t\t\tregulator-name = "pm8008i_l6";
+\t\t\t\t\t\t\tregulator-min-microvolt = <2696000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <2904000>;
+\t\t\t\t\t\t\tphandle = <0x7d5>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo7 {
+\t\t\t\t\t\t\tregulator-name = "pm8008i_l7";
+\t\t\t\t\t\t\tregulator-min-microvolt = <2904000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <3104000>;
+\t\t\t\t\t\t\tphandle = <0x7d6>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+\t\t\t\t};
+
+\t\t\t\tpmic@c {
+\t\t\t\t\tcompatible = "qcom,pm8008";
+\t\t\t\t\treg = <0x0c>;
+\t\t\t\t\treset-gpios = <0x90 35 1>;
+\t\t\t\t\tvdd-l1-l2-supply = <0x70c>;
+\t\t\t\t\tvdd-l3-l4-supply = <0x71a>;
+\t\t\t\t\tvdd-l5-supply = <0x71c>;
+\t\t\t\t\tvdd-l6-supply = <0x71c>;
+\t\t\t\t\tvdd-l7-supply = <0x71c>;
+
+\t\t\t\t\tregulators {
+\t\t\t\t\t\tldo1 {
+\t\t\t\t\t\t\tregulator-name = "pm8008j_l1";
+\t\t\t\t\t\t\tregulator-min-microvolt = <944000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <1152000>;
+\t\t\t\t\t\t\tphandle = <0x7d8>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo2 {
+\t\t\t\t\t\t\tregulator-name = "pm8008j_l2";
+\t\t\t\t\t\t\tregulator-min-microvolt = <944000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <1056000>;
+\t\t\t\t\t\t\tphandle = <0x7d9>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo3 {
+\t\t\t\t\t\t\tregulator-name = "pm8008j_l3";
+\t\t\t\t\t\t\tregulator-min-microvolt = <1728000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <1800000>;
+\t\t\t\t\t\t\tphandle = <0x7da>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo4 {
+\t\t\t\t\t\t\tregulator-name = "pm8008j_l4";
+\t\t\t\t\t\t\tregulator-min-microvolt = <1728000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <1800000>;
+\t\t\t\t\t\t\tphandle = <0x7db>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo5 {
+\t\t\t\t\t\t\tregulator-name = "pm8008j_l5";
+\t\t\t\t\t\t\tregulator-min-microvolt = <2696000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <2904000>;
+\t\t\t\t\t\t\tphandle = <0x7dc>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo6 {
+\t\t\t\t\t\t\tregulator-name = "pm8008j_l6";
+\t\t\t\t\t\t\tregulator-min-microvolt = <2800000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <2800000>;
+\t\t\t\t\t\t\tphandle = <0x7dd>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tldo7 {
+\t\t\t\t\t\t\tregulator-name = "pm8008j_l7";
+\t\t\t\t\t\t\tregulator-min-microvolt = <2808000>;
+\t\t\t\t\t\t\tregulator-max-microvolt = <3600000>;
+\t\t\t\t\t\t\tphandle = <0x7de>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+\t\t\t\t};
+
 \t\t\t\ttypec-mux@42 {
 \t\t\t\t\tcompatible = "fcs,fsa4480";
 \t\t\t\t\treg = <0x42>;
@@ -1409,6 +1665,165 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
     dts = insert_before_node(dts, "/soc/ufshc@1d84000", ufs_ml_nodes)
     dts = insert_before_node(dts, "/soc/ssusb@a600000", usb_ml_nodes)
     dts = insert_before_node(dts, "/soc/qcom,mdss_mdp@ae00000", mdss_ml_nodes)
+
+    camera_ml_nodes = """\t\tcci-ml@ac4f000 {
+\t\t\tcompatible = "qcom,sm8350-cci", "qcom,msm8996-cci";
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <0>;
+\t\t\treg = <0xac4f000 0x1000>;
+\t\t\tinterrupts = <0 460 1>;
+\t\t\tpower-domains = <0x31 6>;
+\t\t\tclocks = <0x31 5 0x31 118 0x31 13 0x31 8 0x31 9>;
+\t\t\tclock-names = "camnoc_axi", "slow_ahb_src", "cpas_ahb", "cci", "cci_src";
+\t\t\tpinctrl-names = "default", "sleep";
+\t\t\tpinctrl-0 = <0x7c2>;
+\t\t\tpinctrl-1 = <0x7c3>;
+\t\t\tstatus = "okay";
+
+\t\t\ti2c-bus@0 {
+\t\t\t\treg = <0>;
+\t\t\t\tclock-frequency = <400000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t};
+
+\t\t\ti2c-bus@1 {
+\t\t\t\treg = <1>;
+\t\t\t\tclock-frequency = <400000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t};
+\t\t};
+
+\t\tcci-ml@ac50000 {
+\t\t\tcompatible = "qcom,sm8350-cci", "qcom,msm8996-cci";
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <0>;
+\t\t\treg = <0xac50000 0x1000>;
+\t\t\tinterrupts = <0 271 1>;
+\t\t\tpower-domains = <0x31 6>;
+\t\t\tclocks = <0x31 5 0x31 118 0x31 13 0x31 10 0x31 11>;
+\t\t\tclock-names = "camnoc_axi", "slow_ahb_src", "cpas_ahb", "cci", "cci_src";
+\t\t\tpinctrl-names = "default", "sleep";
+\t\t\tpinctrl-0 = <0x7c4>;
+\t\t\tpinctrl-1 = <0x7c5>;
+\t\t\tstatus = "okay";
+
+\t\t\ti2c-bus@0 {
+\t\t\t\treg = <0>;
+\t\t\t\tclock-frequency = <400000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+\t\t\t};
+
+\t\t\ti2c-bus@1 {
+\t\t\t\treg = <1>;
+\t\t\t\tclock-frequency = <400000>;
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+
+\t\t\t\tcamera@36 {
+\t\t\t\t\tcompatible = "ovti,ov13b10";
+\t\t\t\t\treg = <0x36>;
+\t\t\t\t\tclocks = <0x31 84>;
+\t\t\t\t\tassigned-clocks = <0x31 84>;
+\t\t\t\t\tassigned-clock-rates = <19200000>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7c6>;
+\t\t\t\t\treset-gpios = <0x90 117 1>;
+\t\t\t\t\tdovdd-supply = <0x7d4>;
+\t\t\t\t\tavdd-supply = <0x7d2>;
+\t\t\t\t\tdvdd-supply = <0x7d1>;
+\t\t\t\t\torientation = <1>;
+\t\t\t\t\trotation = <90>;
+
+\t\t\t\t\tport {
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tbus-type = <4>;
+\t\t\t\t\t\t\tdata-lanes = <1 2 3 4>;
+\t\t\t\t\t\t\tlink-frequencies = /bits/ 64 <560000000>;
+\t\t\t\t\t\t\tremote-endpoint = <0x7e1>;
+\t\t\t\t\t\t\tphandle = <0x7e0>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
+\t\tisp-ml@ac6a000 {
+\t\t\tcompatible = "qcom,sm8350-camss";
+\t\t\tstatus = "okay";
+\t\t\treg = <0xac6a000 0x2000>,
+\t\t\t      <0xac6c000 0x2000>,
+\t\t\t      <0xac6e000 0x2000>,
+\t\t\t      <0xac70000 0x2000>,
+\t\t\t      <0xac72000 0x2000>,
+\t\t\t      <0xac74000 0x2000>,
+\t\t\t      <0xacb4000 0xd000>,
+\t\t\t      <0xacc3000 0xd000>,
+\t\t\t      <0xacef000 0xd000>,
+\t\t\t      <0xacd9000 0x2200>,
+\t\t\t      <0xacdb200 0x2200>;
+\t\t\treg-names = "csiphy0", "csiphy1", "csiphy2", "csiphy3", "csiphy4", "csiphy5",
+\t\t\t\t    "vfe0", "vfe1", "vfe2", "vfe_lite0", "vfe_lite1";
+\t\t\tinterrupts = <0 477 1>, <0 478 1>, <0 479 1>, <0 448 1>, <0 122 1>, <0 89 1>,
+\t\t\t\t     <0 464 1>, <0 466 1>, <0 640 1>, <0 468 1>, <0 359 1>,
+\t\t\t\t     <0 465 1>, <0 467 1>, <0 641 1>, <0 469 1>, <0 360 1>;
+\t\t\tinterrupt-names = "csiphy0", "csiphy1", "csiphy2", "csiphy3", "csiphy4", "csiphy5",
+\t\t\t\t\t  "csid0", "csid1", "csid2", "csid3", "csid4",
+\t\t\t\t\t  "vfe0", "vfe1", "vfe2", "vfe_lite0", "vfe_lite1";
+\t\t\tpower-domains = <0x31 3>, <0x31 4>, <0x31 5>, <0x31 6>;
+\t\t\tpower-domain-names = "ife0", "ife1", "ife2", "top";
+\t\t\tclocks = <0x2e 21>, <0x2e 22>,
+\t\t\t\t <0x31 5>, <0x31 6>, <0x31 12>, <0x31 13>,
+\t\t\t\t <0x31 27>, <0x31 15>, <0x31 28>, <0x31 17>,
+\t\t\t\t <0x31 29>, <0x31 19>, <0x31 30>, <0x31 21>,
+\t\t\t\t <0x31 31>, <0x31 23>, <0x31 32>, <0x31 25>,
+\t\t\t\t <0x31 118>,
+\t\t\t\t <0x31 38>, <0x31 40>, <0x31 41>, <0x31 43>, <0x31 44>, <0x31 39>,
+\t\t\t\t <0x31 47>, <0x31 49>, <0x31 50>, <0x31 52>, <0x31 53>, <0x31 48>,
+\t\t\t\t <0x31 56>, <0x31 58>, <0x31 59>, <0x31 61>, <0x31 62>, <0x31 57>,
+\t\t\t\t <0x31 64>, <0x31 65>, <0x31 66>, <0x31 68>, <0x31 69>;
+\t\t\tclock-names = "cam_hf_axi", "cam_sf_axi",
+\t\t\t\t      "camnoc_axi", "camnoc_axi_src", "core_ahb", "cpas_ahb",
+\t\t\t\t      "csiphy0", "csiphy0_timer", "csiphy1", "csiphy1_timer",
+\t\t\t\t      "csiphy2", "csiphy2_timer", "csiphy3", "csiphy3_timer",
+\t\t\t\t      "csiphy4", "csiphy4_timer", "csiphy5", "csiphy5_timer",
+\t\t\t\t      "slow_ahb_src",
+\t\t\t\t      "vfe0_ahb", "vfe0_axi", "vfe0", "vfe0_cphy_rx", "vfe0_csid", "vfe0_areg",
+\t\t\t\t      "vfe1_ahb", "vfe1_axi", "vfe1", "vfe1_cphy_rx", "vfe1_csid", "vfe1_areg",
+\t\t\t\t      "vfe2_ahb", "vfe2_axi", "vfe2", "vfe2_cphy_rx", "vfe2_csid", "vfe2_areg",
+\t\t\t\t      "vfe_lite_ahb", "vfe_lite_axi", "vfe_lite", "vfe_lite_cphy_rx", "vfe_lite_csid";
+\t\t\tiommus = <0x28 0x800 0x440>, <0x28 0x840 0x440>,
+\t\t\t\t <0x28 0xc00 0x440>, <0x28 0xc40 0x440>;
+\t\t\tinterconnects = <0x8e 2 0 0x8f 7 0>,
+\t\t\t\t\t<0xc4 0 0 0x8a 1 0>,
+\t\t\t\t\t<0xc4 2 0 0x8a 1 0>,
+\t\t\t\t\t<0xc4 1 0 0x8a 1 0>;
+\t\t\tinterconnect-names = "cam_ahb", "cam_hf_0_mnoc", "cam_sf_0_mnoc", "cam_sf_icp_mnoc";
+\t\t\tvdda-phy-supply = <0x715>;
+\t\t\tvdda-pll-supply = <0x716>;
+
+\t\t\tports {
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+
+\t\t\t\tport@3 {
+\t\t\t\t\treg = <3>;
+
+\t\t\t\t\tendpoint {
+\t\t\t\t\t\tbus-type = <4>;
+\t\t\t\t\t\tclock-lanes = <7>;
+\t\t\t\t\t\tdata-lanes = <0 1 2 3>;
+\t\t\t\t\t\tremote-endpoint = <0x7e0>;
+\t\t\t\t\t\tphandle = <0x7e1>;
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
+"""
+    dts = insert_before_node(dts, "/soc/qcom,cci0", camera_ml_nodes)
 
     # 11b. Mainline Adreno 660 GPU (phandle 0x71), GMU (0x7b0), and Adreno SMMU (0xea).
     #      Preserves stock pil_gpu_mem phandle <0x296> (0x8e71a000) and msm_gpu <0x71>.

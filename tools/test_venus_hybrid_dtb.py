@@ -157,6 +157,26 @@ class VenusHybridDtbTest(unittest.TestCase):
         self.assertIn('compatible = "qcom,sm8350-adsp-pas";', adsp_blk)
         self.assertIn('firmware-name = "qcom/sm8350/adsp.mdt";', adsp_blk)
 
+        # Verify mainline CAMCC, PM8008I/PM8008J, camera GPIO regulators, flash LED, CCI0/1, OV13B10, and CAMSS.
+        camcc_blk = _node_text(dts, "/soc/qcom,camcc@ad00000")
+        self.assertIn('compatible = "qcom,sm8350-camcc";', camcc_blk)
+        self.assertIn("phandle = <0x31>;", camcc_blk)
+        self.assertIn('gpio = <0x90 12 0>;', _node_text(dts, "/camera-wide-vana-regulator"))
+        self.assertIn('gpio = <0x90 93 0>;', _node_text(dts, "/camera-front-vdig-regulator"))
+        self.assertIn('gpio = <0x90 66 0>;', _node_text(dts, "/camera-front-vana-regulator"))
+        self.assertIn('gpio = <0x90 34 0>;', _node_text(dts, "/camera-macro-vana-regulator"))
+        self.assertIn('compatible = "qcom,pm8350c-flash-led", "qcom,spmi-flash-led";',
+                      _node_text(dts, "/soc/qcom,spmi@c440000/qcom,pm8350c@2/led-controller-ml@ee00"))
+        self.assertIn('regulator-name = "pm8008i_l5";', i2c13_blk)
+        self.assertIn('regulator-name = "pm8008j_l5";', i2c13_blk)
+        self.assertIn('compatible = "qcom,sm8350-cci", "qcom,msm8996-cci";',
+                      _node_text(dts, "/soc/cci-ml@ac4f000"))
+        cci1_blk = _node_text(dts, "/soc/cci-ml@ac50000")
+        self.assertIn('compatible = "ovti,ov13b10";', cci1_blk)
+        camss_blk = _node_text(dts, "/soc/isp-ml@ac6a000")
+        self.assertIn('compatible = "qcom,sm8350-camss";', camss_blk)
+        self.assertIn("iommus = <0x28 0x800 0x440>", camss_blk)
+
         with tempfile.TemporaryDirectory() as td:
             dts_p = os.path.join(td, "hybrid.dts")
             dtb_p = os.path.join(td, "hybrid.dtb")
@@ -198,6 +218,21 @@ class VenusHybridDtbTest(unittest.TestCase):
                 self.assertIn('compatible = "fcs,fsa4480";', _node_text(merged_dts, "/soc/geniqup-ml@ac0000/i2c-ml@a94000"))
                 self.assertIn('compatible = "qcom,sm8350-pmic-glink", "qcom,pmic-glink";', _node_text(merged_dts, "/soc/qcom,pmic_glink"))
                 self.assertIn('compatible = "qcom,sm8350-adsp-pas";', _node_text(merged_dts, "/soc/remoteproc-ml@3000000"))
+                self.assertNotIn("\n\t\t\tcompatible =", _node_text(merged_dts, "/soc/qcom,cci0"))
+                self.assertNotIn("\n\t\t\tcompatible =", _node_text(merged_dts, "/soc/qcom,cci1"))
+                self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,cci0"))
+                self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,cci1"))
+                self.assertIn('compatible = "qcom,sm8350-camcc";', _node_text(merged_dts, "/soc/qcom,camcc@ad00000"))
+                self.assertIn('compatible = "qcom,pm8350c-flash-led", "qcom,spmi-flash-led";',
+                              _node_text(merged_dts, "/soc/qcom,spmi@c440000/qcom,pm8350c@2/led-controller-ml@ee00"))
+                self.assertIn('compatible = "qcom,pm8008";',
+                              _node_text(merged_dts, "/soc/geniqup-ml@ac0000/i2c-ml@a94000/pmic@8"))
+                self.assertIn('compatible = "qcom,pm8008";',
+                              _node_text(merged_dts, "/soc/geniqup-ml@ac0000/i2c-ml@a94000/pmic@c"))
+                self.assertIn('compatible = "ovti,ov13b10";',
+                              _node_text(merged_dts, "/soc/cci-ml@ac50000"))
+                self.assertIn('compatible = "qcom,sm8350-camss";',
+                              _node_text(merged_dts, "/soc/isp-ml@ac6a000"))
 
 
 if __name__ == "__main__":
