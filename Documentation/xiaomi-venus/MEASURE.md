@@ -1,6 +1,6 @@
 # Flash & Measure Runbook — Xiaomi Mi 11 (`M2011K2G`, `venus`)
 
-Single-pass physical recovery, flash, and hardware measurement runbook for `mb015` (`M2011K2G`, `venus`, `SM8350` / `lahaina`) against `main` commit `1ee540728` (combining all ten open subsystem PRs [#78](https://github.com/omnipha/linux-qualcomm-sm8350/pull/78)–[#87](https://github.com/omnipha/linux-qualcomm-sm8350/pull/87) and [#90](https://github.com/omnipha/linux-qualcomm-sm8350/pull/90) via [#92](https://github.com/omnipha/linux-qualcomm-sm8350/pull/92); tracking issue [#93](https://github.com/omnipha/linux-qualcomm-sm8350/issues/93)).
+Single-pass physical recovery, flash, and hardware measurement runbook for `mb015` (`M2011K2G`, `venus`, `SM8350` / `lahaina`) against `main` commit `1ee540728` (combining all ten open subsystem PRs [#78](https://github.com/omnipha/linux-qualcomm-sm8350/pull/78)–[#87](https://github.com/omnipha/linux-qualcomm-sm8350/pull/87) and [#90](https://github.com/omnipha/linux-qualcomm-sm8350/pull/90) via [#92](https://github.com/omnipha/linux-qualcomm-sm8350/pull/92); tracking issue [#93](https://github.com/omnipha/linux-qualcomm-sm8350/issues/93)). If `mb015` is missing from the host USB bus (`lsusb` / `fastboot devices` empty), run the ordered host-side recovery procedure in [`USB-RECOVERY.md`](USB-RECOVERY.md) first.
 
 > [!CAUTION]
 > **Binding Hardware & Safety Boundaries**
@@ -54,6 +54,9 @@ git rev-parse --short HEAD
    ```
 
 ### 1.2 Physical Recovery into Fastboot (`18d1:d00d`)
+
+> [!NOTE]
+> If `mb015` does not enumerate at all on `VMWARE006` (`lsusb`, `fastboot devices`, `adb devices`, and `journalctl -k` silent), follow the ordered host-side recovery steps in [`USB-RECOVERY.md`](USB-RECOVERY.md) (cable re-plug + Power hold, Volume Down + Power, cable/port swap + `xhci_hcd` reset, and cold host boot) before resuming here.
 
 1. Power the phone off (or hold **Power** until shutdown), then hold **Volume Down + Power** until the Fastboot screen appears (`18d1:d00d` on `VMWARE006`).
 2. Verify one single device in fastboot and confirm slot `_b` and unlocked state:
@@ -544,6 +547,7 @@ If `nfctool` is installed and a physical NFC tag is available, test tag polling 
 
    - **Watchdog:** if `/run/boot-ok` is absent, `venus_watchdog=600` automatically returns to fastboot (`18d1:d00d`) after `600 s`.
    - **Hardware keys:** device off -> hold **Volume Down + Power**.
+   - **Host USB drop (device absent from `lsusb`):** follow [`USB-RECOVERY.md`](USB-RECOVERY.md).
 
 ---
 
