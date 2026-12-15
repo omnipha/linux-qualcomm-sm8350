@@ -438,3 +438,31 @@ Measured on `M2011K2G` (`VMWARE006`, `boot_id` `3e65f108-b30b-4123-a89c-9ca6b743
   - Upload (`[DEVICE_IP]` -> `[HOST_IP]`, `-R` `10 s` TCP): `57.1 MBytes` (`47.9 Mbits/sec` sender) / `55.0 MBytes` (`46.1 Mbits/sec` receiver), `0` retransmits.
 - **Bluetooth (`hci0`):** `bluetoothctl show`: `Name: venus`, `Powered: yes`, `PowerState: on`, `Discoverable: no`, `Pairable: no`, `Modalias: usb:v1D6Bp0246d0552`; `bluetoothctl --timeout 6 scan on` logged `100` `Device` lines cleanly.
 - **PR `#104` / `#79` Case B outcome:** PR `#104` (`fix/venus-battmgr-ack-and-wifi-mac`, `93f2fbe86`, CI 2/2 green) squash-merged to `main` as `2ba9111c3` (`2026-12-15`); PR `#79` (`issue-68-xiaomi-venus-wlan-bt`, `CONFLICTING`) closed per `MERGE-PLAN.md` Section 5 Case B as superseded by `#92` (`1ee540728`) + `#104` (`2ba9111c3`), and remote branch `issue-68-xiaomi-venus-wlan-bt` deleted. Optional desktop UI indicator / BT audio profile checks remain unmeasured.
+
+## SLPI `hexagonrpcd` Stock Sensor Blobs & QRTR `svc=400` Live Streaming (`M2011K2G`, `7.3.8-ga4092b5a759b`, `2026-12-15`, Issue `#101`)
+
+Verified on `M2011K2G` (`VMWARE006`, kernel `7.3.8-ga4092b5a759b`, `boot_id` `3e65f108-b30b-4123-a89c-9ca6b74357ed`, `/run/boot-ok` present) over WLAN SSH without writing any firmware or calibration partitions:
+
+- **Read-only blob extraction & `hexagonrpcd` (`0.3.2-2`) path mapping:**
+  - Parsed AOSP LP metadata (`LP Header @ 12288`) on `/dev/sda29` (`super`) to map `vendor_a` (`3` linear extents via read-only `dmsetup create --readonly vendor_ro`, `mount -o ro,noload`) and mounted `/dev/sda21` (`persist`, `mount -o ro,noload`) directly on the device:
+    - `/etc/sensors/sns_reg_config` (`553` B) -> `/var/lib/venus/sensors/sensors/sns_reg.conf`
+    - `/etc/sensors/config/*` (`61` JSON configs) -> `/var/lib/venus/sensors/sensors/config/`
+    - `/mnt/vendor/persist/sensors/registry/registry/*` (`275` files, flattened one level into `/var/lib/venus/sensors/sensors/registry/`) + `sns_reg_version` (`10` B, `version=4 `) -> `/var/lib/venus/sensors/sensors/sns_reg_version`
+    - `/var/lib/venus/sensors/socinfo/` (`6` files: `soc_id=415`, `revision=2.1`, `hw_platform=MTP`, `platform_subtype=Unknown`, `platform_subtype_id=0`, `platform_version=65536`), matching `hexagonrpcd`'s `-R` `/sys/devices/soc0/` -> `/socinfo/` mapping (`Documentation/xiaomi-venus/build-venus-sensors.sh`, `venus-rootfs-sync`, `build-venus-rootfs.sh`, and `sensors-local/README.md` updated).
+  - Clean `remoteproc1` (`slpi`) restart with `hexagonrpcd.service` (`-f /dev/fastrpc-sdsp -d sdsp -s -R /var/lib/venus/sensors/`): `hexagonrpcd.service` `active (running)`, `remoteproc1` `slpi` `running`, **`0` `PDM: service 'sensor_process' crash` events** in `journalctl -k` after blob + `socinfo` staging (benign `temp.json` / `sns_reg_version` write-open rejections by read-only `hexagonrpcd` do not crash SLPI).
+- **QRTR `svc=400` wire fixes (`tools/venus_ssc_probe.c` -> `/usr/local/bin/venus-ssc-probe`) & live sensor samples:**
+  - Fixed three bugs found against `vendor/etc/sensors/proto/sns_client.proto` on `SM8350`: removed `bind(AF_QIPCRTR)` with `sq_port == 0` (`EINVAL`), encoded `sns_client_request_msg.msg_id` (field `2`) as `PB_WT_32BIT` (`fixed32`) rather than `varint`, decoded `QMI_SNS_CLIENT_REPORT_IND` (`0x0021`) payload from TLV `0x02` (`TLV 0x01` is `client_id`), and aligned `SNS_ATTR_ID_VENDOR=1` / `SNS_ATTR_ID_TYPE=2`.
+  - `/usr/local/bin/venus-ssc-probe --list` enumerated `node=9 port=16`:
+    - `accel`: `lsm6dso` (`STMicro`, SUID `0x1fbb6afc01727ea69a418d19f8d7ba44`, rates `26, 52, 104, 208, 416` Hz)
+    - `gyro`: `lsm6dso` (`STMicro`, SUID `0x97d3c48969f972a0b9418a10491511c1`, rates `26, 52, 104, 208, 416` Hz)
+    - `mag`: `ak0991x` (`akm`, SUID `0xebd5604d09d379bca54dcf30ec041e0f`, rates `10, 20, 50, 100` Hz)
+    - `ambient_light`: `TMD3719ALSPRX` (`ams AG`, SUID `0xc2d1027d4ce4a28d0f4f43fa1c39c89f`)
+    - `pressure`: `bosch_bmp285` (`Bosch`, SUID `0x00572995bbba64a35c4ee40de4d50cb1`, rates `1, 5, 10, 25` Hz)
+    - (`proximity`: `0` SUIDs — ultrasonic `mius`/`elliptic` not exposed as standard QMI SSC proximity).
+  - Live streaming samples captured over WLAN SSH (`venus-ssc-probe --stream <type>`):
+    - **Accel (`10 Hz`, `5` samples):** `sample[3] status=3 data=[0.198796, 9.540232, 2.371911]` m/s^2 (`|a| = 9.833` m/s^2 ~ `1g`).
+    - **Gyro (`10 Hz`, `5` samples):** `sample[4] status=3 data=[-0.008760, 0.004875, -0.074389]` rad/s.
+    - **Ambient light (`TMD3719ALSPRX`, on-change):** `sample[0] status=3 data=[58.000000, 74.008011, 0.000000, 0.000000, 0.000000, 5155.387207, 2583.979492, 0.000000]`.
+    - **Mag (`10 Hz`, `3` samples):** `sample[1] status=3 data=[-15.125446, -71.967636, 16.746773]` uT.
+    - **Pressure (`5 Hz`, `3` samples):** `sample[1] status=3 data=[1011.201233, 1015.604065]` hPa.
+  - Debian `trixie` `iio-sensor-proxy` (`3.7-3`) remains built without `libssc` (`libgudev-1.0.so.0` only, `RestrictAddressFamilies=AF_UNIX AF_LOCAL AF_NETLINK`), so desktop `monitor-sensor` integration stays tracked in `#101` while `venus-ssc-probe` provides working QRTR `svc=400` userspace access.

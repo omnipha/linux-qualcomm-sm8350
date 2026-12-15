@@ -291,6 +291,7 @@ verify_rootfs_contract() {
 	sudo -n test -s "${root}/var/lib/venus/sensors/sensors/sns_reg.conf" || die "missing /var/lib/venus/sensors/sensors/sns_reg.conf"
 	sudo -n test -d "${root}/var/lib/venus/sensors/sensors/config" || die "missing /var/lib/venus/sensors/sensors/config"
 	sudo -n test -d "${root}/var/lib/venus/sensors/sensors/registry" || die "missing /var/lib/venus/sensors/sensors/registry"
+	sudo -n test -d "${root}/var/lib/venus/sensors/socinfo" || die "missing /var/lib/venus/sensors/socinfo"
 	while IFS= read -r link; do
 		local target
 		target="$(sudo -n readlink "${link}")"

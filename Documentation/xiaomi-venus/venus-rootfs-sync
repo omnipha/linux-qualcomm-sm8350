@@ -121,6 +121,7 @@ install -d -m 0755 \
 	"${ROOT}/etc/systemd/timesyncd.conf.d" \
 	"${ROOT}/etc/systemd/user.conf.d" \
 	"${ROOT}/var/lib/systemd/linger" \
+	"${ROOT}/var/lib/venus/sensors/socinfo" \
 	"${ROOT}/var/lib/venus/sensors/sensors/config" \
 	"${ROOT}/var/lib/venus/sensors/sensors/registry"
 
@@ -269,8 +270,18 @@ set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 mkdir -p /run/pstore /run/dbus /run/sshd /run/user/1000 /run/rmtfs /var/lib/tqftpserv \
-	/mnt/modem /mnt/bluetooth \
+	/mnt/modem /mnt/bluetooth /var/lib/venus/sensors/socinfo \
 	/lib/firmware/qcom/sm8350 /lib/firmware/qca /lib/firmware/ath11k/WCN6855/hw1.1
+for f in soc_id revision; do
+	if [ -r "/sys/devices/soc0/${f}" ]; then
+		cat "/sys/devices/soc0/${f}" > "/var/lib/venus/sensors/socinfo/${f}"
+	fi
+done
+[ -s /var/lib/venus/sensors/socinfo/hw_platform ] || printf 'MTP\n' > /var/lib/venus/sensors/socinfo/hw_platform
+[ -s /var/lib/venus/sensors/socinfo/platform_subtype ] || printf 'Unknown\n' > /var/lib/venus/sensors/socinfo/platform_subtype
+[ -s /var/lib/venus/sensors/socinfo/platform_subtype_id ] || printf '0\n' > /var/lib/venus/sensors/socinfo/platform_subtype_id
+[ -s /var/lib/venus/sensors/socinfo/platform_version ] || printf '65536\n' > /var/lib/venus/sensors/socinfo/platform_version
+chmod 0644 /var/lib/venus/sensors/socinfo/* 2>/dev/null || true
 chmod 0755 /run/sshd /lib/firmware /lib/firmware/qcom /lib/firmware/qcom/sm8350 \
 	/lib/firmware/qca /lib/firmware/ath11k /lib/firmware/ath11k/WCN6855 \
 	/lib/firmware/ath11k/WCN6855/hw1.1
