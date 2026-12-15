@@ -47,7 +47,71 @@ def check_rootfs_layout(root: str, dev_root: str) -> dict:
 
 
 def redact_macs(text: str) -> str:
-    return re.sub(r"\b([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b", "<BT_MAC>", text)
+    redacted = re.sub(r"\b([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b", "<BT_MAC>", text)
+    return re.sub(r"([0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}", "<BT_MAC>", redacted)
+
+
+def parse_bluetooth_pairing_state(info_text: str) -> dict:
+    """Parse redacted bluetoothctl info <DEV> text for pairing/A2DP Sink readiness."""
+    paired = bool(re.search(r"^\s*Paired:\s*yes\b", info_text, re.M))
+    trusted = bool(re.search(r"^\s*Trusted:\s*yes\b", info_text, re.M))
+    connected = bool(re.search(r"^\s*Connected:\s*yes\b", info_text, re.M))
+    has_audio_sink = bool(re.search(r"Audio Sink\s*\(0000110b|UUID:\s*Audio Sink", info_text, re.M))
+    return {
+        "paired": paired,
+        "trusted": trusted,
+        "connected": connected,
+        "has_audio_sink": has_audio_sink,
+    }
+
+
+def parse_pactl_short(raw: str) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for line in redact_macs(raw).splitlines():
+        parts = line.strip().split("\t")
+        if len(parts) < 2:
+            parts = line.strip().split()
+        if len(parts) >= 2:
+            rows.append(
+                {
+                    "index": parts[0],
+                    "name": parts[1],
+                    "driver": parts[2] if len(parts) > 2 else "",
+                    "spec": parts[3] if len(parts) > 3 else "",
+                    "state": parts[4] if len(parts) > 4 else "",
+                }
+            )
+    return rows
+
+
+def validate_a2dp_routing(bt_info: str, cards_short: str, sinks_short: str) -> dict:
+    """Verify paired/connected BT Audio Sink plus active BlueZ A2DP card & sink."""
+    bt = parse_bluetooth_pairing_state(bt_info)
+    cards = [c for c in parse_pactl_short(cards_short) if "bluez_card." in c["name"]]
+    sinks = [
+        s for s in parse_pactl_short(sinks_short)
+        if "bluez_output." in s["name"] or "bluez_sink." in s["name"]
+    ]
+    reasons: list[str] = []
+    if not bt["paired"]:
+        reasons.append("bluetooth: remote device not paired")
+    if not bt["connected"]:
+        reasons.append("bluetooth: remote device not connected")
+    if not bt["has_audio_sink"]:
+        reasons.append("bluetooth: A2DP Audio Sink UUID (0000110b) absent")
+    if not cards:
+        reasons.append("pipewire: no bluez_card.* card registered")
+    if not sinks:
+        reasons.append("pipewire: no bluez_output.*/bluez_sink.* sink available")
+    elif all(s["state"].upper() == "SUSPENDED" for s in sinks if s["state"]):
+        reasons.append("pipewire: bluez audio sink is SUSPENDED (profile inactive)")
+    return {
+        "ok": not reasons,
+        "bluetooth": bt,
+        "bluez_cards": cards,
+        "bluez_sinks": sinks,
+        "reasons": reasons,
+    }
 
 
 def collect_report(args: argparse.Namespace) -> dict:

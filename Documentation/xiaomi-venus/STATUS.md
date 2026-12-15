@@ -70,7 +70,7 @@
 | | Function | Status | Open |
 |---|---|---|---|
 | ✅ | Wi-Fi | Connected; SSH and data transfer work | |
-| 🟡 | Bluetooth | Adapter and device discovery work | Pairing and audio: [#129](https://github.com/omnipha/linux-qualcomm-sm8350/issues/129) |
+| 🟡 | Bluetooth | Adapter and device discovery work | Compatible BT audio accessory pairing + A2DP playback (`speaker-test`): [#129](https://github.com/omnipha/linux-qualcomm-sm8350/issues/129) |
 | 🟡 | Mobile modem | Modem and control interface start | SIM and network registration: [#72](https://github.com/omnipha/linux-qualcomm-sm8350/issues/72) |
 | ⚪ | Mobile calls and data | Not tested | [#72](https://github.com/omnipha/linux-qualcomm-sm8350/issues/72) |
 | 🟡 | GPS / GNSS | Location service starts | No satellite fix yet: [#73](https://github.com/omnipha/linux-qualcomm-sm8350/issues/73) |

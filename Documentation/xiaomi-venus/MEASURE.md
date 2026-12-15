@@ -554,7 +554,7 @@ Verify `bluetoothd` + `PipeWire` / `WirePlumber` (`libspa-0.2-bluetooth`) + `/de
 
 ```sh
 # 1. Pre-flight check on device:
-python3 /path/to/venus-bt-audio-check
+python3 /usr/local/bin/venus-bt-audio-check
 su - user -c 'XDG_RUNTIME_DIR=/run/user/1000 pactl info'
 su - user -c 'XDG_RUNTIME_DIR=/run/user/1000 wpctl status'
 
