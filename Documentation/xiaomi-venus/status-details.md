@@ -438,3 +438,18 @@ Measured on `M2011K2G` (`VMWARE006`, `boot_id` `3e65f108-b30b-4123-a89c-9ca6b743
   - Upload (`[DEVICE_IP]` -> `[HOST_IP]`, `-R` `10 s` TCP): `57.1 MBytes` (`47.9 Mbits/sec` sender) / `55.0 MBytes` (`46.1 Mbits/sec` receiver), `0` retransmits.
 - **Bluetooth (`hci0`):** `bluetoothctl show`: `Name: venus`, `Powered: yes`, `PowerState: on`, `Discoverable: no`, `Pairable: no`, `Modalias: usb:v1D6Bp0246d0552`; `bluetoothctl --timeout 6 scan on` logged `100` `Device` lines cleanly.
 - **PR `#104` / `#79` Case B outcome:** PR `#104` (`fix/venus-battmgr-ack-and-wifi-mac`, `93f2fbe86`, CI 2/2 green) squash-merged to `main` as `2ba9111c3` (`2026-12-15`); PR `#79` (`issue-68-xiaomi-venus-wlan-bt`, `CONFLICTING`) closed per `MERGE-PLAN.md` Section 5 Case B as superseded by `#92` (`1ee540728`) + `#104` (`2ba9111c3`), and remote branch `issue-68-xiaomi-venus-wlan-bt` deleted. Optional desktop UI indicator / BT audio profile checks remain unmeasured.
+
+## Modem / WWAN & SIM Re-Verification (`M2011K2G`, `7.3.8-ga4092b5a759b`, `2026-12-15`, Issue `#72`)
+
+Re-measured over WLAN SSH on `M2011K2G` (`VMWARE006`, `2026-12-15 13:51:17 UTC`, `boot_id` `3e65f108-b30b-4123-a89c-9ca6b74357ed`, `/run/boot-ok` present) running kernel `7.3.8-ga4092b5a759b`:
+
+- **Remoteprocs, IPA & services:**
+  - `remoteproc0` (`adsp`), `remoteproc1` (`slpi`), and `remoteproc2` (`modem`) all `running` (`qcom_q6v5_mss`, `qcom_q6v5_pas`, `ipa`, `qrtr_smd`, `qrtr_tun` loaded).
+  - `ipa 1e40000.ipa-ml`: `IPA driver setup completed successfully` + `received modem running event`; `4: rmnet_ipa0: <UP,LOWER_UP> mtu 1500`.
+  - `rmtfs.service`, `tqftpserv.service`, and `ModemManager.service` all `active`; `qrtr-lookup | wc -l` = `68`.
+- **`ModemManager` & `qmicli` SIM / radio queries (IMEI/equipment ID redacted):**
+  - `mmcli -L`: `/org/freedesktop/ModemManager1/Modem/0 [QUALCOMM INCORPORATED] 0` (`drivers: ipa, qrtr`, `plugin: qcom-soc`, `primary port: qrtr0`, `ports: qrtr0 (qmi), rmnet_ipa0 (net)`, revision `MPSS.HI.4.3.c2-00084-LC_ALL_PACK-1.4500.49.6980.77  1  [Jul 22 2022 11:00:00]`).
+  - `mmcli -m 0`: `Status state: failed`, `failed reason: sim-missing`, `power state: off`, `SIM sim slot paths: slot 1: none`, `slot 2: none (active)`. `/dev/sim*`, `/dev/ipa*`, and `/dev/wwan*` are absent.
+  - `qmicli -d qrtr://0 --uim-get-card-status`: `Slot [1]` and `Slot [2]` both return `Card state: 'error: no-atr-received (3)'` (`UPIN state: 'not-initialized'`, `Primary/Secondary GW/1X: session doesn't exist`).
+  - `qmicli -d qrtr://0 --dms-get-operating-mode`: `Mode: 'offline'`, `HW restricted: 'no'`; `--nas-get-serving-system`: `Registration state: 'not-registered'`, `CS: 'detached'`, `PS: 'detached'`; `--loc-get-operation-mode`: `standalone`.
+- **Blocked scope & PR `#83` reconciliation:** Physical SIM card remains absent on `M2011K2G` (`blocked-on-owner`); `online` operating mode, network registration, and cellular data calls over `rmnet_ipa0` require inserting a physical SIM card. Base MPSS/IPA/RMTFS kernel, DTS, and rootfs code already landed via `#92` (`1ee540728`), so PR `#83` (`issue-72-xiaomi-venus-modem`) is reconciled cleanly onto `origin/main` (`d78e474a8`) with updated measurements and kept open/unmerged.
