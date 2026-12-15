@@ -104,11 +104,12 @@ if [ "${modem_ok}" = "1" ]; then
 	fi
 fi
 
-# Ensure PMIC GLINK, battery manager, UCSI, and Type-C altmode modules are loaded once ADSP is up.
+# Ensure PMIC GLINK, battery manager, UCSI, Type-C altmode, and PM8350C flash LED modules are loaded.
 modprobe qcom_pmic_glink >/dev/null 2>&1 || true
 modprobe qcom_battmgr >/dev/null 2>&1 || true
 modprobe ucsi_glink >/dev/null 2>&1 || true
 modprobe pmic_glink_altmode >/dev/null 2>&1 || true
+modprobe leds_qcom_flash >/dev/null 2>&1 || true
 
 # Stock ADSP charger_pd runs PM8350B BC1.2/APSD ~1.5 s after ADSP start,
 # dropping the USB-C gadget link until DWC3/HS-PHY is rebound (#24, #67).

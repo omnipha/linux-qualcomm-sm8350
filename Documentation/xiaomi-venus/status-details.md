@@ -438,3 +438,18 @@ Measured on `M2011K2G` (`VMWARE006`, `boot_id` `3e65f108-b30b-4123-a89c-9ca6b743
   - Upload (`[DEVICE_IP]` -> `[HOST_IP]`, `-R` `10 s` TCP): `57.1 MBytes` (`47.9 Mbits/sec` sender) / `55.0 MBytes` (`46.1 Mbits/sec` receiver), `0` retransmits.
 - **Bluetooth (`hci0`):** `bluetoothctl show`: `Name: venus`, `Powered: yes`, `PowerState: on`, `Discoverable: no`, `Pairable: no`, `Modalias: usb:v1D6Bp0246d0552`; `bluetoothctl --timeout 6 scan on` logged `100` `Device` lines cleanly.
 - **PR `#104` / `#79` Case B outcome:** PR `#104` (`fix/venus-battmgr-ack-and-wifi-mac`, `93f2fbe86`, CI 2/2 green) squash-merged to `main` as `2ba9111c3` (`2026-12-15`); PR `#79` (`issue-68-xiaomi-venus-wlan-bt`, `CONFLICTING`) closed per `MERGE-PLAN.md` Section 5 Case B as superseded by `#92` (`1ee540728`) + `#104` (`2ba9111c3`), and remote branch `issue-68-xiaomi-venus-wlan-bt` deleted. Optional desktop UI indicator / BT audio profile checks remain unmeasured.
+
+## PM8350C Camera Flash & Torch Root-Cause Diagnosis and Host Prep (Pending On-Device Verification, Issue `#122`)
+
+- **Measured baseline (not updated here):** On `M2011K2G` (`7.3.8-g1b13d737dcde`, `#71`), `leds-qcom-flash` did not probe and `/sys/class/leds/` was absent (`OV13B10` raw capture worked).
+- **Host-side root-cause finding (planned fix, pending on-device verification):**
+  - `arch/arm64/configs/omnipha_sm8350_defconfig` listed `CONFIG_LEDS_CLASS=y`, `CONFIG_LEDS_CLASS_FLASH=m`, `CONFIG_LEDS_QCOM_FLASH=m`, and `CONFIG_V4L2_FLASH_LED_CLASS=m` **without `CONFIG_NEW_LEDS=y`**. Because `menuconfig NEW_LEDS` guards all LED/flash symbols in `drivers/leds/Kconfig`, `kconfig` dropped all of them (`# CONFIG_NEW_LEDS is not set`), omitting `/sys/class/leds/` and never compiling `leds-qcom-flash.ko`.
+  - Hybrid DTB + `dtbo_b[31]` inspection confirms `/soc/qcom,spmi@c440000/qcom,pm8350c@2/led-controller-ml@ee00` (`compatible = "qcom,pm8350c-flash-led", "qcom,spmi-flash-led"`, `led-0` `led-sources = <1>`, `led-max-microamp = <500000>`, `flash-max-microamp = <1500000>`, `flash-max-timeout-us = <1280000>`) survives overlay merge and matches stock `qcom,camera-flash@0..2` (`qcom,led_switch_0` mask `0x01`, `500 mA` torch / `1500 mA` flash / `1280 ms` max timeout).
+  - Keeping `ov13b10` decoupled from `flash-leds` in DTS preserves working `#71` raw capture while allowing `leds-qcom-flash` + `v4l2-flash-led-class` to register `/sys/class/leds/white:flash` and its V4L2 flash subdev independently.
+- **Host-side staged artifacts (pending kernel/rootfs deploy & on-device measurement):**
+  - Enabled `CONFIG_NEW_LEDS=y` in `arch/arm64/configs/omnipha_sm8350_defconfig`.
+  - Added `modprobe leds_qcom_flash` to `Documentation/xiaomi-venus/venus-remoteproc-init`.
+  - Added `tools/venus_camera_flash.py` (staged to `/usr/local/bin/venus-camera-flash` via `venus-rootfs-sync` and `build-venus-rootfs.sh`) with unit tests in `tools/test_venus_camera_flash.py` enforcing hardware limits (`<= 500 mA` torch, `<= 1500 mA` flash, `<= 1280 ms` timeout) and guaranteed cleanup.
+- **Remaining on-device verification once `mb015` recovers (do not update `STATUS.md` until measured):**
+  1. Deploy updated `boot.img`, `vendor_boot.img`, matching `/lib/modules/<krel>/`, and synced rootfs via SSH `venus-kernel-update` + `venus-rootfs-sync`.
+  2. Verify `leds-qcom-flash` probes (`dmesg`, `/sys/class/leds/white:flash`, `venus-camera-flash inspect --json`), confirm `flash_fault == 0` after bounded torch (`100 mA`, `500 ms`) and flash (`300 mA`, `100 ms`) pulses, confirm `ov13b10` capture and WLAN remain intact, and confirm physical light emission visually / via camera frame exposure delta (optical observation is required to confirm LED emission).
