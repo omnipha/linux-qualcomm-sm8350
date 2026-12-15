@@ -370,13 +370,17 @@ qrtr-lookup | grep -iE '400|sensor|ssc' || qrtr-lookup
 /usr/local/bin/venus-ssc-probe --list
 /usr/local/bin/venus-ssc-probe --stream accel --rate 10 --count 5
 /usr/local/bin/venus-ssc-probe --stream ambient_light --rate 5 --count 5
+/usr/local/bin/venus-ssc-probe --stream pressure --rate 5 --count 3
 systemctl status iio-sensor-proxy --no-pager || true
-timeout 10 monitor-sensor || true
+timeout 6 monitor-sensor || true
+gdbus call --system --dest net.hadess.SensorProxy --object-path /net/hadess/SensorProxy --method org.freedesktop.DBus.Properties.GetAll net.hadess.SensorProxy
+timeout 2 ssccli --sensor accelerometer || true
+timeout 2 ssccli --sensor gyroscope || true
 ```
 
 Note on sensor userspace (`#101`):
 - `hexagonrpcd.service` is configured via `/etc/systemd/system/hexagonrpcd.service.d/override.conf` to run `/usr/bin/hexagonrpcd` with `hexagonrpcd_device=/dev/fastrpc-sdsp`, `hexagonrpcd_dsp=sdsp`, and `hexagonrpcd_fw_dir=/var/lib/venus/sensors/` after `venus-remoteproc.service`, guarded by `ExecCondition` until non-placeholder stock files exist at `/var/lib/venus/sensors/sensors/sns_reg.conf`. Use [`build-venus-sensors.sh`](build-venus-sensors.sh) and [`sensors-local/README.md`](sensors-local/README.md) on the host to stage stock `/vendor/etc/sensors/sns_reg_config`, `/vendor/etc/sensors/config/*`, and `/mnt/vendor/persist/sensors/registry/*` outside git before building or syncing the rootfs.
-- Debian `trixie` `iio-sensor-proxy` (`3.7-3`) is compiled without `libssc` (`iio-sensor-proxy` in `trixie` only binds kernel IIO/hwmon/input drivers and restricts address families to `AF_UNIX AF_LOCAL AF_NETLINK`). [`tools/venus_ssc_probe.c`](../../tools/venus_ssc_probe.c) provides a self-contained static `arm64` binary staged at `/usr/local/bin/venus-ssc-probe` that speaks QMI+Protobuf (`SNS_CLIENT_API_V01`) directly to QRTR `svc=400` (`--list`, `--stream`, `--self-test`).
+- Stock Debian `trixie` `iio-sensor-proxy` (`3.7-3`) omits `libssc`, so [`build-venus-ssc-debs.sh`](build-venus-ssc-debs.sh) builds `libssc2` (`0.4.4-0venus1`, `ssccli`) and `iio-sensor-proxy` (`3.9-0venus1` with `-Dssc-support=enabled` and the early D-Bus claim polling fix), and [`build-venus-rootfs.sh`](build-venus-rootfs.sh) installs both `.deb`s automatically while [`venus-rootfs-sync`](venus-rootfs-sync) installs `/etc/udev/rules.d/81-venus-iio-sensor-proxy.rules` (`ssc-accel`) and `/etc/systemd/system/iio-sensor-proxy.service.d/10-venus-ssc.conf` (`AF_QIPCRTR`, `After=hexagonrpcd.service`). [`tools/venus_ssc_probe.c`](../../tools/venus_ssc_probe.c) (`/usr/local/bin/venus-ssc-probe`) additionally provides a standalone zero-dependency QRTR `svc=400` diagnostic tool (`--list`, `--stream`, `--self-test`, including `pressure`).
 
 ---
 

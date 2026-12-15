@@ -120,6 +120,7 @@ install -d -m 0755 \
 	"${ROOT}/etc/systemd/system.conf.d" \
 	"${ROOT}/etc/systemd/timesyncd.conf.d" \
 	"${ROOT}/etc/systemd/user.conf.d" \
+	"${ROOT}/etc/udev/rules.d" \
 	"${ROOT}/var/lib/systemd/linger" \
 	"${ROOT}/var/lib/venus/sensors/socinfo" \
 	"${ROOT}/var/lib/venus/sensors/sensors/config" \
@@ -443,6 +444,11 @@ PubkeyAuthentication yes
 EOF
 chmod 0644 "${ROOT}/etc/ssh/sshd_config.d/99-venus-ssh.conf"
 
+cat > "${ROOT}/etc/udev/rules.d/81-venus-iio-sensor-proxy.rules" <<'EOF'
+ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel"
+EOF
+chmod 0644 "${ROOT}/etc/udev/rules.d/81-venus-iio-sensor-proxy.rules"
+
 if [ -d "${ROOT}/etc/systemd/system" ]; then
 	install -d -m 0755 \
 		"${ROOT}/etc/systemd/system/multi-user.target.wants" \
@@ -452,6 +458,7 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 		"${ROOT}/etc/systemd/system/ssh.service.d" \
 		"${ROOT}/etc/systemd/system/rmtfs.service.d" \
 		"${ROOT}/etc/systemd/system/hexagonrpcd.service.d" \
+		"${ROOT}/etc/systemd/system/iio-sensor-proxy.service.d" \
 		"${ROOT}/etc/systemd/system/deck.service.d"
 
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/systemd-firstboot.service"
@@ -610,6 +617,16 @@ EOF
 		ln -sf /usr/lib/systemd/system/hexagonrpcd.service \
 			"${ROOT}/etc/systemd/system/default.target.wants/hexagonrpcd.service"
 	fi
+
+	cat > "${ROOT}/etc/systemd/system/iio-sensor-proxy.service.d/10-venus-ssc.conf" <<'EOF'
+[Unit]
+After=hexagonrpcd.service venus-remoteproc.service
+Wants=hexagonrpcd.service
+
+[Service]
+RestrictAddressFamilies=AF_UNIX AF_LOCAL AF_NETLINK AF_QIPCRTR
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/iio-sensor-proxy.service.d/10-venus-ssc.conf"
 
 	cat > "${ROOT}/etc/systemd/system/deck.service.d/10-venus-deps.conf" <<'EOF'
 [Unit]
