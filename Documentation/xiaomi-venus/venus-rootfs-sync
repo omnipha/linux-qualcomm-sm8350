@@ -120,6 +120,8 @@ install -d -m 0755 \
 	"${ROOT}/etc/systemd/system.conf.d" \
 	"${ROOT}/etc/systemd/timesyncd.conf.d" \
 	"${ROOT}/etc/systemd/user.conf.d" \
+	"${ROOT}/etc/systemd/user/default.target.wants" \
+	"${ROOT}/etc/systemd/user/sockets.target.wants" \
 	"${ROOT}/var/lib/systemd/linger" \
 	"${ROOT}/var/lib/venus/sensors/sensors/config" \
 	"${ROOT}/var/lib/venus/sensors/sensors/registry"
@@ -625,6 +627,23 @@ EOF
 			"${ROOT}/etc/systemd/system/multi-user.target.wants/ssh.service"
 	fi
 fi
+
+# Ensure session user linger and PipeWire + WirePlumber A2DP user services are enabled.
+if grep -q '^user:' "${ROOT}/etc/passwd" 2>/dev/null; then
+	touch "${ROOT}/var/lib/systemd/linger/user"
+fi
+for u in pipewire.socket pipewire-pulse.socket; do
+	if [ -f "${ROOT}/usr/lib/systemd/user/${u}" ]; then
+		ln -sf "/usr/lib/systemd/user/${u}" \
+			"${ROOT}/etc/systemd/user/sockets.target.wants/${u}"
+	fi
+done
+for u in pipewire.service pipewire-pulse.service wireplumber.service; do
+	if [ -f "${ROOT}/usr/lib/systemd/user/${u}" ]; then
+		ln -sf "/usr/lib/systemd/user/${u}" \
+			"${ROOT}/etc/systemd/user/default.target.wants/${u}"
+	fi
+done
 
 if [ -z "${ROOT}" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
 	systemctl daemon-reload >/dev/null 2>&1 || true

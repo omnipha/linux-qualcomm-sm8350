@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+"""Verify Xiaomi Mi 11 (venus) Bluetooth A2DP/PipeWire audio readiness (#129)."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+
+def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> str:
+    try:
+        return subprocess.check_output(
+            cmd, text=True, stderr=subprocess.DEVNULL, env=env
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def check_rootfs_layout(root: str, dev_root: str) -> dict:
+    units = {
+        u: os.path.exists(os.path.join(root, "etc/systemd/user/sockets.target.wants", u))
+        or os.path.exists(os.path.join(root, "etc/systemd/user/default.target.wants", u))
+        for u in (
+            "pipewire.socket",
+            "pipewire-pulse.socket",
+            "pipewire.service",
+            "pipewire-pulse.service",
+            "wireplumber.service",
+        )
+    }
+    spa_bluez = os.path.exists(
+        os.path.join(root, "usr/lib/aarch64-linux-gnu/spa-0.2/bluez5/libspa-bluez5.so")
+    )
+    linger = os.path.exists(os.path.join(root, "var/lib/systemd/linger/user"))
+    uinput = os.path.exists(os.path.join(dev_root, "uinput"))
+    uhid = os.path.exists(os.path.join(dev_root, "uhid"))
+    return {
+        "user_units": units,
+        "spa_bluez5": spa_bluez,
+        "linger_user": linger,
+        "dev_uinput": uinput,
+        "dev_uhid": uhid,
+    }
+
+
+def redact_macs(text: str) -> str:
+    return re.sub(r"\b([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b", "<BT_MAC>", text)
+
+
+def collect_report(args: argparse.Namespace) -> dict:
+    layout = check_rootfs_layout(args.root, args.dev_root)
+    hci_nodes = []
+    bt_sys = os.path.join(args.sysroot, "class/bluetooth")
+    if os.path.isdir(bt_sys):
+        hci_nodes = sorted(e for e in os.listdir(bt_sys) if e.startswith("hci"))
+
+    services: dict[str, str] = {}
+    user_services: dict[str, str] = {}
+    bt_show = ""
+    sinks_short = ""
+    cards_short = ""
+    bluez_sinks: list[str] = []
+    media_endpoints = 0
+
+    if not args.skip_cmds:
+        for svc in ("bluetooth", "venus-bt-init", "user@1000"):
+            services[svc] = run_cmd(["systemctl", "is-active", svc]) or "unknown"
+
+        user_env = os.environ.copy()
+        user_env["XDG_RUNTIME_DIR"] = args.runtime_dir
+        for usvc in ("pipewire.socket", "pipewire-pulse.socket", "pipewire", "pipewire-pulse", "wireplumber"):
+            user_services[usvc] = (
+                run_cmd(["systemctl", "--user", "--machine=user@", "is-active", usvc], env=user_env)
+                or "unknown"
+            )
+
+        bt_show = redact_macs(run_cmd(["bluetoothctl", "show"]))
+        cards_short = redact_macs(run_cmd(["pactl", "list", "cards", "short"], env=user_env))
+        sinks_short = redact_macs(run_cmd(["pactl", "list", "sinks", "short"], env=user_env))
+        for line in sinks_short.splitlines():
+            if "bluez_output." in line or "bluez_sink." in line:
+                bluez_sinks.append(line.strip())
+
+        tree = run_cmd(["busctl", "--system", "tree", "org.bluez"])
+        media_endpoints = len(re.findall(r"/org/bluez/hci\d+/sep\d+|MediaEndpoint", tree))
+
+    gaps = []
+    if not layout["spa_bluez5"]:
+        gaps.append("rootfs: missing libspa-0.2-bluetooth (libspa-bluez5.so)")
+    if not layout["linger_user"]:
+        gaps.append("rootfs: /var/lib/systemd/linger/user missing")
+    for uname, enabled in layout["user_units"].items():
+        if not enabled:
+            gaps.append(f"systemd-user: {uname} not enabled")
+    if not layout["dev_uinput"]:
+        gaps.append("kernel: /dev/uinput absent (CONFIG_INPUT_UINPUT)")
+    if not hci_nodes:
+        gaps.append("kernel: no /sys/class/bluetooth/hci* adapter")
+
+    if not args.skip_cmds:
+        if not bluez_sinks:
+            gaps.append("audio: no bluez_output A2DP sink enumerated in pactl")
+
+    return {
+        "status": "READY" if not gaps else "GAPS_FOUND",
+        "hci_nodes": hci_nodes,
+        "layout": layout,
+        "services": services,
+        "user_services": user_services,
+        "bluez_sinks": bluez_sinks,
+        "media_endpoints_found": media_endpoints,
+        "bt_show": bt_show,
+        "cards_short": cards_short,
+        "sinks_short": sinks_short,
+        "gaps": gaps,
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Check Xiaomi Mi 11 Bluetooth A2DP audio readiness (#129)")
+    ap.add_argument("--root", default="/")
+    ap.add_argument("--sysroot", default="/sys")
+    ap.add_argument("--dev-root", default="/dev")
+    ap.add_argument("--runtime-dir", default="/run/user/1000")
+    ap.add_argument("--skip-cmds", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+
+    rep = collect_report(args)
+    if args.json:
+        print(json.dumps(rep, indent=2, sort_keys=True))
+    else:
+        print(f"status={rep['status']} hci={rep['hci_nodes']}")
+        print(f"layout={rep['layout']}")
+        if rep["bluez_sinks"]:
+            print("bluez_sinks:")
+            for s in rep["bluez_sinks"]:
+                print(f"  {s}")
+        for g in rep["gaps"]:
+            print(f"gap: {g}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

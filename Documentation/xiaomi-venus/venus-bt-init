@@ -14,6 +14,7 @@ run_btmgmt() {
 
 if command -v modprobe >/dev/null 2>&1; then
 	modprobe hci_uart >/dev/null 2>&1 || true
+	modprobe uhid >/dev/null 2>&1 || true
 fi
 
 command -v btmgmt >/dev/null 2>&1 || exit 0
@@ -86,6 +87,9 @@ fi
 
 if [ "${configured}" -eq 1 ]; then
 	rfkill unblock bluetooth 2>/dev/null || true
+	if ! run_btmgmt --index "${idx}" info | grep -q "current settings:.*bondable"; then
+		run_btmgmt --index "${idx}" bondable on >/dev/null || true
+	fi
 	if ! run_btmgmt --index "${idx}" info | grep -q "current settings:.*powered"; then
 		run_btmgmt --index "${idx}" power on >/dev/null || true
 	fi
