@@ -127,8 +127,8 @@ struct qcom_battmgr_status {
 	int voltage_now;
 	int current_now;
 	int temperature;
-	int charge_time;
-	int discharge_time;
+	unsigned int discharge_time;
+	unsigned int charge_time;
 	int resistance;
 	int power_now;
 };
@@ -315,7 +315,7 @@ int main(void)
 		return 1;
 	}
 
-	/* Wire 0x0d (Xiaomi BATT_TEMP = 3005 -> 301 tenths degC = 30.1 C). */
+	/* Wire 0x0d (Xiaomi BATT_TEMP = 3005 -> 301 tenths degC = 30.1 C; -156 -> -16). */
 	memset(&resp, 0, sizeof(resp));
 	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
 	resp.intval.property = 0x0d;
@@ -324,6 +324,63 @@ int main(void)
 				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
 	if (battmgr.error != 0 || battmgr.status.temperature != 301) {
 		fprintf(stderr, "FAIL Xiaomi 0x0d temperature=%d\n", battmgr.status.temperature);
+		return 1;
+	}
+
+	memset(&resp, 0, sizeof(resp));
+	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
+	resp.intval.property = 0x0d;
+	resp.intval.value = (u32)(s32)-156;
+	qcom_battmgr_sm8350_callback(&battmgr, &resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
+	if (battmgr.error != 0 || battmgr.status.temperature != -16) {
+		fprintf(stderr, "FAIL Xiaomi 0x0d signed negative temperature=%d\n", battmgr.status.temperature);
+		return 1;
+	}
+
+	/* Remaining shifted Xiaomi properties 0x0f..0x17. */
+	memset(&resp, 0, sizeof(resp));
+	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
+	resp.intval.property = 0x11;
+	resp.intval.value = 4600000;
+	qcom_battmgr_sm8350_callback(&battmgr, &resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
+	if (battmgr.error != 0 || battmgr.info.design_capacity != 4600000) {
+		fprintf(stderr, "FAIL Xiaomi 0x11 design_capacity=%d\n", battmgr.info.design_capacity);
+		return 1;
+	}
+
+	memset(&resp, 0, sizeof(resp));
+	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
+	resp.intval.property = 0x12;
+	resp.intval.value = 4450000;
+	qcom_battmgr_sm8350_callback(&battmgr, &resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
+	if (battmgr.error != 0 || battmgr.info.last_full_capacity != 4450000) {
+		fprintf(stderr, "FAIL Xiaomi 0x12 last_full_capacity=%d\n", battmgr.info.last_full_capacity);
+		return 1;
+	}
+
+	memset(&resp, 0, sizeof(resp));
+	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
+	resp.intval.property = 0x17;
+	resp.intval.value = 12500000;
+	qcom_battmgr_sm8350_callback(&battmgr, &resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
+	if (battmgr.error != 0 || battmgr.status.power_now != 12500000) {
+		fprintf(stderr, "FAIL Xiaomi 0x17 power_now=%d\n", battmgr.status.power_now);
+		return 1;
+	}
+
+	/* Sentinel (u32)-1 for TTF/TTE preserves sentinel value for sysfs -ENODATA check. */
+	memset(&resp, 0, sizeof(resp));
+	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
+	resp.intval.property = 0x14;
+	resp.intval.value = (u32)-1;
+	qcom_battmgr_sm8350_callback(&battmgr, &resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
+	if (battmgr.error != 0 || battmgr.status.charge_time != (unsigned int)-1) {
+		fprintf(stderr, "FAIL Xiaomi 0x14 sentinel charge_time=%u\n", battmgr.status.charge_time);
 		return 1;
 	}
 
@@ -408,6 +465,9 @@ class QcomBattmgrCallbackTest(unittest.TestCase):
         switch_body = cb_src[cb_src.index("switch (opcode)"):]
         self.assertIn("goto out_complete;", switch_body)
         self.assertNotIn("return;", switch_body)
+        self.assertIn('of_machine_is_compatible("xiaomi,venus")', src)
+        self.assertIn("battmgr->status.charge_time == (unsigned int)-1", src)
+        self.assertIn("battmgr->status.discharge_time == (unsigned int)-1", src)
 
         c_program = "\n".join([HARNESS_HEADER, to_wire_src, from_wire_src, cb_src, HARNESS_MAIN])
         with tempfile.TemporaryDirectory() as tmpdir:
