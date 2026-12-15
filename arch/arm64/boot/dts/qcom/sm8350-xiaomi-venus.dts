@@ -1276,13 +1276,36 @@
 };
 
 &cci0_i2c1 {
+	/* Rear wide 108MP (cam-sensor0, CSIPHY2, MCLK2 19.2 MHz, 3-trio C-PHY, reset TLMM 16) */
+	camera@3d {
+		compatible = "samsung,s5khmx";
+		reg = <0x3d>;
+		clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK2_CLK>;
+		assigned-clock-rates = <19200000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk2_default>;
+		reset-gpios = <&tlmm 16 GPIO_ACTIVE_LOW>;
+		dovdd-supply = <&pm8008i_l5>;
+		dvdd-supply = <&pm8008i_l1>;
+		avdd-supply = <&cam_vana_wide>;
+		afvdd-supply = <&pm8008i_l6>;
+		orientation = <1>;
+		rotation = <90>;
+
+		port {
+			s5khmx_ep: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
+				data-lanes = <1 2 3>;
+				link-frequencies = /bits/ 64 <300800000 899200000>;
+				remote-endpoint = <&csiphy2_ep>;
+			};
+		};
+	};
+
 	/*
-	 * Rear wide 108MP (cam-sensor0, CSIPHY2, MCLK2 19.2 MHz, reset TLMM 16):
-	 *   - Sensor (Samsung S5KHMX), VCM (actuator0: vdd=pm8008i_l7, vio=pm8008i_l5),
-	 *     OIS (ois0: vaf=pm8008i_l6, vio=pm8008i_l5, shared MCLK2), EEPROM (eeprom0):
-	 *     CCI addresses/IDs and mainline drivers pending on-device CCI readback.
-	 *   - Supplies: vio=pm8008i_l5, vdig=pm8008i_l1 (1.056 V), vana=cam_vana_wide,
-	 *     vaf=pm8008i_l6.
+	 * Companion devices on cci0_i2c1 (actuator0 ak7377, ois0 bu63169, eeprom0 m24c128x)
+	 * remain deferred pending dedicated mainline drivers.
 	 */
 };
 
@@ -1337,11 +1360,18 @@
 
 	ports {
 		/*
-		 * port@2 (CSIPHY2: rear wide S5KHMX), port@4 (CSIPHY4: rear macro S5K5E9),
-		 * and port@5 (CSIPHY5: front selfie S5K3T2) are deferred until their
-		 * sensor drivers and CCI chip IDs are verified on M2011K2G so they do
-		 * not block v4l2_async_nf_complete() for CSIPHY3.
+		 * port@4 (CSIPHY4: rear macro S5K5E9) and port@5 (CSIPHY5: front selfie S5K3T2)
+		 * remain deferred until their sensor drivers and CCI chip IDs are verified on
+		 * M2011K2G so they do not block v4l2_async_nf_complete() for CSIPHY2/CSIPHY3.
 		 */
+		port@2 {
+			csiphy2_ep: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
+				data-lanes = <0 1 2>;
+				remote-endpoint = <&s5khmx_ep>;
+			};
+		};
+
 		port@3 {
 			csiphy3_ep: endpoint {
 				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
