@@ -269,13 +269,19 @@ class VenusHybridDtbTest(unittest.TestCase):
                       _node_text(dts, "/soc/qcom,spmi@c440000/qcom,pm8350c@2/led-controller-ml@ee00"))
         self.assertIn('regulator-name = "pm8008i_l5";', i2c13_blk)
         self.assertIn('regulator-name = "pm8008j_l5";', i2c13_blk)
-        self.assertIn('compatible = "qcom,sm8350-cci", "qcom,msm8996-cci";',
-                      _node_text(dts, "/soc/cci-ml@ac4f000"))
+        cci0_blk = _node_text(dts, "/soc/cci-ml@ac4f000")
+        self.assertIn('compatible = "qcom,sm8350-cci", "qcom,msm8996-cci";', cci0_blk)
+        self.assertIn('compatible = "samsung,s5k3t2";', cci0_blk)
+        self.assertIn('reg = <0x10>;', cci0_blk)
+        self.assertIn('vdda-supply = <0x7ca>;', cci0_blk)
+        self.assertIn('vddd-supply = <0x7c9>;', cci0_blk)
+        self.assertIn('vddio-supply = <0x7a4>;', cci0_blk)
         cci1_blk = _node_text(dts, "/soc/cci-ml@ac50000")
         self.assertIn('compatible = "ovti,ov13b10";', cci1_blk)
         camss_blk = _node_text(dts, "/soc/isp-ml@ac6a000")
         self.assertIn('compatible = "qcom,sm8350-camss";', camss_blk)
         self.assertIn("iommus = <0x28 0x800 0x440>", camss_blk)
+        self.assertIn("remote-endpoint = <0x7f5>;", camss_blk)
 
         # Verify mainline MPSS remoteproc, IPA, IMEM modem-tables SRAM, and rmtfs_mem.
         self.assertIn('status = "disabled";', _node_text(dts, "/soc/qcom,mss@8a800000"))
