@@ -183,8 +183,16 @@ def audit_kernel_paths(sysfs_root: str = "/sys", dev_root: str = "/dev") -> Dict
 
 
 def run_live_checks() -> Dict[str, Any]:
-    """Execute read-only live checks against QRTR svc=400, ssccli, and SensorProxy D-Bus."""
+    """Execute read-only live checks against QRTR svc=400, udev, ssccli, and SensorProxy."""
     out: Dict[str, Any] = {}
+    if os.path.exists("/dev/fastrpc-sdsp") and os.path.exists("/usr/bin/udevadm"):
+        out["udev_fastrpc_sdsp"] = _run_cmd(
+            ["/usr/bin/udevadm", "info", "-q", "property", "-n", "/dev/fastrpc-sdsp"], timeout=5
+        )
+    if os.path.exists("/usr/bin/systemctl"):
+        out["iio_sensor_proxy_service"] = _run_cmd(
+            ["/usr/bin/systemctl", "is-active", "iio-sensor-proxy"], timeout=5
+        )
     if os.path.exists("/usr/local/bin/venus-ssc-probe"):
         out["venus_ssc_probe_proximity"] = _run_cmd(
             ["/usr/local/bin/venus-ssc-probe", "--probe-proximity", "--all"], timeout=15

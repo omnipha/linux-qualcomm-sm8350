@@ -76,11 +76,19 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 	if [ -x "${SRC}/venus-ssc-probe" ]; then
 		install -d -m 0755 "${ROOT}/usr/local/bin"
 		install -m 0755 "${SRC}/venus-ssc-probe" "${ROOT}/usr/local/bin/venus-ssc-probe"
-	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_ssc_probe.c" ] && command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
-		install -d -m 0755 "${ROOT}/usr/local/bin"
-		aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
-			"${repo_root}/tools/venus_ssc_probe.c" -o "${ROOT}/usr/local/bin/venus-ssc-probe"
-		chmod 0755 "${ROOT}/usr/local/bin/venus-ssc-probe"
+	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_ssc_probe.c" ]; then
+		ssc_cc=""
+		if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+			ssc_cc="aarch64-linux-gnu-gcc"
+		elif [ "$(uname -m)" = "aarch64" ] && command -v gcc >/dev/null 2>&1; then
+			ssc_cc="gcc"
+		fi
+		if [ -n "${ssc_cc}" ]; then
+			install -d -m 0755 "${ROOT}/usr/local/bin"
+			"${ssc_cc}" -static -O2 -Wall -Wextra -Werror \
+				"${repo_root}/tools/venus_ssc_probe.c" -o "${ROOT}/usr/local/bin/venus-ssc-probe"
+			chmod 0755 "${ROOT}/usr/local/bin/venus-ssc-probe"
+		fi
 	fi
 	if [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_proximity_audit.py" ]; then
 		install -d -m 0755 "${ROOT}/usr/local/bin"

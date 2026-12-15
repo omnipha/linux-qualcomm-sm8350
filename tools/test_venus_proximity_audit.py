@@ -2,12 +2,17 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Unit tests for tools/venus_proximity_audit.py (#123)."""
 
+import json
 import os
+import pathlib
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
-import sys
 
 TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
+REPO_ROOT = pathlib.Path(TOOLS_DIR).parent
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
@@ -94,6 +99,84 @@ class VenusProximityAuditTest(unittest.TestCase):
             self.assertTrue(res["fastrpc_sdsp_present"])
             self.assertTrue(res["fastrpc_adsp_present"])
             self.assertEqual(res["ultrasonic_chardevs"], ["elliptic0"])
+
+    def test_ssc_probe_self_test_native_and_arm64(self) -> None:
+        src = REPO_ROOT / "tools" / "venus_ssc_probe.c"
+        cc = shutil.which("clang") or shutil.which("gcc")
+        self.assertIsNotNone(cc, "host C compiler required")
+        with tempfile.TemporaryDirectory() as td:
+            host_bin = os.path.join(td, "venus-ssc-probe")
+            subprocess.run(
+                [cc, "-O2", "-Wall", "-Wextra", "-Werror", str(src), "-o", host_bin],
+                check=True,
+            )
+            res = subprocess.run([host_bin, "--self-test"], capture_output=True, text=True, check=True)
+            self.assertIn("venus-ssc-probe self-test OK", res.stdout)
+
+            if shutil.which("aarch64-linux-gnu-gcc") and shutil.which("qemu-aarch64"):
+                arm_bin = os.path.join(td, "venus-ssc-probe-arm64")
+                subprocess.run(
+                    ["aarch64-linux-gnu-gcc", "-static", "-O2", "-Wall", "-Wextra", "-Werror", str(src), "-o", arm_bin],
+                    check=True,
+                )
+                arm_res = subprocess.run(
+                    ["qemu-aarch64", arm_bin, "--self-test"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertIn("venus-ssc-probe self-test OK", arm_res.stdout)
+
+    def test_cli_json_and_rootfs_sync_staging(self) -> None:
+        rootfs_build = (REPO_ROOT / "Documentation" / "xiaomi-venus" / "build-venus-rootfs.sh").read_text(encoding="utf-8")
+        self.assertIn("usr/local/bin/venus-proximity-audit", rootfs_build)
+        self.assertIn("82-venus-iio-sensor-proxy-proximity.rules", rootfs_build)
+
+        with tempfile.TemporaryDirectory() as td:
+            root_dir = pathlib.Path(td) / "root"
+            root_dir.mkdir()
+            (root_dir / "etc" / "ssh" / "sshd_config.d").mkdir(parents=True)
+            subprocess.run(
+                [
+                    "sh",
+                    str(REPO_ROOT / "Documentation" / "xiaomi-venus" / "venus-rootfs-sync"),
+                    "--root",
+                    str(root_dir),
+                    "--src",
+                    str(REPO_ROOT / "Documentation" / "xiaomi-venus"),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            audit_bin = root_dir / "usr" / "local" / "bin" / "venus-proximity-audit"
+            self.assertTrue(audit_bin.is_file() and os.access(audit_bin, os.X_OK))
+            rule_file = root_dir / "etc" / "udev" / "rules.d" / "82-venus-iio-sensor-proxy-proximity.rules"
+            self.assertIn('ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-proximity"', rule_file.read_text(encoding="utf-8"))
+
+            sysfs = os.path.join(td, "sys")
+            dev = os.path.join(td, "dev")
+            os.makedirs(sysfs)
+            os.makedirs(dev)
+            out = subprocess.check_output(
+                [
+                    "python3",
+                    str(REPO_ROOT / "tools" / "venus_proximity_audit.py"),
+                    "--sensors-dir",
+                    str(root_dir / "var" / "lib" / "venus" / "sensors" / "sensors"),
+                    "--root",
+                    str(root_dir),
+                    "--sysfs-root",
+                    sysfs,
+                    "--dev-root",
+                    dev,
+                    "--json",
+                ],
+                text=True,
+            )
+            parsed = json.loads(out)
+            self.assertTrue(parsed["blobs"]["placeholder"])
+            self.assertTrue(parsed["userspace"]["has_ssc_proximity_udev"])
+            self.assertTrue(parsed["userspace"]["binaries"]["/usr/local/bin/venus-proximity-audit"])
 
 
 if __name__ == "__main__":
