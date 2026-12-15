@@ -560,14 +560,14 @@ cat /sys/bus/usb/devices/usb2/2-0:1.0/usb2-port2/state
 cat /sys/bus/usb/devices/usb3/3-0:1.0/usb3-port2/state
 
 # 2. Device side (over SSH, peripheral mode):
-python3 /path/to/venus-usb-ss-check --mode device
+python3 /usr/local/bin/venus-usb-ss-check --mode device
 cat /sys/class/typec/port0/orientation
 cat /sys/class/udc/a600000.usb/current_speed
 
 # 3. Device host mode + external USB accessory (run only with WLAN SSH active so USB drop is safe):
 echo host > /sys/class/usb_role/a600000.usb-role-switch/role
 sleep 3
-python3 /path/to/venus-usb-ss-check --mode device
+python3 /usr/local/bin/venus-usb-ss-check --mode device
 lsusb -t
 dmesg | tail -n 30 | grep -iE 'dwc3|qmp|xhci|usb [12]-|ucsi|superspeed'
 echo device > /sys/class/usb_role/a600000.usb-role-switch/role

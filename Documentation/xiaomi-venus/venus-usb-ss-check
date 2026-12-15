@@ -11,6 +11,13 @@ import subprocess
 import sys
 
 
+def parse_speed_mbps(val: str) -> int:
+    try:
+        return int(float(val))
+    except (TypeError, ValueError):
+        return 0
+
+
 def read_text(path: str, default: str = "") -> str:
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -133,12 +140,7 @@ def run_host_probe(args: argparse.Namespace) -> dict:
     ]
 
     companion_ports = [p for p in ports if p["location"] == args.port_loc]
-    max_speed = 0
-    for d in target_devs:
-        try:
-            max_speed = max(max_speed, int(float(d["speed"])))
-        except ValueError:
-            pass
+    max_speed = max((parse_speed_mbps(d["speed"]) for d in target_devs), default=0)
 
     if not target_devs:
         status = "DEVICE_ABSENT"
@@ -222,7 +224,7 @@ def run_device_probe(args: argparse.Namespace) -> dict:
             dmesg_lines.append(line)
 
     cur_spd = udc.get("current_speed", "")
-    ext_ss = any(int(float(d.get("speed") or 0)) >= 5000 for d in external if d.get("speed"))
+    ext_ss = any(parse_speed_mbps(d.get("speed", "")) >= 5000 for d in external)
     if cur_spd == "super-speed" or ext_ss:
         status = "SUPERSPEED_OK"
     elif role == "host" and external:

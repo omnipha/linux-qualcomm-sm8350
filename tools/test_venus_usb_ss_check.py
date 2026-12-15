@@ -39,6 +39,9 @@ def build_vmware006_sysroot(sysroot: str, gadget_speed: str | None) -> None:
     os.symlink(usb3_real, os.path.join(bus_devs, "usb3"))
     os.symlink(usb4_real, os.path.join(bus_devs, "usb4"))
 
+    write_file(os.path.join(usb2_real, "idVendor"), "1d6b\n")
+    write_file(os.path.join(usb2_real, "idProduct"), "0003\n")
+    write_file(os.path.join(usb2_real, "speed"), "10000\n")
     write_file(os.path.join(usb2_real, "2-0:1.0", "usb2-port2", "location"), "0x80000002\n")
     write_file(
         os.path.join(usb2_real, "2-0:1.0", "usb2-port2", "state"),
@@ -128,6 +131,58 @@ class VenusUsbSsCheckTest(unittest.TestCase):
             self.assertEqual(rep["typec"]["port0"]["orientation"], "normal")
             self.assertEqual(len(rep["external_accessories"]), 1)
             self.assertEqual(rep["external_accessories"][0]["speed"], "5000")
+
+    def test_device_high_speed_and_non_numeric_speed_and_rootfs_staging(self) -> None:
+        # Device high-speed UDC + unknown external speed does not crash or claim SuperSpeed.
+        with tempfile.TemporaryDirectory() as sysroot:
+            write_file(os.path.join(sysroot, "class", "udc", "a600000.usb", "state"), "configured\n")
+            write_file(os.path.join(sysroot, "class", "udc", "a600000.usb", "current_speed"), "high-speed\n")
+            write_file(os.path.join(sysroot, "class", "usb_role", "a600000.usb-role-switch", "role"), "device\n")
+            rep = self.run_probe("--mode", "device", "--sysroot", sysroot)
+            self.assertEqual(rep["status"], "DEVICE_HIGHSPEED_ONLY")
+
+            write_file(os.path.join(sysroot, "class", "usb_role", "a600000.usb-role-switch", "role"), "host\n")
+            write_file(os.path.join(sysroot, "bus", "usb", "devices", "1-1", "idVendor"), "1234\n")
+            write_file(os.path.join(sysroot, "bus", "usb", "devices", "1-1", "idProduct"), "5678\n")
+            write_file(os.path.join(sysroot, "bus", "usb", "devices", "1-1", "speed"), "unknown\n")
+            rep2 = self.run_probe("--mode", "device", "--sysroot", sysroot)
+            self.assertEqual(rep2["status"], "HOST_HIGHSPEED_ONLY")
+
+        # Rootfs sync stages /usr/local/bin/venus-usb-ss-check executable, and print_human runs cleanly.
+        with tempfile.TemporaryDirectory() as td:
+            root_dir = os.path.join(td, "root")
+            os.makedirs(root_dir)
+            subprocess.run(
+                [
+                    "sh",
+                    os.path.join(REPO_ROOT, "Documentation", "xiaomi-venus", "venus-rootfs-sync"),
+                    "--root",
+                    root_dir,
+                    "--src",
+                    os.path.join(REPO_ROOT, "Documentation", "xiaomi-venus"),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            inst = os.path.join(root_dir, "usr", "local", "bin", "venus-usb-ss-check")
+            self.assertTrue(os.path.isfile(inst) and os.access(inst, os.X_OK))
+            with open(
+                os.path.join(REPO_ROOT, "Documentation", "xiaomi-venus", "build-venus-rootfs.sh"),
+                encoding="utf-8",
+            ) as f:
+                build_sh = f.read()
+            self.assertIn("usr/local/bin/venus-usb-ss-check", build_sh)
+
+            sysroot = os.path.join(td, "sys")
+            build_vmware006_sysroot(sysroot, "480")
+            human = subprocess.run(
+                [sys.executable, inst, "--mode", "host", "--sysroot", sysroot, "--skip-cmds"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("status=HIGHSPEED_ONLY", human.stdout)
+            self.assertIn("companion usb2-port2 ctrl=0000:00:0d.0", human.stdout)
 
 
 if __name__ == "__main__":
