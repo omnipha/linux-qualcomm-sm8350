@@ -421,3 +421,17 @@ Measured on `M2011K2G` (`VMWARE006`, `boot_id` `bc7d1aca-2a04-47cd-83a9-76722dcc
     - `venus-rootfs.ext4`: `0880db03fb75f3f6d7df4d07cfe88b79e4fdbf81a1b2b5b716fc73de7d0ae19c`
     - `venus-rootfs.simg`: `ccc88b9f684605e2fe551177da44c7e6b40dfac89c10087542837b6be93c29b3`
     - `venus-debian-trixie-arm64.packages.txt`: `fc619c73f95e565ceb94bf0fb46de41f68a44022fdade1039e3dc0a9f2849ff7`
+
+## WCN6855 WLAN Association, `ETHTOOL_GPERMADDR`, `qcom_battmgr` Ack & Bluetooth Check (`M2011K2G`, `7.3.8-ga4092b5a759b`, `2026-12-15`, Issues `#68` / `#104`)
+
+Measured on `M2011K2G` (`VMWARE006`, `boot_id` `3e65f108-b30b-4123-a89c-9ca6b74357ed`, `/run/boot-ok` present) running `fix/venus-battmgr-ack-and-wifi-mac` (`a4092b5a7`, kernel `7.3.8-ga4092b5a759b`) over WLAN SSH:
+
+- **Permanent MAC & `venus-wifi-init` (`wlp1s0`, confirming `#68` RCA `-EADDRNOTAVAIL` cause):**
+  - `SIOCETHTOOL` (`ETHTOOL_GPERMADDR`, `len=6`) returned **`00:00:00:00:00:00`** (zero permanent hardware MAC), explaining why NetworkManager's prior MAC restore/randomization hit `do-change-link[3]: failure 99` (`-EADDRNOTAVAIL`).
+  - `/sys/class/net/wlp1s0/addr_assign_type` = `3` and `/sys/class/net/wlp1s0/address` = deterministic locally-administered `02:00:xx:xx:xx:xx` assigned by `/usr/local/sbin/venus-wifi-init`; `/etc/NetworkManager/conf.d/20-venus-wifi.conf` sets `wifi.scan-rand-mac-address=no` for `wlp*`/`wlan*`.
+- **WLAN scan, `nmcli connection up`, DHCP & WLAN SSH:**
+  - `iw dev wlp1s0 scan` returned `31` BSSes (`2.4`/`5 GHz`); `nmcli -t -f DEVICE,TYPE,STATE device status` showed `wlp1s0:wifi:connected`.
+  - Executed `nmcli device wifi rescan ifname wlp1s0` (`RESCAN_RC=0`) followed by `nmcli connection up` (`CON_UP_RC=0`, `Connection successfully activated`), completing `authenticating -> associating -> 4way_handshake -> completed -> ip-config -> dhcp4/dhcp6 new lease -> activated` in `~3.7 s` with **`0`** `failure 99` or `do-change-link` lines in `journalctl -u NetworkManager -b 0`.
+  - `iw dev wlp1s0 link`: `2432.0 MHz`, `-58 dBm`, `rx bitrate: 103.2 MBit/s HE-MCS 4 HE-NSS 2`, `tx bitrate: 229.4 MBit/s HE-MCS 9 HE-NSS 2`, `RX: 5991251 bytes`, `TX: 57609 bytes`. Active SSH sessions stay responsive (`16` `qcom_battmgr` `0x13` invalid-length replies logged in `dmesg`, immediately completed with `-ENODATA` via `out_complete`).
+- **Bluetooth (`hci0`):** `bluetoothctl show`: `Name: venus`, `Powered: yes`, `PowerState: on`, `Discoverable: no`, `Pairable: no`, `Modalias: usb:v1D6Bp0246d0552`; `bluetoothctl --timeout 6 scan on` logged `100` `Device` lines cleanly.
+- **Open `#68` items & PR `#79` disposition:** `iperf3` throughput and owner desktop UI indicator state remain unmeasured (`STATUS.md` stays `🟡`). Base DTS/Kconfig from PR `#79` already landed in `1ee540728` (`#92`), while `PR #104` (`MERGEABLE`) carries the `qcom_battmgr` and WLAN MAC fixes; close PR `#79` via `MERGE-PLAN.md` Section 5 Case B once `PR #104` merges (no rebase of `#79` required).
