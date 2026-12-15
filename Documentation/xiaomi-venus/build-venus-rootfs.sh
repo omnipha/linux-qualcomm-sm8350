@@ -257,7 +257,8 @@ verify_rootfs_contract() {
 	for required in \
 		keel deck deck-common deck-mobile-tweaks deck-plugins rudder rudder-common \
 		openssh-server systemd seatd sudo kbd \
-		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy; do
+		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy \
+		v4l-utils gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad; do
 		grep -q "^${required}	" "${PKG_LIST}" || die "required package missing: ${required}"
 	done
 	for bin in \
@@ -272,6 +273,9 @@ verify_rootfs_contract() {
 		usr/libexec/hexagonrpc/hexagonrpcd \
 		usr/bin/monitor-sensor \
 		usr/libexec/iio-sensor-proxy \
+		usr/bin/media-ctl \
+		usr/bin/v4l2-ctl \
+		usr/bin/gst-launch-1.0 \
 		sbin/init \
 		sbin/reboot-bootloader \
 		usr/local/sbin/venus-early-setup \

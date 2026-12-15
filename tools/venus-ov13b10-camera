@@ -125,9 +125,12 @@ def configure_pipeline(
     exposure: int | None,
     gain: int | None,
     dry_run: bool,
+    hflip: int | None = None,
+    vflip: int | None = None,
+    test_pattern: int | None = None,
 ) -> tuple[int, int, int]:
     width, height = MODES[mode]
-    fmt_str = f"fmt:{MBUS_FMT}/{width}x{height}"
+    fmt_str = f"fmt:{MBUS_FMT}/{width}x{height} field:none"
     links = [
         f"'{topo.sensor_entity}':0->'{topo.csiphy_entity}':0[1]",
         f"'{topo.csiphy_entity}':1->'{topo.csid_entity}':0[1]",
@@ -148,16 +151,19 @@ def configure_pipeline(
     for pad_fmt in pads:
         run_cmd(["media-ctl", "-d", topo.media_dev, "-V", pad_fmt], dry_run)
 
-    if exposure is not None:
-        run_cmd(
-            ["v4l2-ctl", "-d", topo.sensor_subdev, "--set-ctrl", f"exposure={exposure}"],
-            dry_run,
-        )
-    if gain is not None:
-        run_cmd(
-            ["v4l2-ctl", "-d", topo.sensor_subdev, "--set-ctrl", f"analogue_gain={gain}"],
-            dry_run,
-        )
+    ctrl_map = (
+        ("exposure", exposure),
+        ("analogue_gain", gain),
+        ("horizontal_flip", hflip),
+        ("vertical_flip", vflip),
+        ("test_pattern", test_pattern),
+    )
+    for ctrl_name, ctrl_val in ctrl_map:
+        if ctrl_val is not None:
+            run_cmd(
+                ["v4l2-ctl", "-d", topo.sensor_subdev, "--set-ctrl", f"{ctrl_name}={ctrl_val}"],
+                dry_run,
+            )
 
     out = run_cmd(
         [
@@ -185,8 +191,32 @@ def png_chunk(tag: bytes, payload: bytes) -> bytes:
     return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
 
 
-def write_png_from_ppm(ppm_path: str, png_path: str) -> None:
-    """Convert binary P6 PPM into a standard 24-bit RGB PNG using Python stdlib zlib."""
+def rotate_rgb24(rgb: bytes, width: int, height: int, rotate_deg: int) -> tuple[bytes, int, int]:
+    """Rotate packed RGB24 image clockwise by 0/90/180/270 degrees."""
+    if rotate_deg == 0:
+        return rgb, width, height
+    if rotate_deg == 180:
+        out = bytearray(len(rgb))
+        total = width * height
+        for i in range(total):
+            src = (total - 1 - i) * 3
+            dst = i * 3
+            out[dst : dst + 3] = rgb[src : src + 3]
+        return bytes(out), width, height
+    if rotate_deg in (90, 270):
+        out_w, out_h = height, width
+        out = bytearray(len(rgb))
+        for y in range(height):
+            for x in range(width):
+                nx, ny = (height - 1 - y, x) if rotate_deg == 90 else (y, width - 1 - x)
+                src = (y * width + x) * 3
+                dst = (ny * out_w + nx) * 3
+                out[dst : dst + 3] = rgb[src : src + 3]
+        return bytes(out), out_w, out_h
+    raise ValueError(f"Unsupported rotation: {rotate_deg}")
+
+
+def read_ppm(ppm_path: str) -> tuple[bytes, int, int]:
     with open(ppm_path, "rb") as f:
         header = f.read(64)
         m = re.match(rb"^P6\s+(\d+)\s+(\d+)\s+255\s", header)
@@ -198,6 +228,19 @@ def write_png_from_ppm(ppm_path: str, png_path: str) -> None:
         rgb = f.read(width * height * 3)
         if len(rgb) != width * height * 3:
             raise RuntimeError(f"Short PPM pixel payload in {ppm_path}")
+    return rgb, width, height
+
+
+def write_ppm(rgb: bytes, width: int, height: int, ppm_path: str) -> None:
+    with open(ppm_path, "wb") as out:
+        out.write(f"P6\n{width} {height}\n255\n".encode("ascii"))
+        out.write(rgb)
+
+
+def write_png_from_ppm(ppm_path: str, png_path: str, rotate_deg: int = 0) -> None:
+    """Convert binary P6 PPM into a standard 24-bit RGB PNG using Python stdlib zlib."""
+    rgb, width, height = read_ppm(ppm_path)
+    rgb, width, height = rotate_rgb24(rgb, width, height, rotate_deg)
 
     row_stride = width * 3
     raw_scanlines = bytearray((row_stride + 1) * height)
@@ -234,11 +277,18 @@ def resolve_decoder(explicit: str | None) -> str:
 
 def do_photo(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
     width, height, stride = configure_pipeline(
-        topo, "photo", args.exposure, args.gain, args.dry_run
+        topo,
+        "photo",
+        args.exposure,
+        args.gain,
+        args.dry_run,
+        args.hflip,
+        args.vflip,
+        args.test_pattern,
     )
     if args.dry_run:
         print(
-            f"DRY-RUN: capture {args.settle_frames} {width}x{height} ({PIXFMT}, stride={stride}) frames -> {args.out}"
+            f"DRY-RUN: capture {args.settle_frames} {width}x{height} ({PIXFMT}, stride={stride}, rotate={args.rotate}) frames -> {args.out}"
         )
         return 0
 
@@ -284,22 +334,50 @@ def do_photo(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
             ],
             check=True,
         )
-        if not args.out.lower().endswith(".ppm"):
-            write_png_from_ppm(ppm_path, args.out)
-        print(f"Saved {width}x{height} photo to {args.out} ({os.path.getsize(args.out)} B)")
+        if args.out.lower().endswith(".ppm"):
+            if args.rotate:
+                rgb, rw, rh = rotate_rgb24(*read_ppm(ppm_path), args.rotate)
+                write_ppm(rgb, rw, rh, args.out)
+        else:
+            write_png_from_ppm(ppm_path, args.out, args.rotate)
+        print(f"Saved {width}x{height} (rotate={args.rotate}) photo to {args.out} ({os.path.getsize(args.out)} B)")
     return 0
+
+
+def stop_child(proc: subprocess.Popen[bytes]) -> bool:
+    """Terminate a child pipeline process if still alive and always reap it."""
+    terminated = False
+    if proc.poll() is None:
+        terminated = True
+        proc.terminate()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    else:
+        proc.wait()
+    return terminated
 
 
 def do_preview(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
     width, height, stride = configure_pipeline(
-        topo, "preview", args.exposure, args.gain, args.dry_run
+        topo,
+        "preview",
+        args.exposure,
+        args.gain,
+        args.dry_run,
+        args.hflip,
+        args.vflip,
+        args.test_pattern,
     )
     gst_launch = shutil.which("gst-launch-1.0")
     has_wayland = bool(os.environ.get("WAYLAND_DISPLAY")) and bool(gst_launch)
+    flip_map = {90: "90r", 180: "180", 270: "90l"}
     if args.dry_run:
         sink = "waylandsink sync=false" if (has_wayland and not args.frames) else "headless-rgb-stats"
         print(
-            f"DRY-RUN: stream {width}x{height} ({PIXFMT}, stride={stride}) -> venus-raw10-decode --raw-rgb -> {sink}"
+            f"DRY-RUN: stream {width}x{height}@{args.fps}fps ({PIXFMT}, stride={stride}, rotate={args.rotate}) -> venus-raw10-decode --raw-rgb -> {sink}"
         )
         return 0
 
@@ -309,7 +387,7 @@ def do_preview(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
         "-d",
         topo.video_dev,
         "--stream-mmap=4",
-        *(["--stream-count", str(args.frames)] if args.frames else []),
+        *(["--stream-count=" + str(args.frames)] if args.frames else []),
         "--stream-to=-",
     ]
     dec_cmd = [
@@ -357,13 +435,14 @@ def do_preview(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
         "format=rgb",
         f"width={width}",
         f"height={height}",
-        "framerate=15/1",
+        f"framerate={args.fps}/1",
         "!",
         "videoconvert",
-        "!",
-        "waylandsink",
-        "sync=false",
     ]
+    if args.rotate in flip_map:
+        gst_cmd.extend(["!", "videoflip", f"video-direction={flip_map[args.rotate]}"])
+    gst_cmd.extend(["!", "waylandsink", "sync=false"])
+
     v4l_p = subprocess.Popen(v4l_cmd, stdout=subprocess.PIPE)
     dec_p = subprocess.Popen(dec_cmd, stdin=v4l_p.stdout, stdout=subprocess.PIPE)
     gst_p = subprocess.Popen(gst_cmd, stdin=dec_p.stdout)
@@ -371,9 +450,23 @@ def do_preview(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
     v4l_p.stdout.close()
     dec_p.stdout.close()
     rc = gst_p.wait()
-    dec_p.terminate()
-    v4l_p.terminate()
-    return rc
+    stopped_dec = stop_child(dec_p)
+    stopped_v4l = stop_child(v4l_p)
+    if rc != 0:
+        return rc
+    if not stopped_v4l and v4l_p.returncode != 0:
+        return v4l_p.returncode
+    if not stopped_dec and dec_p.returncode != 0:
+        return dec_p.returncode
+    return 0
+
+
+def add_sensor_ctrl_args(subparser: argparse.ArgumentParser) -> None:
+    subparser.add_argument("--exposure", type=int)
+    subparser.add_argument("--gain", type=int)
+    subparser.add_argument("--hflip", type=int, choices=(0, 1))
+    subparser.add_argument("--vflip", type=int, choices=(0, 1))
+    subparser.add_argument("--test-pattern", type=int, choices=(0, 1, 2, 3, 4))
 
 
 def main() -> int:
@@ -385,26 +478,37 @@ def main() -> int:
 
     p_setup = sub.add_parser("setup", help="Configure OV13B10 media links and format")
     p_setup.add_argument("--mode", choices=tuple(MODES), default="photo")
-    p_setup.add_argument("--exposure", type=int)
-    p_setup.add_argument("--gain", type=int)
+    add_sensor_ctrl_args(p_setup)
 
     p_photo = sub.add_parser("photo", help="Capture and decode a 13 MP still image")
     p_photo.add_argument("--out", default="/tmp/ov13b10-photo.png")
     p_photo.add_argument("--raw", help="Optional path to keep raw pgAA Bayer frame")
     p_photo.add_argument("--settle-frames", type=int, default=5)
-    p_photo.add_argument("--exposure", type=int)
-    p_photo.add_argument("--gain", type=int)
+    p_photo.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=0)
+    add_sensor_ctrl_args(p_photo)
 
     p_prev = sub.add_parser("preview", help="Run live 2104x1560 viewfinder preview")
     p_prev.add_argument("--frames", type=int, default=0, help="Stop after N frames (0=continuous)")
     p_prev.add_argument("--wayland", action="store_true", help="Force GStreamer waylandsink even with --frames")
-    p_prev.add_argument("--exposure", type=int)
-    p_prev.add_argument("--gain", type=int)
+    p_prev.add_argument("--fps", type=int, default=15, help="GStreamer caps framerate numerator")
+    p_prev.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=0)
+    add_sensor_ctrl_args(p_prev)
 
     args = parser.parse_args()
+    if getattr(args, "fps", 1) <= 0:
+        parser.error("--fps must be > 0")
     topo = discover_topology(args.media_ctl_dump)
     if args.cmd == "setup":
-        w, h, s = configure_pipeline(topo, args.mode, args.exposure, args.gain, args.dry_run)
+        w, h, s = configure_pipeline(
+            topo,
+            args.mode,
+            args.exposure,
+            args.gain,
+            args.dry_run,
+            args.hflip,
+            args.vflip,
+            args.test_pattern,
+        )
         print(json.dumps({**topo.__dict__, "width": w, "height": h, "stride": s, "pixelformat": PIXFMT}, indent=2))
         return 0
     if args.cmd == "photo":

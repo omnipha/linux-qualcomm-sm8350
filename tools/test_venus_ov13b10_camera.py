@@ -161,9 +161,9 @@ class VenusOv13b10CameraTest(unittest.TestCase):
             dump_path = tmp_p / "media-ctl.txt"
             dump_path.write_text(SAMPLE_MEDIA_CTL, encoding="utf-8")
             for subcmd, extra in (
-                ("setup", ["--mode", "photo"]),
-                ("photo", ["--out", str(png_path)]),
-                ("preview", ["--frames", "5"]),
+                ("setup", ["--mode", "photo", "--test-pattern", "1"]),
+                ("photo", ["--out", str(png_path), "--rotate", "90"]),
+                ("preview", ["--frames", "5", "--fps", "30", "--rotate", "90"]),
             ):
                 out = subprocess.check_output(
                     ["python3", str(CLI_SCRIPT), "--media-ctl-dump", str(dump_path), "--dry-run", subcmd, *extra],
@@ -172,7 +172,238 @@ class VenusOv13b10CameraTest(unittest.TestCase):
                 self.assertIn("ov13b10 7-0036", out)
                 if subcmd == "setup":
                     self.assertIn("pixelformat=pgAA", out)
+                    self.assertIn("field:none", out)
+                    self.assertIn("test_pattern=1", out)
                     self.assertIn('"/dev/video0"', out)
+                elif subcmd == "preview":
+                    self.assertIn("2104x1560@30fps", out)
+
+            # Rotate 64x48 PPM by 90 deg -> 48x64 PNG
+            rot_png = tmp_p / "sample-rot90.png"
+            mod.write_png_from_ppm(str(ppm_path), str(rot_png), rotate_deg=90)
+            rot_data = rot_png.read_bytes()
+            self.assertTrue(rot_data.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(struct.unpack(">II", rot_data[16:24]), (48, 64))
+
+            # Multi-frame --raw-rgb --stats streaming + invalid stride check
+            raw_two = tmp_p / "two.raw"
+            raw_one = pack_grbg10p(64, 48, 96)
+            raw_two.write_bytes(raw_one + raw_one)
+            stream_res = subprocess.run(
+                [
+                    str(dec_bin),
+                    "--input",
+                    str(raw_two),
+                    "--output",
+                    "-",
+                    "--width",
+                    "64",
+                    "--height",
+                    "48",
+                    "--stride",
+                    "96",
+                    "--raw-rgb",
+                    "--stats",
+                ],
+                capture_output=True,
+                check=True,
+            )
+            self.assertEqual(len(stream_res.stdout), 2 * 64 * 48 * 3)
+            self.assertIn(b"frame=0 width=64 height=48", stream_res.stderr)
+            self.assertIn(b"frame=1 width=64 height=48", stream_res.stderr)
+            bad_stride = subprocess.run(
+                [
+                    str(dec_bin),
+                    "--input",
+                    str(raw_one),
+                    "--output",
+                    str(ppm_path),
+                    "--width",
+                    "64",
+                    "--height",
+                    "48",
+                    "--stride",
+                    "40",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad_stride.returncode, 0)
+            self.assertIn("too small", bad_stride.stderr)
+
+    def test_mocked_pipeline_execution_and_failure_propagation(self) -> None:
+        cc = shutil.which("clang") or shutil.which("gcc")
+        self.assertIsNotNone(cc, "host C compiler required")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = pathlib.Path(tmp)
+            dec_bin = tmp_p / "venus-raw10-decode"
+            subprocess.run(
+                [cc, "-O2", "-Wall", "-Wextra", "-Werror", str(DECODER_SRC), "-lm", "-o", str(dec_bin)],
+                check=True,
+            )
+
+            bin_dir = tmp_p / "bin"
+            bin_dir.mkdir()
+            dump_path = tmp_p / "media-ctl.txt"
+            dump_path.write_text(SAMPLE_MEDIA_CTL, encoding="utf-8")
+            log_path = tmp_p / "cmds.log"
+
+            media_shim = bin_dir / "media-ctl"
+            media_shim.write_text(
+                f"""#!/usr/bin/env python3
+import pathlib, sys
+with open({str(log_path)!r}, "a", encoding="utf-8") as f:
+    f.write("media-ctl " + " ".join(sys.argv[1:]) + "\\n")
+if "-p" in sys.argv:
+    sys.stdout.write(pathlib.Path({str(dump_path)!r}).read_text(encoding="utf-8"))
+""",
+                encoding="utf-8",
+            )
+            media_shim.chmod(0o755)
+
+            v4l_shim = bin_dir / "v4l2-ctl"
+            v4l_shim.write_text(
+                f"""#!/usr/bin/env python3
+import os, sys
+with open({str(log_path)!r}, "a", encoding="utf-8") as f:
+    f.write("v4l2-ctl " + " ".join(sys.argv[1:]) + "\\n")
+if os.environ.get("FAIL_STREAM") == "1" and any(a.startswith("--stream-mmap") for a in sys.argv):
+    sys.stderr.write("VIDIOC_STREAMON returned -1 (Broken pipe)\\n")
+    sys.exit(1)
+fmt = next((a for a in sys.argv if a.startswith("width=")), "")
+if "--get-fmt-video" in sys.argv:
+    sys.stdout.write("\\tWidth/Height      : 4208/3120\\n\\tPixel Format      : 'pgAA'\\n\\tBytes per Line    : 5264\\n")
+elif any(a.startswith("--stream-to=") for a in sys.argv):
+    out_arg = next(a for a in sys.argv if a.startswith("--stream-to=")).split("=", 1)[1]
+    cnt_arg = next((a for a in sys.argv if a.startswith("--stream-count=")), "--stream-count=1")
+    count = int(cnt_arg.split("=", 1)[1])
+    w, h = (4208, 3120) if os.environ.get("FAKE_MODE") == "photo" else (2104, 1560)
+    stride = ((w * 5) // 4 + 15) & ~15
+    frame = b"\\x40" * (stride * h)
+    if out_arg == "-":
+        for _ in range(count):
+            sys.stdout.buffer.write(frame)
+        sys.stdout.buffer.flush()
+    else:
+        with open(out_arg, "wb") as f:
+            for _ in range(count):
+                f.write(frame)
+""",
+                encoding="utf-8",
+            )
+            v4l_shim.chmod(0o755)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env['PATH']}"
+
+            photo_png = tmp_p / "photo.png"
+            raw_keep = tmp_p / "kept.raw"
+            photo_env = {**env, "FAKE_MODE": "photo"}
+            res_photo = subprocess.run(
+                [
+                    "python3",
+                    str(CLI_SCRIPT),
+                    "--decoder",
+                    str(dec_bin),
+                    "photo",
+                    "--settle-frames",
+                    "2",
+                    "--raw",
+                    str(raw_keep),
+                    "--out",
+                    str(photo_png),
+                ],
+                env=photo_env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Saved 4208x3120 (rotate=0) photo", res_photo.stdout)
+            self.assertEqual(raw_keep.stat().st_size, 5264 * 3120)
+            png_bytes = photo_png.read_bytes()
+            self.assertTrue(png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(struct.unpack(">II", png_bytes[16:24]), (4208, 3120))
+
+            prev_env = {**env, "FAKE_MODE": "preview"}
+            # Replace v4l2-ctl --get-fmt-video response width/stride for preview (2640) via wrapper behavior
+            v4l_shim.write_text(
+                v4l_shim.read_text(encoding="utf-8").replace(
+                    "\\tWidth/Height      : 4208/3120\\n\\tPixel Format      : 'pgAA'\\n\\tBytes per Line    : 5264\\n",
+                    "\\tWidth/Height      : 2104/1560\\n\\tPixel Format      : 'pgAA'\\n\\tBytes per Line    : 2640\\n",
+                ),
+                encoding="utf-8",
+            )
+            res_prev = subprocess.run(
+                ["python3", str(CLI_SCRIPT), "--decoder", str(dec_bin), "preview", "--frames", "2"],
+                env=prev_env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Preview streamed 2 decoded 2104x1560 RGB frames", res_prev.stdout)
+
+            fail_env = {**prev_env, "FAIL_STREAM": "1"}
+            res_fail = subprocess.run(
+                ["python3", str(CLI_SCRIPT), "--decoder", str(dec_bin), "preview", "--frames", "2"],
+                env=fail_env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_fail.returncode, 0)
+
+    def test_dts_defconfig_and_rootfs_contract(self) -> None:
+        defconfig = (REPO_ROOT / "arch" / "arm64" / "configs" / "omnipha_sm8350_defconfig").read_text(encoding="utf-8")
+        dts = (REPO_ROOT / "arch" / "arm64" / "boot" / "dts" / "qcom" / "sm8350-xiaomi-venus.dts").read_text(encoding="utf-8")
+        rootfs_build = (REPO_ROOT / "Documentation" / "xiaomi-venus" / "build-venus-rootfs.sh").read_text(encoding="utf-8")
+        rootfs_sync = (REPO_ROOT / "Documentation" / "xiaomi-venus" / "venus-rootfs-sync").read_text(encoding="utf-8")
+
+        self.assertIn("CONFIG_VIDEO_QCOM_CAMSS=m", defconfig)
+        self.assertIn("CONFIG_VIDEO_OV13B10=m", defconfig)
+        for token in (
+            'compatible = "ovti,ov13b10";',
+            "rotation = <90>;",
+            "link-frequencies = /bits/ 64 <560000000>;",
+            "remote-endpoint = <&csiphy3_ep>;",
+        ):
+            self.assertIn(token, dts)
+
+        for token in (
+            "v4l-utils",
+            "gstreamer1.0-tools",
+            "gstreamer1.0-plugins-good",
+            "gstreamer1.0-plugins-bad",
+            "usr/bin/media-ctl",
+            "usr/bin/v4l2-ctl",
+            "usr/bin/gst-launch-1.0",
+            "usr/local/bin/venus-raw10-decode",
+            "usr/local/bin/venus-ov13b10-camera",
+        ):
+            self.assertIn(token, rootfs_build)
+        self.assertIn("venus-raw10-decode", rootfs_sync)
+        self.assertIn("venus-ov13b10-camera", rootfs_sync)
+
+        # Verify venus-rootfs-sync installs both camera binaries cleanly into a staged root.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = pathlib.Path(tmp)
+            src_dir = tmp_p / "src"
+            root_dir = tmp_p / "root"
+            src_dir.mkdir()
+            root_dir.mkdir()
+            dummy_dec = src_dir / "venus-raw10-decode"
+            dummy_dec.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            dummy_dec.chmod(0o755)
+            shutil.copy2(CLI_SCRIPT, src_dir / "venus-ov13b10-camera")
+            shutil.copy2(REPO_ROOT / "Documentation" / "xiaomi-venus" / "venus-rootfs-sync", src_dir / "venus-rootfs-sync")
+            subprocess.run(
+                ["sh", str(src_dir / "venus-rootfs-sync"), "--root", str(root_dir), "--src", str(src_dir)],
+                check=True,
+                capture_output=True,
+            )
+            for rel in ("usr/local/bin/venus-raw10-decode", "usr/local/bin/venus-ov13b10-camera"):
+                inst = root_dir / rel
+                self.assertTrue(inst.is_file(), f"missing {rel}")
+                self.assertTrue(os.access(inst, os.X_OK), f"not executable: {rel}")
 
 
 if __name__ == "__main__":
