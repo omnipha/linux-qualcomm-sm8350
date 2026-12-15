@@ -459,3 +459,16 @@ Measured on `M2011K2G` (`VMWARE006`, `boot_id` `3e65f108-b30b-4123-a89c-9ca6b743
     2. **Leave `dtbo_b` and `vbmeta_b` untouched** unless readback shows divergence from the TWRP read-only backups (`dtbo_b.img` `069bd79569df1a49c0d0ace1f2d0fe4c2f57f6b8f79c2dc323ba899c3197e41d`, `vbmeta_b.img` `6fcc74b1c96e19be91d591da92e9b9dc63ddae3dd223398433bcabe0baa8db5a`).
     3. Verify `sha256sum -c SHA256SUMS` inside `~/phone-second-life-data/mb015/backups/2026-12-14-pre-pr104-host-artifacts/`, run `fastboot set_active b`, flash **only** `boot_b` (`67a94596...`) and `vendor_boot_b` (`5886c19d...`), and run `fastboot reboot` (do **not** flash `out/dist-venus/` PR `#131` images).
     4. **Recovery success criterion:** USB (`1d6b:0104`, `172.16.42.1`) and/or WLAN SSH (`192.168.178.195`) connects cleanly within `120 s`, `hostname` = `venus`, `uname -r` = `7.3.8-gb8a6666417cd`, `/run/boot-ok` exists (`0` failed core units), `/dev/sde38` + `/dev/sde50` read back `67a94596...` / `5886c19d...`, and `wlp1s0` + `ov13b10` (`7-0036`) remain healthy. Only after recovering a stable SSH baseline (and optionally OTA-updating to `origin/main` `8ac16a979` + reviewing `journalctl` for `17:58` clues) should `#118` PR `#131` testing resume.
+- **Post-recovery `#118` bring-up verification & verbatim merge sequence (Wave 3-10 after Wave 1/2):**
+  1. **Host verification confirmed (`2026-12-15` vs `origin/main` `8ac16a979`):** `tools.test_venus_hybrid_dtb` (`1` test `OK`, validating hybrid DTB + stock `dtbo_b[31]` `fdtoverlay`), `make ARCH=arm64 LLVM=1 W=1` (`qcom/sm8350-xiaomi-venus.dtb`, `drivers/media/i2c/s5khmx.o`, `drivers/media/platform/qcom/camss/camss-csid-680.o`, `drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.o` exited `0`), and PR `#131` CI `2/2` `SUCCESS`.
+  2. **On-device verification once SSH baseline returns:** build and OTA-deploy (`./build-venus.sh --sync-defconfig --hybrid-dtb && python3 tools/venus_kernel_update.py --slot b --reboot`), verify `/run/boot-ok` + `wlp1s0` + `ov13b10` (`7-0036`), inspect `dmesg` (`s5khmx 5-003d` `0x1ad0` + `qcom-camss` `CSIPHY2` C-PHY), verify `media-ctl -p` (`s5khmx` -> `csiphy2` -> `csid` `CSI2_RX_CFG0_PHY_TYPE_SEL` -> `vfe`), and capture a non-zero raw frame before updating `STATUS.md`.
+  3. **Verbatim Wave 3-10 merge commands for PR `#131` (covering `dtbo`/hybrid-DTB, `camss` `CSIPHY2`/C-PHY, and `s5khmx`, run after Wave 1 `#114 -> #110 -> #111 -> #112 -> #117 -> #109` lands):**
+     ```sh
+     git fetch origin main
+     git checkout feat/venus-s5khmx-main-camera
+     git rebase origin/main
+     python3 -m unittest -v tools.test_venus_hybrid_dtb
+     git push --force-with-lease origin feat/venus-s5khmx-main-camera
+     gh pr checks 131 --repo omnipha/linux-qualcomm-sm8350 --watch
+     gh pr merge 131 --repo omnipha/linux-qualcomm-sm8350 --squash --delete-branch
+     ```
