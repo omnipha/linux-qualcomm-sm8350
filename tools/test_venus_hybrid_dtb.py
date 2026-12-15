@@ -265,6 +265,9 @@ class VenusHybridDtbTest(unittest.TestCase):
         self.assertIn('gpio = <0x90 93 0>;', _node_text(dts, "/camera-front-vdig-regulator"))
         self.assertIn('gpio = <0x90 66 0>;', _node_text(dts, "/camera-front-vana-regulator"))
         self.assertIn('gpio = <0x90 34 0>;', _node_text(dts, "/camera-macro-vana-regulator"))
+        mclk4_blk = _node_text(dts, "/soc/pinctrl@f000000/cam-mclk4-default-ml-state")
+        self.assertIn('pins = "gpio104";', mclk4_blk)
+        self.assertIn('function = "cam_mclk";', mclk4_blk)
         self.assertIn('compatible = "qcom,pm8350c-flash-led", "qcom,spmi-flash-led";',
                       _node_text(dts, "/soc/qcom,spmi@c440000/qcom,pm8350c@2/led-controller-ml@ee00"))
         self.assertIn('regulator-name = "pm8008i_l5";', i2c13_blk)

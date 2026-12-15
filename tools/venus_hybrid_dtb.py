@@ -443,6 +443,14 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tphandle = <0x7c6>;
 \t\t\t};
 
+\t\t\tcam-mclk4-default-ml-state {
+\t\t\t\tpins = "gpio104";
+\t\t\t\tfunction = "cam_mclk";
+\t\t\t\tdrive-strength = <2>;
+\t\t\t\tbias-disable;
+\t\t\t\tphandle = <0x7f4>;
+\t\t\t};
+
 \t\t\tcam-mclk5-default-ml-state {
 \t\t\t\tpins = "gpio105";
 \t\t\t\tfunction = "cam_mclk";
