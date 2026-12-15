@@ -82,6 +82,22 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 			"${repo_root}/tools/venus_ssc_probe.c" -o "${ROOT}/usr/local/bin/venus-ssc-probe"
 		chmod 0755 "${ROOT}/usr/local/bin/venus-ssc-probe"
 	fi
+	if [ -x "${SRC}/venus-raw10-decode" ]; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		install -m 0755 "${SRC}/venus-raw10-decode" "${ROOT}/usr/local/bin/venus-raw10-decode"
+	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_raw10_decode.c" ] && command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
+			"${repo_root}/tools/venus_raw10_decode.c" -lm -o "${ROOT}/usr/local/bin/venus-raw10-decode"
+		chmod 0755 "${ROOT}/usr/local/bin/venus-raw10-decode"
+	fi
+	if [ -x "${SRC}/venus-ov13b10-camera" ]; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		install -m 0755 "${SRC}/venus-ov13b10-camera" "${ROOT}/usr/local/bin/venus-ov13b10-camera"
+	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus-ov13b10-camera" ]; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		install -m 0755 "${repo_root}/tools/venus-ov13b10-camera" "${ROOT}/usr/local/bin/venus-ov13b10-camera"
+	fi
 	if [ -x "${SRC}/build-venus-sensors.sh" ] && command -v bash >/dev/null 2>&1; then
 		if [ ! -s "${ROOT}/var/lib/venus/sensors/sensors/sns_reg.conf" ] || \
 		   grep -q '^# VENUS_SENSOR_PLACEHOLDER' "${ROOT}/var/lib/venus/sensors/sensors/sns_reg.conf" 2>/dev/null; then
