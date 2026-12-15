@@ -2901,6 +2901,32 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\tclock-frequency = <400000>;
 \t\t\t\t#address-cells = <1>;
 \t\t\t\t#size-cells = <0>;
+
+\t\t\t\tcamera@10 {
+\t\t\t\t\tcompatible = "samsung,s5k3t2";
+\t\t\t\t\treg = <0x10>;
+\t\t\t\t\tclocks = <0x31 88>;
+\t\t\t\t\tassigned-clocks = <0x31 88>;
+\t\t\t\t\tassigned-clock-rates = <19200000>;
+\t\t\t\t\tpinctrl-names = "default";
+\t\t\t\t\tpinctrl-0 = <0x7c7>;
+\t\t\t\t\treset-gpios = <0x90 17 1>;
+\t\t\t\t\tvdda-supply = <0x7ca>;
+\t\t\t\t\tvddd-supply = <0x7c9>;
+\t\t\t\t\tvddio-supply = <0x7a4>;
+\t\t\t\t\torientation = <0>;
+\t\t\t\t\trotation = <270>;
+
+\t\t\t\t\tport {
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tbus-type = <4>;
+\t\t\t\t\t\t\tdata-lanes = <1 2 3 4>;
+\t\t\t\t\t\t\tlink-frequencies = /bits/ 64 <448000000 300000000>;
+\t\t\t\t\t\t\tremote-endpoint = <0x7f6>;
+\t\t\t\t\t\t\tphandle = <0x7f5>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+\t\t\t\t};
 \t\t\t};
 
 \t\t\ti2c-bus@1 {
@@ -3033,6 +3059,18 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\tdata-lanes = <0 1 2 3>;
 \t\t\t\t\t\tremote-endpoint = <0x7ae>;
 \t\t\t\t\t\tphandle = <0x7af>;
+\t\t\t\t\t};
+\t\t\t\t};
+
+\t\t\t\tport@5 {
+\t\t\t\t\treg = <5>;
+
+\t\t\t\t\tendpoint {
+\t\t\t\t\t\tbus-type = <4>;
+\t\t\t\t\t\tclock-lanes = <7>;
+\t\t\t\t\t\tdata-lanes = <0 1 2 3>;
+\t\t\t\t\t\tremote-endpoint = <0x7f5>;
+\t\t\t\t\t\tphandle = <0x7f6>;
 \t\t\t\t\t};
 \t\t\t\t};
 \t\t\t};
