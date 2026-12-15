@@ -82,6 +82,10 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 			"${repo_root}/tools/venus_ssc_probe.c" -o "${ROOT}/usr/local/bin/venus-ssc-probe"
 		chmod 0755 "${ROOT}/usr/local/bin/venus-ssc-probe"
 	fi
+	if [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_proximity_audit.py" ]; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		install -m 0755 "${repo_root}/tools/venus_proximity_audit.py" "${ROOT}/usr/local/bin/venus-proximity-audit"
+	fi
 	if [ -x "${SRC}/build-venus-sensors.sh" ] && command -v bash >/dev/null 2>&1; then
 		if [ ! -s "${ROOT}/var/lib/venus/sensors/sensors/sns_reg.conf" ] || \
 		   grep -q '^# VENUS_SENSOR_PLACEHOLDER' "${ROOT}/var/lib/venus/sensors/sensors/sns_reg.conf" 2>/dev/null; then
@@ -431,6 +435,16 @@ KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 EOF
 chmod 0644 "${ROOT}/etc/ssh/sshd_config.d/99-venus-ssh.conf"
+
+install -d -m 0755 "${ROOT}/etc/udev/rules.d"
+cat > "${ROOT}/etc/udev/rules.d/82-venus-iio-sensor-proxy-proximity.rules" <<'EOF'
+# Upstream iio-sensor-proxy 80-iio-sensor-proxy.rules only tags ssc-light and
+# ssc-compass on fastrpc-{adsp,sdsp}*; add ssc-proximity so libssc-enabled
+# iio-sensor-proxy queries SLPI proximity SUIDs (#123).
+ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-proximity"
+ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-proximity"
+EOF
+chmod 0644 "${ROOT}/etc/udev/rules.d/82-venus-iio-sensor-proxy-proximity.rules"
 
 if [ -d "${ROOT}/etc/systemd/system" ]; then
 	install -d -m 0755 \

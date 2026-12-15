@@ -42,14 +42,24 @@
 #define SNS_SUID_MSGID_EVENT            768U
 #define SNS_STD_SENSOR_MSGID_CONFIG     513U
 #define SNS_STD_SENSOR_MSGID_ON_CHANGE  514U
+#define SNS_PROXIMITY_MSGID_EVENT       769U
 #define SNS_STD_SENSOR_MSGID_EVENT      1025U
 
-#define SNS_ATTR_ID_NAME        0
-#define SNS_ATTR_ID_TYPE        1
-#define SNS_ATTR_ID_VENDOR      2
-#define SNS_ATTR_ID_AVAILABLE   4
-#define SNS_ATTR_ID_RATES       6
-#define SNS_ATTR_ID_STREAM_TYPE 11
+#define SNS_ATTR_ID_NAME                0
+#define SNS_ATTR_ID_TYPE                1
+#define SNS_ATTR_ID_VENDOR              2
+#define SNS_ATTR_ID_VERSION             3
+#define SNS_ATTR_ID_AVAILABLE           4
+#define SNS_ATTR_ID_RATES               6
+#define SNS_ATTR_ID_APIS                7
+#define SNS_ATTR_ID_EVENT_SIZE          8
+#define SNS_ATTR_ID_RANGES              10
+#define SNS_ATTR_ID_STREAM_TYPE         11
+#define SNS_ATTR_ID_DEFAULT_SENSOR      12
+#define SNS_ATTR_ID_PHYS_SENSOR         18
+#define SNS_ATTR_ID_RIGID_BODY          21
+#define SNS_ATTR_ID_DRI                 24
+#define SNS_ATTR_ID_HW_ID               27
 
 #define PB_WT_VARINT            0U
 #define PB_WT_64BIT             1U
@@ -433,9 +443,18 @@ static void decode_attr_event(const uint8_t *buf, size_t len)
 			case SNS_ATTR_ID_NAME: label = "name"; break;
 			case SNS_ATTR_ID_TYPE: label = "type"; break;
 			case SNS_ATTR_ID_VENDOR: label = "vendor"; break;
+			case SNS_ATTR_ID_VERSION: label = "version"; break;
 			case SNS_ATTR_ID_AVAILABLE: label = "available"; break;
 			case SNS_ATTR_ID_RATES: label = "rates"; break;
+			case SNS_ATTR_ID_APIS: label = "apis"; break;
+			case SNS_ATTR_ID_EVENT_SIZE: label = "event_size"; break;
+			case SNS_ATTR_ID_RANGES: label = "ranges"; break;
 			case SNS_ATTR_ID_STREAM_TYPE: label = "stream_type"; break;
+			case SNS_ATTR_ID_DEFAULT_SENSOR: label = "default_sensor"; break;
+			case SNS_ATTR_ID_PHYS_SENSOR: label = "phys_sensor"; break;
+			case SNS_ATTR_ID_RIGID_BODY: label = "rigid_body"; break;
+			case SNS_ATTR_ID_DRI: label = "dri"; break;
+			case SNS_ATTR_ID_HW_ID: label = "hw_id"; break;
 			default: break;
 			}
 			if (label) {
@@ -471,6 +490,33 @@ static size_t decode_sensor_event(const uint8_t *buf, size_t len,
 		}
 	}
 	return count;
+}
+
+static bool decode_proximity_event(const uint8_t *buf, size_t len,
+				   uint32_t *prox_type_out, uint32_t *raw_adc_out,
+				   uint32_t *status_out)
+{
+	size_t off = 0;
+	uint32_t f, wt;
+	uint64_t uval;
+	const uint8_t *bp;
+	size_t bl;
+	bool got_type = false;
+
+	*prox_type_out = 0;
+	*raw_adc_out = 0;
+	*status_out = 0;
+	while (pb_read_field(buf, len, &off, &f, &wt, &uval, &bp, &bl)) {
+		if (f == 1 && wt == PB_WT_VARINT) {
+			*prox_type_out = (uint32_t)uval;
+			got_type = true;
+		} else if (f == 2 && wt == PB_WT_VARINT) {
+			*raw_adc_out = (uint32_t)uval;
+		} else if (f == 3 && wt == PB_WT_VARINT) {
+			*status_out = (uint32_t)uval;
+		}
+	}
+	return got_type;
 }
 
 static bool qmi_find_tlv(const uint8_t *body, size_t body_len, uint8_t tag,
@@ -660,22 +706,33 @@ static bool recv_ssc_ind_event(int sock, int timeout_ms,
 	return false;
 }
 
+static size_t build_suid_req_pb(uint8_t *out, size_t cap, const char *dtype,
+				bool register_updates, bool default_only)
+{
+	struct pb_buf b = { out, 0, cap, false };
+
+	pb_f_bytes(&b, 1, dtype, strlen(dtype));
+	pb_f_varint(&b, 2, register_updates ? 1U : 0U);
+	pb_f_varint(&b, 3, default_only ? 1U : 0U);
+	if (b.oom)
+		return 0;
+	return b.len;
+}
+
 static size_t lookup_data_type_suids(int sock, uint32_t node, uint32_t port,
 				     uint16_t txn_id, const char *dtype,
+				     bool default_only,
 				     struct suid *suids, size_t max_suids)
 {
 	uint8_t req_pb[128];
-	struct pb_buf b = { req_pb, 0, sizeof(req_pb), false };
+	size_t req_len = build_suid_req_pb(req_pb, sizeof(req_pb), dtype, false, default_only);
 	uint64_t cid = 0;
 
-	pb_f_bytes(&b, 1, dtype, strlen(dtype));
-	pb_f_varint(&b, 2, 0);
-	pb_f_varint(&b, 3, 1);
-	if (b.oom)
+	if (req_len == 0)
 		return 0;
 
 	if (send_ssc_request(sock, node, port, txn_id, &SUID_LOOKUP,
-			     SNS_SUID_MSGID_REQ, b.data, b.len, &cid) < 0)
+			     SNS_SUID_MSGID_REQ, req_pb, req_len, &cid) < 0)
 		return 0;
 
 	struct suid src = { 0 };
@@ -753,8 +810,74 @@ static int run_self_test(void)
 		return 1;
 	}
 
+	/* Verify default_only=0 (--all) SUID request encoding */
+	uint8_t all_suid_req[64];
+	size_t all_len = build_suid_req_pb(all_suid_req, sizeof(all_suid_req), "proximity", false, false);
+	if (all_len == 0 || all_suid_req[all_len - 1] != 0) {
+		fprintf(stderr, "self-test: non-default SUID request encoding failed\n");
+		return 1;
+	}
+
+	/* Verify synthetic sns_proximity_event (NEAR=1, raw_adc=412, status=3) decode */
+	uint8_t prox_ev[32];
+	struct pb_buf peb = { prox_ev, 0, sizeof(prox_ev), false };
+	pb_f_varint(&peb, 1, 1);
+	pb_f_varint(&peb, 2, 412);
+	pb_f_varint(&peb, 3, 3);
+	uint32_t ptype = 0, padc = 0, pstatus = 0;
+	if (!decode_proximity_event(peb.data, peb.len, &ptype, &padc, &pstatus) ||
+	    ptype != 1 || padc != 412 || pstatus != 3) {
+		fprintf(stderr, "self-test: proximity event decode mismatch\n");
+		return 1;
+	}
+
 	puts("venus-ssc-probe self-test OK (QMI/protobuf SSC encode+decode verified)");
 	return 0;
+}
+
+static bool is_on_change_default_type(const char *t)
+{
+	return strstr(t, "prox") != NULL ||
+	       strstr(t, "ultra") != NULL ||
+	       strcmp(t, "ambient_light") == 0 ||
+	       strcmp(t, "sar") == 0 ||
+	       strncmp(t, "hall", 4) == 0;
+}
+
+static size_t query_and_print_types(int sock, uint32_t node, uint32_t port,
+				    uint16_t *txn, const char *const *types,
+				    size_t ntypes, bool default_only)
+{
+	size_t total_found = 0;
+
+	for (size_t i = 0; i < ntypes; i++) {
+		struct suid suids[MAX_SUIDS];
+		size_t n = lookup_data_type_suids(sock, node, port, (*txn)++,
+						  types[i], default_only, suids, MAX_SUIDS);
+		printf("%-20s: %zu SUID(s)\n", types[i], n);
+		for (size_t j = 0; j < n; j++) {
+			uint8_t areq[16], payload[1024];
+			struct pb_buf ab = { areq, 0, sizeof(areq), false };
+
+			total_found++;
+			printf("  suid[%zu] = 0x%016llx%016llx\n", j,
+			       (unsigned long long)suids[j].high,
+			       (unsigned long long)suids[j].low);
+			pb_f_varint(&ab, 1, 0);
+			if (send_ssc_request(sock, node, port, (*txn)++, &suids[j],
+					     SNS_STD_MSGID_ATTR_REQ,
+					     ab.data, ab.len, NULL) == 0) {
+				uint32_t mid = 0;
+				uint64_t ts = 0;
+				size_t plen = 0;
+				if (recv_ssc_ind_event(sock, 1000, NULL, &mid, &ts,
+						       payload, &plen, sizeof(payload)) &&
+				    mid == SNS_STD_MSGID_ATTR_EVENT)
+					decode_attr_event(payload, plen);
+			}
+		}
+	}
+	return total_found;
 }
 
 static void usage(const char *prog)
@@ -762,7 +885,11 @@ static void usage(const char *prog)
 	fprintf(stderr,
 		"Usage: %s [OPTIONS]\n"
 		"  --list                 Query QRTR svc=400 SUIDs and attributes (default)\n"
-		"  --stream TYPE          Stream sensor samples (e.g. accel, gyro, ambient_light)\n"
+		"  --probe-proximity      Query extended proximity/ultrasonic/SAR/hall SSC types\n"
+		"  --type TYPE            Query a specific SSC data_type string\n"
+		"  --all                  Include non-default sensors (default_only=false)\n"
+		"  --stream TYPE          Stream sensor samples (e.g. accel, gyro, proximity)\n"
+		"  --on-change            Force on-change stream request (msg_id=514)\n"
 		"  --rate HZ              Sample rate in Hz for streaming (default: 10)\n"
 		"  --count N              Number of samples to read before exit (default: 10)\n"
 		"  --timeout SEC          Stream wait timeout in seconds (default: 5)\n"
@@ -774,6 +901,11 @@ static void usage(const char *prog)
 int main(int argc, char **argv)
 {
 	bool do_self_test = false;
+	bool probe_proximity = false;
+	bool default_only = true;
+	bool force_on_change = false;
+	bool rate_set = false;
+	const char *custom_type = NULL;
 	const char *stream_type = NULL;
 	float rate_hz = 10.0f;
 	unsigned int count = 10;
@@ -783,7 +915,11 @@ int main(int argc, char **argv)
 
 	static const struct option opts[] = {
 		{ "list", no_argument, NULL, 'l' },
+		{ "probe-proximity", no_argument, NULL, 'P' },
+		{ "type", required_argument, NULL, 'y' },
+		{ "all", no_argument, NULL, 'a' },
 		{ "stream", required_argument, NULL, 's' },
+		{ "on-change", no_argument, NULL, 'o' },
 		{ "rate", required_argument, NULL, 'r' },
 		{ "count", required_argument, NULL, 'c' },
 		{ "timeout", required_argument, NULL, 't' },
@@ -795,11 +931,15 @@ int main(int argc, char **argv)
 	};
 
 	int opt;
-	while ((opt = getopt_long(argc, argv, "ls:r:c:t:n:p:Th", opts, NULL)) != -1) {
+	while ((opt = getopt_long(argc, argv, "lPy:as:or:c:t:n:p:Th", opts, NULL)) != -1) {
 		switch (opt) {
 		case 'l': stream_type = NULL; break;
+		case 'P': probe_proximity = true; break;
+		case 'y': custom_type = optarg; break;
+		case 'a': default_only = false; break;
 		case 's': stream_type = optarg; break;
-		case 'r': rate_hz = strtof(optarg, NULL); break;
+		case 'o': force_on_change = true; break;
+		case 'r': rate_hz = strtof(optarg, NULL); rate_set = true; break;
 		case 'c': count = (unsigned int)strtoul(optarg, NULL, 10); break;
 		case 't': timeout_sec = atoi(optarg); break;
 		case 'n': node = (uint32_t)strtoul(optarg, NULL, 10); have_addr = true; break;
@@ -838,47 +978,42 @@ int main(int argc, char **argv)
 
 	uint16_t txn = 1;
 	if (!stream_type) {
-		static const char *const types[] = {
+		static const char *const base_types[] = {
 			"accel", "gyro", "mag", "ambient_light", "proximity", "pressure"
+		};
+		static const char *const prox_types[] = {
+			"proximity", "proximity_2", "front_proximity", "back_proximity",
+			"ultra_proximity", "ultrasonic_proximity", "ultrasonic",
+			"elliptic_proximity", "elus_proximity", "mi_us_prox",
+			"als_prox", "sar", "hall", "hall_effect",
+			"tmd3719", "flicker", "thermopile", "ambient_light"
 		};
 		size_t total_found = 0;
 
-		for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
-			struct suid suids[MAX_SUIDS];
-			size_t n = lookup_data_type_suids(sock, node, port, txn++,
-							  types[i], suids, MAX_SUIDS);
-			printf("%-14s: %zu SUID(s)\n", types[i], n);
-			for (size_t j = 0; j < n; j++) {
-				uint8_t areq[16], payload[1024];
-				struct pb_buf ab = { areq, 0, sizeof(areq), false };
-
-				total_found++;
-				printf("  suid[%zu] = 0x%016llx%016llx\n", j,
-				       (unsigned long long)suids[j].high,
-				       (unsigned long long)suids[j].low);
-				pb_f_varint(&ab, 1, 0);
-				if (send_ssc_request(sock, node, port, txn++, &suids[j],
-						     SNS_STD_MSGID_ATTR_REQ,
-						     ab.data, ab.len, NULL) == 0) {
-					uint32_t mid = 0;
-					uint64_t ts = 0;
-					size_t plen = 0;
-					if (recv_ssc_ind_event(sock, 1000, NULL, &mid, &ts,
-							       payload, &plen, sizeof(payload)) &&
-					    mid == SNS_STD_MSGID_ATTR_EVENT)
-						decode_attr_event(payload, plen);
-				}
-			}
+		if (custom_type) {
+			total_found = query_and_print_types(sock, node, port, &txn,
+							    &custom_type, 1, default_only);
+		} else if (probe_proximity) {
+			total_found = query_and_print_types(sock, node, port, &txn,
+							    prox_types,
+							    sizeof(prox_types) / sizeof(prox_types[0]),
+							    default_only);
+		} else {
+			total_found = query_and_print_types(sock, node, port, &txn,
+							    base_types,
+							    sizeof(base_types) / sizeof(base_types[0]),
+							    default_only);
 		}
 		close(sock);
 		return total_found > 0 ? 0 : 1;
 	}
 
 	struct suid suids[MAX_SUIDS];
-	size_t n = lookup_data_type_suids(sock, node, port, txn++, stream_type, suids, MAX_SUIDS);
+	size_t n = lookup_data_type_suids(sock, node, port, txn++, stream_type,
+					  default_only, suids, MAX_SUIDS);
 	if (n == 0) {
-		fprintf(stderr, "No SUID found for sensor type '%s' (check hexagonrpcd + /var/lib/venus/sensors/)\n",
-			stream_type);
+		fprintf(stderr, "No SUID found for sensor type '%s' (default_only=%u; check hexagonrpcd + /var/lib/venus/sensors/)\n",
+			stream_type, default_only ? 1U : 0U);
 		close(sock);
 		return 1;
 	}
@@ -887,11 +1022,8 @@ int main(int argc, char **argv)
 	struct pb_buf cb = { cfg_pb, 0, sizeof(cfg_pb), false };
 	uint32_t cfg_msgid = SNS_STD_SENSOR_MSGID_CONFIG;
 
-	if (strcmp(stream_type, "proximity") == 0 || strcmp(stream_type, "ambient_light") == 0) {
-		/* Allow rate-based config if rate_hz > 0, else on-change */
-		if (rate_hz <= 0.0f)
-			cfg_msgid = SNS_STD_SENSOR_MSGID_ON_CHANGE;
-	}
+	if (force_on_change || (is_on_change_default_type(stream_type) && (!rate_set || rate_hz <= 0.0f)))
+		cfg_msgid = SNS_STD_SENSOR_MSGID_ON_CHANGE;
 	if (cfg_msgid == SNS_STD_SENSOR_MSGID_CONFIG)
 		pb_f_float(&cb, 1, rate_hz > 0.0f ? rate_hz : 10.0f);
 
@@ -911,6 +1043,16 @@ int main(int argc, char **argv)
 		if (!recv_ssc_ind_event(sock, timeout_sec * 1000, NULL, &mid, &ts,
 					payload, &plen, sizeof(payload)))
 			break;
+		if (mid == SNS_PROXIMITY_MSGID_EVENT) {
+			uint32_t ptype = 0, padc = 0, pstatus = 0;
+			if (decode_proximity_event(payload, plen, &ptype, &padc, &pstatus)) {
+				printf("sample[%u] ts=%llu status=%u proximity=%s(%u) raw_adc=%u\n",
+				       got, (unsigned long long)ts, pstatus,
+				       ptype ? "NEAR" : "FAR", ptype, padc);
+				got++;
+			}
+			continue;
+		}
 		if (mid != SNS_STD_SENSOR_MSGID_EVENT)
 			continue;
 

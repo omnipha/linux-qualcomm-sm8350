@@ -212,6 +212,7 @@ install_venus_overlays_and_modules() {
 	sudo -n install -d -m 0755 "${root}/usr/local/bin"
 	sudo -n install -m 0755 "${ssc_tmp}" "${root}/usr/local/bin/venus-ssc-probe"
 	rm -f "${ssc_tmp}"
+	sudo -n install -m 0755 "${REPO_ROOT}/tools/venus_proximity_audit.py" "${root}/usr/local/bin/venus-proximity-audit"
 
 	if [ "${INSTALL_MODULES}" -eq 1 ] && [ -f "${KERNEL_OUT}/.config" ]; then
 		local krel
@@ -275,9 +276,11 @@ verify_rootfs_contract() {
 		usr/local/sbin/venus-ufs-verify \
 		usr/local/sbin/venus-rootfs-sync \
 		usr/local/sbin/gadget-setup.sh \
+		usr/local/bin/venus-proximity-audit \
 		usr/local/bin/venus-ssc-probe; do
 		sudo -n test -x "${root}/${bin}" || die "missing executable in rootfs: /${bin}"
 	done
+	sudo -n grep -q 'ssc-proximity' "${root}/etc/udev/rules.d/82-venus-iio-sensor-proxy-proximity.rules" || die "82-venus-iio-sensor-proxy-proximity.rules missing ssc-proximity"
 	if command -v qemu-aarch64 >/dev/null 2>&1; then
 		qemu-aarch64 "${root}/usr/local/bin/venus-ssc-probe" --self-test >>"${LOG}" 2>&1 || die "venus-ssc-probe self-test failed"
 	fi
