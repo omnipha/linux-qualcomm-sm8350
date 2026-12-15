@@ -1292,11 +1292,14 @@
 
 &cci1_i2c0 {
 	/*
-	 * Rear telemacro 5MP (cam-sensor3, CSIPHY4, MCLK4 19.2 MHz, reset TLMM 106):
-	 *   - Sensor (Samsung S5K5E9), VCM (actuator1: vdd=pm8008i_l4, vio=pm8008i_l5),
-	 *     EEPROM (eeprom3): CCI addresses/IDs and mainline drivers pending on-device
-	 *     CCI readback.
-	 *   - Supplies: vio=pm8008i_l5, vdig=pm8008i_l2 (1.2 V), vana=cam_vana_macro.
+	 * Rear telemacro 5MP (cam-sensor3, CSIPHY4, MCLK4 19.2 MHz on TLMM 104,
+	 * reset TLMM 106 GPIO_ACTIVE_LOW, flash-free without led-flash-src #122):
+	 *   - Sensor (Samsung S5K5E9, 0x559b), VCM (actuator1: vdd=pm8008i_l4,
+	 *     vio=pm8008i_l5), EEPROM (eeprom3): exact 7-bit CCI address and
+	 *     19.2 MHz register tables from stock vendor sensormodule + mainline
+	 *     s5k5e9 driver pending on-device extraction/readback (#119).
+	 *   - Supplies: vio=pm8008i_l5 (1.8 V), vdig=pm8008i_l2 (1.2 V),
+	 *     vana=cam_vana_macro (2.8 V, TLMM 34).
 	 */
 };
 
@@ -1546,6 +1549,13 @@
 		pins = "gpio8", "gpio9", "gpio10", "gpio11";
 		function = "qup1";
 		drive-strength = <6>;
+		bias-disable;
+	};
+
+	cam_mclk4_default: cam-mclk4-default-state {
+		pins = "gpio104";
+		function = "cam_mclk";
+		drive-strength = <2>;
 		bias-disable;
 	};
 
