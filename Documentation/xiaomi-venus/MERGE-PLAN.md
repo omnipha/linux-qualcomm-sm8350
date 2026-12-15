@@ -269,3 +269,105 @@ Verified on a detached scratch merge off `d78e474a8` integrating all nine reconc
   - `boot.img`: `180bf6c9a5a49d4f16786f91a8fbc2da55276332396f01bf0b940fd85519970f`
   - `vendor_ramdisk.cpio.lz4`: `478fbd77dd1043d24382b5ccdcf8818224af4755f6eb98d8b7d4cca82b991496`
   - `vendor_boot.img`: `100,663,296` B (`1164fe7bb3c272818c0cc5892b0159572b96389d4fdf8e167b48a688e03ffe56`), stock header parity check succeeded.
+
+---
+
+## 8. Post-`#130` (`8ac16a979`) Full-Tree PR Audit, Conflict Repair & 21-PR Dry Run (`2026-12-15`, Issue `#95`)
+
+After PR `#130` landed on `origin/main` as [`8ac16a979c4e4c526d4d378419f35634c97bfc2d`](https://github.com/omnipha/linux-qualcomm-sm8350/commit/8ac16a979c4e4c526d4d378419f35634c97bfc2d) (rewriting [`STATUS.md`](STATUS.md) into a granular checklist) and `12` follow-up feature/fix PRs (`#131`–`#142`, issues `#118`–`#129`) opened off `8ac16a979`, all **`21`** open `xiaomi-venus` PRs were re-audited against `origin/main` (`8ac16a979`).
+
+### 8.1 Mechanical Conflict Repairs Against `origin/main` (`8ac16a979`)
+
+Pre-`#130` PRs (`#110`, `#111`, `#112`, `#113`, `#114`, `#117`) conflicted exclusively on `Documentation/xiaomi-venus/STATUS.md` because `8ac16a979` replaced the prose `STATUS.md` layout (and already incorporated their verified status updates). Every conflicting branch was rebased onto `origin/main` (`8ac16a979`) keeping `origin/main`'s accepted `STATUS.md` untouched (plus dropping `#110`'s stray `<<<<<<< HEAD` line at `status-details.md:425` and `#112`'s unresolved conflict markers in old `STATUS.md`), verified with zero non-`STATUS.md` regressions (`git diff` parity check + per-branch unit tests + `bash -n`):
+
+| PR | Branch | Pre -> Rebased Head | `git merge-tree` vs `8ac16a979` | Host Check on Rebased Branch | GitHub State After Push |
+|---|---|---|---|---|---|
+| [#110](https://github.com/omnipha/linux-qualcomm-sm8350/pull/110) | `fix/venus-boot-success` | `283ecb2ab` -> **`cfdfd6829`** | `rc=0` (clean) | `tools.test_venus_boot_ok` `6/6 OK`, `bash -n` OK, `git diff --check` OK | `MERGEABLE` (`push` CI `COMPLETED/SUCCESS`, `pull_request` CI `IN_PROGRESS`) |
+| [#111](https://github.com/omnipha/linux-qualcomm-sm8350/pull/111) | `fix/venus-idle-blank` | `2a382185a` -> **`538e7bbf2`** | `rc=0` (clean) | `tools.test_venus_idle_blank` `3/3 OK`, `bash -n` OK, `git diff --check` OK | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) |
+| [#112](https://github.com/omnipha/linux-qualcomm-sm8350/pull/112) | `docs/venus-usb-recovery-verified` | `6d719ee91` -> **`cbdbb1227`** | `rc=0` (clean) | `git diff --check` OK, `0` non-`STATUS` delta | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) |
+| [#113](https://github.com/omnipha/linux-qualcomm-sm8350/pull/113) | `fix/venus-gnss` | `23d8a8e30` -> **`e28026a3d`** | `rc=0` (clean) | `tools.test_venus_gnss` `3/3 OK`, `bash -n` OK, `git diff --check` OK | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) |
+| [#114](https://github.com/omnipha/linux-qualcomm-sm8350/pull/114) | `docs/venus-merge-plan-update` | `d27215cad` -> rebased `8ac16a979`+ | `rc=0` (clean) | Doc + merge-plan validation (this update) | `MERGEABLE` (`8ac16a979` base, CI verified on push) |
+| [#117](https://github.com/omnipha/linux-qualcomm-sm8350/pull/117) | `fix/venus-sensors-blobs-ssc` | `9821980ba` -> **`23a8f1ca6`** | `rc=0` (clean) | `tools.test_venus_sensors` `3/3 OK`, `bash -n` OK (Note: `build-venus-ssc-debs.sh` intentionally embeds inline `.patch` context lines) | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) |
+
+### 8.2 Complete `21`-PR Audit & Readiness Table vs `origin/main` (`8ac16a979c4e4c526d4d378419f35634c97bfc2d`)
+
+| Wave / Order | PR | Issue | Branch | Head SHA | GitHub / CI | Disposition & Gate |
+|---|---|---|---|---|---|---|
+| W1-1 | [#114](https://github.com/omnipha/linux-qualcomm-sm8350/pull/114) | [#95](https://github.com/omnipha/linux-qualcomm-sm8350/issues/95) | `docs/venus-merge-plan-update` | Updated off `8ac16a979` | `MERGEABLE` (rebased onto `8ac16a979`) | **`MERGEABLE-NOW`** — `#95` pre-merge plan & 21-PR dry run. |
+| W1-2 | [#110](https://github.com/omnipha/linux-qualcomm-sm8350/pull/110) | [#107](https://github.com/omnipha/linux-qualcomm-sm8350/issues/107) | `fix/venus-boot-success` | `cfdfd6829` | `MERGEABLE` (`1/2 SUCCESS`, `1` running) | **`MERGEABLE-NOW`** — wait for `49625498466` green, then merge (`#107` closed). |
+| W1-3 | [#111](https://github.com/omnipha/linux-qualcomm-sm8350/pull/111) | [#108](https://github.com/omnipha/linux-qualcomm-sm8350/issues/108) | `fix/venus-idle-blank` | `538e7bbf2` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`MERGEABLE-NOW`** — `#108` closed (`300 s` idle blank verified). |
+| W1-4 | [#112](https://github.com/omnipha/linux-qualcomm-sm8350/pull/112) | [#97](https://github.com/omnipha/linux-qualcomm-sm8350/issues/97) | `docs/venus-usb-recovery-verified` | `cbdbb1227` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`MERGEABLE-NOW`** — `#97` closed (`usb 3-2` recovery verified). |
+| W1-5 | [#117](https://github.com/omnipha/linux-qualcomm-sm8350/pull/117) | [#101](https://github.com/omnipha/linux-qualcomm-sm8350/issues/101) | `fix/venus-sensors-blobs-ssc` | `23a8f1ca6` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`MERGEABLE-NOW`** — `#101` closed (SLPI `libssc2` + Vulkan + `monitor-sensor` verified). Sequential rebase needed after `#110` on `build-venus-rootfs.sh`. |
+| W1-6 | [#109](https://github.com/omnipha/linux-qualcomm-sm8350/pull/109) | `#68`/`#104` | `docs/venus-status-2026-12-14` | `a7d2d969f` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`MERGEABLE-NOW`** — preserves `2026-12-14` PR `#104` `boot_id` notes (or Case B close). |
+| W2-7 | [#113](https://github.com/omnipha/linux-qualcomm-sm8350/pull/113) | [#73](https://github.com/omnipha/linux-qualcomm-sm8350/issues/73) | `fix/venus-gnss` | `e28026a3d` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY outdoor-sky-view`** (`#73` `sv=0 nmea=0` indoors). Rebase onto Wave 1 after W1 lands (`build-venus-rootfs.sh`, `venus-rootfs-sync`, `status-details.md`). |
+| W2-8 | [#84](https://github.com/omnipha/linux-qualcomm-sm8350/pull/84) | [#73](https://github.com/omnipha/linux-qualcomm-sm8350/issues/73) | `issue-73-xiaomi-venus-gnss` | `00229bd51` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY outdoor-sky-view`** (`#73`). Baseline notes only; Case B close after `#113`. |
+| W2-9 | [#83](https://github.com/omnipha/linux-qualcomm-sm8350/pull/83) | [#72](https://github.com/omnipha/linux-qualcomm-sm8350/issues/72) | `issue-72-xiaomi-venus-modem` | `62e72aa6b` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY physical-SIM`** (`#72` `no-atr-received`). |
+| W3-10 | [#131](https://github.com/omnipha/linux-qualcomm-sm8350/pull/131) | [#118](https://github.com/omnipha/linux-qualcomm-sm8350/issues/118) | `feat/venus-s5khmx-main-camera` | `420063aa5` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY post-reboot-device-unreachable`** — physical `USB-RECOVERY.md` recovery + capture test needed. |
+| W3-11 | [#132](https://github.com/omnipha/linux-qualcomm-sm8350/pull/132) | [#119](https://github.com/omnipha/linux-qualcomm-sm8350/issues/119) | `feat/venus-s5k5e9-macro-camera` | `4dc51f246` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — host DT/binding staged; merge after `#131`. |
+| W3-12 | [#133](https://github.com/omnipha/linux-qualcomm-sm8350/pull/133) | [#120](https://github.com/omnipha/linux-qualcomm-sm8350/issues/120) | `feat/venus-s5k3t2-front-camera` | `3c4ba98a5` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — shares `sm8350-xiaomi-venus.dts`, `omnipha_sm8350_defconfig`, `test_venus_hybrid_dtb.py` with `#131`/`#132`. |
+| W3-13 | [#134](https://github.com/omnipha/linux-qualcomm-sm8350/pull/134) | [#121](https://github.com/omnipha/linux-qualcomm-sm8350/issues/121) | `feat/venus-ov13b10-camera-pipeline` | `54629b0f8` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — `venus-raw10-decode` + pipeline staged; sequential rootfs rebase after Wave 1/2. |
+| W3-14 | [#135](https://github.com/omnipha/linux-qualcomm-sm8350/pull/135) | [#122](https://github.com/omnipha/linux-qualcomm-sm8350/issues/122) | `feat/venus-camera-flash-torch` | `d8fa35f7b` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — `NEW_LEDS` + `venus_camera_flash.py`; merge after `#131`–`#134`. |
+| W3-15 | [#136](https://github.com/omnipha/linux-qualcomm-sm8350/pull/136) | [#123](https://github.com/omnipha/linux-qualcomm-sm8350/issues/123) | `feat/venus-proximity-sensor` | `f09262383` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — **must follow `#117`** (extends `tools/venus_ssc_probe.c` `SNS_ATTR_ID_*` + adds `82-venus-iio-sensor-proxy-proximity.rules`). |
+| W3-16 | [#137](https://github.com/omnipha/linux-qualcomm-sm8350/pull/137) | [#124](https://github.com/omnipha/linux-qualcomm-sm8350/issues/124) | `feat/venus-fingerprint-auth` | `0cf9c937e` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — `venus-fp-probe` + `fprintd` + TA staging. |
+| W3-17 | [#138](https://github.com/omnipha/linux-qualcomm-sm8350/pull/138) | [#125](https://github.com/omnipha/linux-qualcomm-sm8350/issues/125) | `fix/venus-battmgr-temp-and-time` | `4c73a0650` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — `qcom_battmgr.c` battery temp/time scaling. |
+| W3-18 | [#139](https://github.com/omnipha/linux-qualcomm-sm8350/pull/139) | [#126](https://github.com/omnipha/linux-qualcomm-sm8350/issues/126) | `fix/venus-usb-gadget-disconnects` | `eac8b4a77` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — `dwc3-qcom.c` role-switch fix; **must follow `#112`** on `USB-RECOVERY.md`. |
+| W3-19 | [#140](https://github.com/omnipha/linux-qualcomm-sm8350/pull/140) | [#127](https://github.com/omnipha/linux-qualcomm-sm8350/issues/127) | `feat/venus-usb-superspeed-host` | `07e65a504` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — **must follow `#117`** on `MEASURE.md`. |
+| W3-20 | [#141](https://github.com/omnipha/linux-qualcomm-sm8350/pull/141) | [#128](https://github.com/omnipha/linux-qualcomm-sm8350/issues/128) | `feat/venus-auto-rotate-brightness` | `d05e0cafa` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — **must follow `#111` + `#117` + `#140`** (`00-venus-unlocked` dconf + `MEASURE.md`). |
+| W3-21 | [#142](https://github.com/omnipha/linux-qualcomm-sm8350/pull/142) | [#129](https://github.com/omnipha/linux-qualcomm-sm8350/issues/129) | `feat/venus-bt-audio-playback` | `a60164485` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — PipeWire/WirePlumber A2DP + `uinput`; overlaps rootfs scripts + `omnipha_sm8350_defconfig`. |
+
+### 8.3 Exact `git` / `gh` Merge Execution Commands (Wave 1 First, Then Wave 2/3 as Gates Clear)
+
+Because multiple PRs append to [`status-details.md`](status-details.md), [`build-venus-rootfs.sh`](build-venus-rootfs.sh), [`venus-rootfs-sync`](venus-rootfs-sync), [`MEASURE.md`](MEASURE.md), and camera DTS/Kconfig files, merge Wave 1 sequentially (rebasing each branch after the preceding PR squash-merges onto `main`):
+
+```sh
+# Wave 1 immediate execution order (after PR #110 pull_request check turns green):
+# 114 -> 110 -> 111 -> 112 -> 117 -> 109
+for entry in \
+  "114:docs/venus-merge-plan-update" \
+  "110:fix/venus-boot-success" \
+  "111:fix/venus-idle-blank" \
+  "112:docs/venus-usb-recovery-verified" \
+  "117:fix/venus-sensors-blobs-ssc" \
+  "109:docs/venus-status-2026-12-14"
+do
+  IFS=: read -r pr branch <<< "${entry}"
+  git fetch origin --prune
+  if [ "$(gh pr view "${pr}" --repo omnipha/linux-qualcomm-sm8350 --json mergeable -q .mergeable)" != "MERGEABLE" ]; then
+    git checkout "${branch}"
+    git rebase origin/main
+    # Keep both PRs' appended sections in status-details.md and both package/contract entries in build-venus-rootfs.sh
+    git push --force-with-lease origin "${branch}"
+  fi
+  gh pr checks "${pr}" --repo omnipha/linux-qualcomm-sm8350 --watch
+  gh pr merge "${pr}" --repo omnipha/linux-qualcomm-sm8350 --squash --delete-branch
+done
+
+# Wave 2 (after outdoor GNSS fix / SIM card measurement succeeds) and Wave 3
+# (after physical USB-RECOVERY.md recovery and per-issue on-device verification):
+#   Wave 2: #113 -> close #84 (Case B) -> #83
+#   Wave 3: #131 -> #132 -> #133 -> #134 -> #135 -> #136 -> #137 -> #138 -> #139 -> #140 -> #141 -> #142
+```
+
+### 8.4 Observed Scratch Integration Validation (`8ac16a979` + Wave 1 & Full `21`-PR Composition)
+
+Verified on detached scratch merges off `origin/main` (`8ac16a979`, isolated output tree `/tmp/pr95-out`, leaving `out/dist-venus/` untouched):
+
+1. **Wave 1 integration (`8ac16a979` + `#110 -> #111 -> #112 -> #117 -> #109`):**
+   - Combined `status-details.md` appended sections and the `3` `build-venus-rootfs.sh` package/contract overlaps (`#110` `qbootctl` + `#117` `libssc2`/`iio-sensor-proxy`).
+   - `bash -n` on all `Documentation/xiaomi-venus/*.sh`, `venus-rootfs-sync`, `venus-remoteproc-init`, `venus-ufs-verify`: exited `0`.
+   - `python3 -m unittest -v tools.test_venus_hybrid_dtb tools.test_venus_boot_ok tools.test_venus_idle_blank tools.test_venus_sensors tools.test_qcom_battmgr_callback tools.test_venus_wlan_prep`: **`Ran 18 tests in 25.729s` -> `OK`** (`0` skips).
+2. **Full `21`-PR composition (`scratch/issue-95-wave1` + `#113 -> #84 -> #83 -> #131..#142`):**
+   - Resolved known sequential overlaps (`build-venus-rootfs.sh`, `venus-rootfs-sync`, `status-details.md`, `MEASURE.md`, `USB-RECOVERY.md`, `#131`/`#133` on `sm8350-xiaomi-venus.dts` / `omnipha_sm8350_defconfig` / `test_venus_hybrid_dtb.py`, and `#117`/`#136` taking `#136`'s fixed `SNS_ATTR_ID_TYPE=1` / `SNS_ATTR_ID_VENDOR=2` in `tools/venus_ssc_probe.c`).
+   - `git grep -nE '^(<<<<<<<|>>>>>>>)'` across `Documentation/xiaomi-venus/`, `tools/`, `drivers/`, `arch/arm64/`: `0` leftover markers; `bash -n` across all scripts: exited `0`.
+   - `python3 -m unittest discover -s tools -p 'test_*.py' -v`: **`Ran 53 tests in 37.125s` -> `OK (skipped=1)`** (`52` passed; only `test_lemonadep_hybrid_dtb.test_real_stock_vendor_boot_size_and_phandles` skipped because `lemonadep` `vendor_boot_slot_b.img` is not staged).
+   - `make O=/tmp/pr95-out -j$(nproc) ARCH=arm64 LLVM=1 W=1 qcom/sm8350-xiaomi-venus.dtb`: exited `0` (only baseline `/memory` `unit_address_vs_reg` warning).
+   - `./build-venus.sh --sync-defconfig --hybrid-dtb --no-modules --out-dir /tmp/pr95-out --dist-dir /tmp/pr95-out/dist-venus ...`: exited `0`, `(cd /tmp/pr95-out/dist-venus && sha256sum -c SHA256SUMS)` **`7/7 OK`**:
+     - `Image`: `be52d119c0ac00d1425f825470a34e3a6e76eaff7b586705bf10a542bac068c0`
+     - `Image.gz`: `848ec72878ab4df12d962dbe3945f8726dc5466f27cf6f9e00645df3924eed7c`
+     - `sm8350-xiaomi-venus.dtb` (hybrid): `458,499` B -> padded `476,052` B (`7c97c871cddb8217be943e9135c55d521d09fef3230bc88d85868217496e4c2c`)
+     - `initramfs.cpio.lz4`: `f82deaff63844cb42b47ec731dc5a2abffeda58e4b26eb1fb20a0307c35b9775`
+     - `boot.img`: `f8c64027f0e9e5b841f8db4ea6270184f65a9fe399fde7e685e902ab6ce43877`
+     - `vendor_ramdisk.cpio.lz4`: `478fbd77dd1043d24382b5ccdcf8818224af4755f6eb98d8b7d4cca82b991496`
+     - `vendor_boot.img`: `100,663,296` B (`f7954fb3e9f8ad88da12f98560827673b0381aab2954497cca5010d604ba76c6`), stock header parity check succeeded.
+   - `fdtoverlay` check merging packaged `sm8350-xiaomi-venus.dtb` + stock `dtbo_b[31]`: **`PASS`** (`merged_bytes=811282`).
+   - `make O=/tmp/pr95-out ARCH=arm64 LLVM=1 W=1` object compiles for `drivers/media/i2c/s5khmx.o`, `drivers/media/i2c/s5k3t2.o`, `drivers/media/platform/qcom/camss/camss-csid-680.o`, `drivers/power/supply/qcom_battmgr.o`, `drivers/usb/dwc3/dwc3-qcom.o`: exited `0` (`0` warnings).
