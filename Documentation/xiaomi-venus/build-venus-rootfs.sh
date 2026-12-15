@@ -213,6 +213,12 @@ install_venus_overlays_and_modules() {
 	sudo -n install -m 0755 "${ssc_tmp}" "${root}/usr/local/bin/venus-ssc-probe"
 	rm -f "${ssc_tmp}"
 
+	ssc_tmp="$(mktemp "${BUILD_DIR}/venus-fp-probe.XXXXXX")"
+	aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
+		"${REPO_ROOT}/tools/venus_fp_probe.c" -o "${ssc_tmp}"
+	sudo -n install -m 0755 "${ssc_tmp}" "${root}/usr/local/bin/venus-fp-probe"
+	rm -f "${ssc_tmp}"
+
 	if [ "${INSTALL_MODULES}" -eq 1 ] && [ -f "${KERNEL_OUT}/.config" ]; then
 		local krel
 		krel="$(make -s -C "${REPO_ROOT}" O="${KERNEL_OUT}" ARCH=arm64 LLVM=1 kernelrelease)"
@@ -250,7 +256,7 @@ verify_rootfs_contract() {
 	for required in \
 		keel deck deck-common deck-mobile-tweaks deck-plugins rudder rudder-common \
 		openssh-server systemd seatd sudo kbd \
-		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy; do
+		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy fprintd libpam-fprintd; do
 		grep -q "^${required}	" "${PKG_LIST}" || die "required package missing: ${required}"
 	done
 	for bin in \
@@ -275,11 +281,13 @@ verify_rootfs_contract() {
 		usr/local/sbin/venus-ufs-verify \
 		usr/local/sbin/venus-rootfs-sync \
 		usr/local/sbin/gadget-setup.sh \
+		usr/local/bin/venus-fp-probe \
 		usr/local/bin/venus-ssc-probe; do
 		sudo -n test -x "${root}/${bin}" || die "missing executable in rootfs: /${bin}"
 	done
 	if command -v qemu-aarch64 >/dev/null 2>&1; then
 		qemu-aarch64 "${root}/usr/local/bin/venus-ssc-probe" --self-test >>"${LOG}" 2>&1 || die "venus-ssc-probe self-test failed"
+		qemu-aarch64 "${root}/usr/local/bin/venus-fp-probe" --self-test >>"${LOG}" 2>&1 || die "venus-fp-probe self-test failed"
 	fi
 	sudo -n test -s "${root}/usr/share/vulkan/icd.d/freedreno_icd.json" || die "missing freedreno Vulkan ICD JSON"
 	sudo -n test -s "${root}/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so" || die "missing freedreno Vulkan ICD library"
@@ -330,7 +338,8 @@ main() {
 		libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gsettings-desktop-schemas mutter-common feedbackd
 		gnome-console libgl1-mesa-dri libegl-mesa0 libgbm1 libgles2 mesa-utils-bin mesa-vulkan-drivers vulkan-tools libinput-bin libinput-tools evtest grim slurp wlr-randr
 		network-manager wpasupplicant iw wireless-regdb bluez rfkill systemd-timesyncd
-		rmtfs tqftpserv qrtr-tools libqmi-utils modemmanager gnss-share hexagonrpcd iio-sensor-proxy
+		rmtfs tqftpserv qrtr-tools libqmi-utils modemmanager gnss-share hexagonrpcd iio-sensor-proxy \
+		fprintd libpam-fprintd
 		alsa-utils alsa-ucm-conf i2c-tools v4l-utils
 		fonts-dejavu-core fonts-lato fonts-noto-core adwaita-icon-theme hunspell-en-us
 	)

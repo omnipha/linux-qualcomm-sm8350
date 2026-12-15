@@ -82,6 +82,15 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 			"${repo_root}/tools/venus_ssc_probe.c" -o "${ROOT}/usr/local/bin/venus-ssc-probe"
 		chmod 0755 "${ROOT}/usr/local/bin/venus-ssc-probe"
 	fi
+	if [ -x "${SRC}/venus-fp-probe" ]; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		install -m 0755 "${SRC}/venus-fp-probe" "${ROOT}/usr/local/bin/venus-fp-probe"
+	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_fp_probe.c" ] && command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
+			"${repo_root}/tools/venus_fp_probe.c" -o "${ROOT}/usr/local/bin/venus-fp-probe"
+		chmod 0755 "${ROOT}/usr/local/bin/venus-fp-probe"
+	fi
 	if [ -x "${SRC}/build-venus-sensors.sh" ] && command -v bash >/dev/null 2>&1; then
 		if [ ! -s "${ROOT}/var/lib/venus/sensors/sensors/sns_reg.conf" ] || \
 		   grep -q '^# VENUS_SENSOR_PLACEHOLDER' "${ROOT}/var/lib/venus/sensors/sensors/sns_reg.conf" 2>/dev/null; then
@@ -283,10 +292,15 @@ if { [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || \
      [ ! -s /lib/firmware/qcom/sm8350/slpi.mdt ] || \
      [ ! -s /lib/firmware/qcom/sm8350/ipa_fws.mdt ] || \
      [ ! -s /lib/firmware/qcom/sm8350/modem.mdt ] || \
+     { [ ! -s /lib/firmware/goodixfp.mdt ] && [ ! -s /lib/firmware/goodixfp.mbn ]; } || \
      [ ! -s /lib/firmware/ath11k/WCN6855/hw1.1/amss.bin ]; } && \
    [ -b /dev/disk/by-partlabel/modem_b ]; then
 	if mount -o ro /dev/disk/by-partlabel/modem_b /mnt/modem >/dev/null 2>&1; then
 		if [ -d /mnt/modem/image ]; then
+			if [ ! -s /lib/firmware/goodixfp.mdt ] && [ ! -s /lib/firmware/goodixfp.mbn ]; then
+				cp /mnt/modem/image/goodixfp.* /lib/firmware/ 2>/dev/null || true
+				chmod 0644 /lib/firmware/goodixfp.* 2>/dev/null || true
+			fi
 			if [ ! -s /lib/firmware/qcom/sm8350/adsp.mdt ] || \
 			   [ ! -s /lib/firmware/qcom/sm8350/slpi.mdt ] || \
 			   [ ! -s /lib/firmware/qcom/sm8350/ipa_fws.mdt ] || \
