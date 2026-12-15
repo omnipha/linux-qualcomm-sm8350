@@ -19,6 +19,12 @@ if [ "${1:-}" = "--now" ]; then
 	ADSP_SETTLE_S=0
 fi
 
+kmsg() {
+	if [ -w /dev/kmsg ]; then
+		echo "$*" > /dev/kmsg 2>/dev/null || true
+	fi
+}
+
 if [ "${ADSP_SETTLE_S}" -gt 0 ]; then
 	sleep "${ADSP_SETTLE_S}"
 fi
@@ -29,6 +35,8 @@ fi
 
 UDC_FILE="/sys/kernel/config/usb_gadget/${GADGET_NAME}/UDC"
 DWC3_DRV="/sys/bus/platform/drivers/dwc3"
+PRE_STATE="$(cat "/sys/class/udc/${UDC_DEV}/state" 2>/dev/null || echo absent)"
+kmsg "venus-adsp-usb-recover: start udc=${UDC_DEV} pre_state=${PRE_STATE} settle=${ADSP_SETTLE_S}s"
 
 if [ -w "${UDC_FILE}" ]; then
 	echo "" > "${UDC_FILE}" 2>/dev/null || true
@@ -47,6 +55,7 @@ while [ ! -e "/sys/class/udc/${UDC_DEV}" ] && [ "${i}" -lt 20 ]; do
 done
 
 if [ ! -e "/sys/class/udc/${UDC_DEV}" ]; then
+	kmsg "venus-adsp-usb-recover: error udc=${UDC_DEV} did not reappear"
 	echo "venus-adsp-usb-recover: UDC ${UDC_DEV} did not reappear" >&2
 	exit 1
 fi
@@ -66,4 +75,5 @@ if [ -d /sys/class/net/usb0 ]; then
 fi
 
 STATE="$(cat "/sys/class/udc/${UDC_DEV}/state" 2>/dev/null || echo unknown)"
+kmsg "venus-adsp-usb-recover: done udc=${UDC_DEV} state=${STATE}"
 echo "venus-adsp-usb-recover: ${UDC_DEV} state=${STATE}"

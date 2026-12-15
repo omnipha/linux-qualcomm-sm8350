@@ -1,0 +1,15 @@
+# Host-side udev rules for Xiaomi Mi 11 (venus) composite USB gadget (1d6b:0104).
+# Install on the build/test host as /etc/udev/rules.d/95-venus-usb-gadget.rules
+# together with Documentation/xiaomi-venus/venus-usb-host-addr installed at
+# /usr/local/sbin/venus-usb-host-addr, then run:
+#   sudo udevadm control --reload-rules && sudo udevadm trigger -s net -s usb
+#
+# Ordered at 95- so it runs after generic 1d6b:0104 rescue rules (e.g.
+# 80-c2s-rescue-net.rules assigning 192.168.62.2/24) and restores 172.16.42.2/24
+# automatically after every boot-time ADSP reconnect or reboot.
+
+# Disable USB autosuspend on the Xiaomi Mi 11 gadget USB device.
+SUBSYSTEM=="usb", ACTION=="add|change", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1d6b", ATTR{idProduct}=="0104", ATTR{serial}=="venus-*", TEST=="power/control", ATTR{power/control}="on"
+
+# Keep NetworkManager off the gadget netdev and bind 172.16.42.2/24 on both initial add and enx rename move events.
+SUBSYSTEM=="net", ACTION=="add|move", ENV{ID_VENDOR_ID}=="1d6b", ENV{ID_MODEL_ID}=="0104", ENV{ID_SERIAL_SHORT}=="venus-*", ENV{ID_USB_DRIVER}=="rndis_host|cdc_ncm|cdc_ether", ENV{NM_UNMANAGED}="1", RUN+="/usr/local/sbin/venus-usb-host-addr $env{DEVPATH} 172.16.42.2/24"

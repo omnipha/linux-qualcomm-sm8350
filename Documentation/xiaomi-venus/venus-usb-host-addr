@@ -1,0 +1,98 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Assign the host-side subnet address (default 172.16.42.2/24) to the Xiaomi Mi 11
+# (venus, 1d6b:0104, serial venus-*) USB gadget netdev across re-enumerations and
+# netdev renames (usb0 -> enx020000835002).
+#
+# Usage:
+#   venus-usb-host-addr [--dry-run] [--sysroot PATH] DEVPATH_OR_IFACE [CIDR]
+
+set -eu
+
+DRY_RUN=0
+SYSROOT="${VENUS_USB_SYSROOT:-/sys}"
+LOG_FILE="${VENUS_USB_HOST_LOG:-/run/venus-usb-host-addr.log}"
+STALE_CIDR="192.168.62.2/24"
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--dry-run) DRY_RUN=1; shift ;;
+		--sysroot) SYSROOT="$2"; shift 2 ;;
+		--) shift; break ;;
+		-*)
+			echo "venus-usb-host-addr: unknown option: $1" >&2
+			exit 2
+			;;
+		*) break ;;
+	esac
+done
+
+[ "$#" -ge 1 ] || {
+	echo "usage: venus-usb-host-addr [--dry-run] [--sysroot PATH] DEVPATH_OR_IFACE [CIDR]" >&2
+	exit 2
+}
+
+TARGET="$1"
+CIDR="${2:-172.16.42.2/24}"
+
+resolve_iface() {
+	case "$1" in
+		/*)
+			netdir="${SYSROOT}${1%/net/*}/net"
+			i=0
+			while [ "$i" -lt 20 ]; do
+				iface=""
+				for p in "$netdir"/*; do
+					[ -e "$p" ] || continue
+					iface="${p##*/}"
+					break
+				done
+				case "$iface" in
+					enx*|enp*|usb*)
+						# Return early once renamed to predictable enx* or after brief wait.
+						case "$iface" in
+							enx*|enp*) printf '%s\n' "$iface"; return 0 ;;
+						esac
+						;;
+				esac
+				[ "$DRY_RUN" -eq 1 ] && break
+				sleep 0.2
+				i=$((i + 1))
+			done
+			[ -n "${iface:-}" ] && { printf '%s\n' "$iface"; return 0; }
+			return 1
+			;;
+		*)
+			printf '%s\n' "$1"
+			return 0
+			;;
+	esac
+}
+
+apply_addr() {
+	iface="$1"
+	[ -e "${SYSROOT}/class/net/${iface}" ] || exit 0
+	if [ "$DRY_RUN" -eq 1 ]; then
+		echo "DRY_RUN: ip addr del ${STALE_CIDR} dev ${iface} || true"
+		echo "DRY_RUN: ip addr replace ${CIDR} dev ${iface}"
+		echo "DRY_RUN: ip link set ${iface} up"
+		return 0
+	fi
+	umask 077
+	ip addr del "${STALE_CIDR}" dev "${iface}" 2>/dev/null || true
+	ip addr replace "${CIDR}" dev "${iface}"
+	ip link set "${iface}" up
+	printf '%s iface=%s cidr=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${iface}" "${CIDR}" >> "${LOG_FILE}" 2>/dev/null || true
+}
+
+IFACE="$(resolve_iface "${TARGET}" || true)"
+[ -n "${IFACE}" ] || exit 0
+
+if [ "$DRY_RUN" -eq 1 ]; then
+	apply_addr "${IFACE}"
+else
+	(
+		apply_addr "${IFACE}"
+	) >/dev/null 2>&1 &
+fi
