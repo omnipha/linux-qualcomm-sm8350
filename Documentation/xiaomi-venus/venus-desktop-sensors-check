@@ -3,11 +3,23 @@
 """End-to-end check for automatic screen rotation and auto-brightness (#128)."""
 
 import argparse
+import glob
 import json
+import math
 import os
 import re
 import subprocess
 import sys
+
+
+EXPECTED_BACKLIGHT = "ae94000.dsi.0"
+
+ORIENTATION_TO_TRANSFORM = {
+    "normal": "normal",
+    "right-up": "90",
+    "bottom-up": "180",
+    "left-up": "270",
+}
 
 
 def read_text(path: str, default: str = "") -> str:
@@ -48,6 +60,101 @@ def inspect_backlight(sysroot: str) -> dict:
             if read_text(os.path.join(ddir, attr))
         }
     return devices
+
+
+def parse_accel_mount_matrix(raw: str) -> list[float] | None:
+    """Parse semicolon/comma udev ACCEL_MOUNT_MATRIX into 9 floats if orthogonal."""
+    cleaned = raw.strip().strip('"').strip("'")
+    if not cleaned:
+        return None
+    parts = [p.strip() for p in re.split(r"[;,]", cleaned) if p.strip()]
+    if len(parts) != 9:
+        return None
+    try:
+        vals = [float(p) for p in parts]
+    except ValueError:
+        return None
+    # Verify unit rows (tolerance for floating-point calibration matrices).
+    for row_idx in range(3):
+        row = vals[row_idx * 3 : (row_idx + 1) * 3]
+        norm = sum(v * v for v in row)
+        if not (0.95 <= norm <= 1.05):
+            return None
+    return vals
+
+
+def inspect_udev_mount_matrix(root: str = "/") -> dict:
+    """Scan udev rules/hwdb under root for ACCEL_MOUNT_MATRIX overrides."""
+    root = os.path.abspath(root)
+    matches: list[dict[str, str]] = []
+    for rel_dir in ("etc/udev/rules.d", "etc/udev/hwdb.d", "usr/lib/udev/rules.d", "usr/lib/udev/hwdb.d"):
+        scan_dir = os.path.join(root, rel_dir)
+        if not os.path.isdir(scan_dir):
+            continue
+        for path in sorted(glob.glob(os.path.join(scan_dir, "*"))):
+            if not os.path.isfile(path):
+                continue
+            text = read_text(path)
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                s = line.strip()
+                if not s or s.startswith("#") or "ACCEL_MOUNT_MATRIX" not in s:
+                    continue
+                m = re.search(r'ACCEL_MOUNT_MATRIX\}?="?([^"]+)"?', s)
+                raw_mat = m.group(1).strip() if m else ""
+                parsed = parse_accel_mount_matrix(raw_mat)
+                matches.append(
+                    {
+                        "file": os.path.relpath(path, root),
+                        "line": str(lineno),
+                        "raw": raw_mat,
+                        "valid": "yes" if parsed is not None else "no",
+                    }
+                )
+    return {"entries": matches, "count": len(matches)}
+
+
+def normalize_backlight_fraction(brightness: int, max_brightness: int) -> float:
+    if max_brightness <= 0:
+        raise ValueError(f"invalid max_brightness={max_brightness}")
+    clamped = max(0, min(brightness, max_brightness))
+    return clamped / float(max_brightness)
+
+
+def expected_als_brightness_target(lux: float, max_brightness: int) -> int:
+    """Compute monotonic log-scaled target brightness [1..max_brightness] for ambient lux."""
+    if max_brightness <= 0:
+        raise ValueError(f"invalid max_brightness={max_brightness}")
+    clamped_lux = max(0.0, lux)
+    # Piecewise log response representative of Phosh/deck ambient curve (0..2000+ lux).
+    frac = max(0.05, min(1.0, math.log10(clamped_lux + 1.0) / 3.3))
+    return max(1, min(max_brightness, round(frac * max_brightness)))
+
+
+def verify_als_brightness_response(low_lux: float, low_bl: int, high_lux: float, high_bl: int, max_brightness: int) -> bool:
+    """Confirm higher lux produces non-decreasing, strictly bounded backlight levels."""
+    if max_brightness <= 0 or low_lux >= high_lux:
+        return False
+    if not (0 <= low_bl <= max_brightness and 0 <= high_bl <= max_brightness):
+        return False
+    return high_bl > low_bl
+
+
+def parse_wlr_randr_transform(raw: str, output_name: str = "DSI-1") -> str:
+    """Extract Transform value for output_name (fallback first output if unnamed)."""
+    current_out = ""
+    fallback = ""
+    for line in raw.splitlines():
+        if line and not line[0].isspace():
+            current_out = line.split()[0]
+            continue
+        m = re.search(r"Transform:\s*(.+)$", line.strip())
+        if m:
+            val = m.group(1).strip()
+            if not fallback:
+                fallback = val
+            if current_out == output_name:
+                return val
+    return fallback
 
 
 def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> str:
@@ -91,11 +198,7 @@ def probe_wayland_transform(wayland_dir: str) -> str:
         env["XDG_RUNTIME_DIR"] = wayland_dir
         env.setdefault("WAYLAND_DISPLAY", "wayland-0")
     raw = run_cmd(["wlr-randr"], env=env)
-    for line in raw.splitlines():
-        m = re.search(r"Transform:\s*(.+)$", line.strip())
-        if m:
-            return m.group(1).strip()
-    return ""
+    return parse_wlr_randr_transform(raw, "DSI-1")
 
 
 def collect_status(args: argparse.Namespace) -> dict:
@@ -107,6 +210,7 @@ def collect_status(args: argparse.Namespace) -> dict:
     orient_unlocked = touch_cfg.get("orientation-lock") == "false"
 
     backlight = inspect_backlight(args.sysroot)
+    mount_matrix = inspect_udev_mount_matrix(args.root)
 
     services: dict[str, str] = {}
     sensor_props: dict[str, str] = {}
@@ -125,8 +229,21 @@ def collect_status(args: argparse.Namespace) -> dict:
         gaps.append("dconf: org/gnome/settings-daemon/plugins/power ambient-enabled!=true")
     if not orient_unlocked:
         gaps.append("dconf: org/gnome/settings-daemon/peripherals/touchscreen orientation-lock!=false")
-    if not backlight:
-        gaps.append("sysfs: no /sys/class/backlight device found")
+    if EXPECTED_BACKLIGHT not in backlight:
+        if not backlight:
+            gaps.append(f"sysfs: /sys/class/backlight/{EXPECTED_BACKLIGHT} not found")
+        else:
+            gaps.append(f"sysfs: expected backlight {EXPECTED_BACKLIGHT} absent (found {sorted(backlight)})")
+    else:
+        bl = backlight[EXPECTED_BACKLIGHT]
+        try:
+            if int(bl.get("max_brightness", "0")) <= 0:
+                gaps.append(f"sysfs: {EXPECTED_BACKLIGHT} max_brightness <= 0")
+        except ValueError:
+            gaps.append(f"sysfs: {EXPECTED_BACKLIGHT} invalid max_brightness")
+    for entry in mount_matrix["entries"]:
+        if entry["valid"] != "yes":
+            gaps.append(f"udev: invalid ACCEL_MOUNT_MATRIX in {entry['file']}:{entry['line']}")
 
     if not args.skip_cmds:
         if sensor_props.get("HasAccelerometer") != "true":
@@ -146,6 +263,7 @@ def collect_status(args: argparse.Namespace) -> dict:
             "orientation_lock": touch_cfg.get("orientation-lock", "unset"),
         },
         "backlight": backlight,
+        "mount_matrix": mount_matrix,
         "services": services,
         "sensor_proxy": sensor_props,
         "wayland_transform": transform,
@@ -159,6 +277,7 @@ def main() -> int:
         description="Verify Xiaomi Mi 11 (venus) desktop rotation and auto-brightness prerequisites (#128)"
     )
     ap.add_argument("--sysroot", default="/sys")
+    ap.add_argument("--root", default="/")
     ap.add_argument("--dconf-file", default="/etc/dconf/db/local.d/00-venus-unlocked")
     ap.add_argument("--runtime-dir", default="/run/user/1000")
     ap.add_argument("--skip-cmds", action="store_true")

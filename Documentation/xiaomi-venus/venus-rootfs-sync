@@ -64,6 +64,7 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 		venus-wifi-init; do
 		install_if_present "${SRC}" "${sbin_helper}" "${ROOT}/usr/local/sbin" 0755
 	done
+	install_if_present "${SRC}" "venus-desktop-sensors-check" "${ROOT}/usr/local/bin" 0755
 	repo_root="$(cd "${SRC}/../.." 2>/dev/null && pwd || true)"
 	if [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/sm8350-reboot-fastboot" ]; then
 		install -d -m 0755 "${ROOT}/usr/local/sbin"

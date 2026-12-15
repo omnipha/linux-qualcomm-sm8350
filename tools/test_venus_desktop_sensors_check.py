@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Host-side verification for #128 dconf defaults and desktop sensor/backlight checks."""
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
@@ -11,23 +13,36 @@ import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 ROOTFS_SYNC = os.path.join(REPO_ROOT, "Documentation", "xiaomi-venus", "venus-rootfs-sync")
+ROOTFS_BUILD = os.path.join(REPO_ROOT, "Documentation", "xiaomi-venus", "build-venus-rootfs.sh")
 CHECK_SCRIPT = os.path.join(
     REPO_ROOT, "Documentation", "xiaomi-venus", "venus-desktop-sensors-check"
 )
 
 
+def load_check_module():
+    loader = importlib.machinery.SourceFileLoader("venus_desktop_sensors_check", CHECK_SCRIPT)
+    spec = importlib.util.spec_from_loader("venus_desktop_sensors_check", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
 class VenusDesktopSensorsCheckTest(unittest.TestCase):
     def test_rootfs_sync_populates_ambient_and_orientation_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as root:
-            # Stage stub systemctl/dconf-free tree and run venus-rootfs-sync --root.
+            # Stage stub systemctl/dconf-free tree and run venus-rootfs-sync --root --src.
             subprocess.run(
-                [ROOTFS_SYNC, "--root", root],
+                [ROOTFS_SYNC, "--root", root, "--src", os.path.dirname(ROOTFS_SYNC)],
                 check=True,
                 capture_output=True,
                 text=True,
             )
             dconf_file = os.path.join(root, "etc", "dconf", "db", "local.d", "00-venus-unlocked")
             self.assertTrue(os.path.isfile(dconf_file))
+            installed_check = os.path.join(root, "usr", "local", "bin", "venus-desktop-sensors-check")
+            self.assertTrue(os.path.isfile(installed_check) and os.access(installed_check, os.X_OK))
+            with open(ROOTFS_BUILD, encoding="utf-8") as f:
+                self.assertIn("usr/local/bin/venus-desktop-sensors-check", f.read())
 
             sysroot = os.path.join(root, "sys")
             bl_dir = os.path.join(sysroot, "class", "backlight", "ae94000.dsi.0")
@@ -47,6 +62,8 @@ class VenusDesktopSensorsCheckTest(unittest.TestCase):
                     CHECK_SCRIPT,
                     "--sysroot",
                     sysroot,
+                    "--root",
+                    root,
                     "--dconf-file",
                     dconf_file,
                     "--skip-cmds",
@@ -73,6 +90,8 @@ class VenusDesktopSensorsCheckTest(unittest.TestCase):
                     CHECK_SCRIPT,
                     "--sysroot",
                     os.path.join(tmp, "empty_sys"),
+                    "--root",
+                    tmp,
                     "--dconf-file",
                     bad_dconf,
                     "--skip-cmds",
@@ -85,6 +104,76 @@ class VenusDesktopSensorsCheckTest(unittest.TestCase):
             rep = json.loads(proc.stdout)
             self.assertEqual(rep["status"], "GAPS_FOUND")
             self.assertEqual(len(rep["gaps"]), 3)
+
+    def test_accel_mount_matrix_quirk_detection_and_wlr_randr_transform(self) -> None:
+        mod = load_check_module()
+        self.assertIsNotNone(mod.parse_accel_mount_matrix("0, 1, 0; -1, 0, 0; 0, 0, 1"))
+        self.assertIsNone(mod.parse_accel_mount_matrix("0, 0, 0; 0, 0, 0; 0, 0, 0"))
+        self.assertIsNone(mod.parse_accel_mount_matrix("1, 0, 0"))
+
+        with tempfile.TemporaryDirectory() as root:
+            udev_rules = os.path.join(root, "etc", "udev", "rules.d", "81-venus-accel.rules")
+            os.makedirs(os.path.dirname(udev_rules), exist_ok=True)
+            with open(udev_rules, "w", encoding="utf-8") as f:
+                f.write('KERNEL=="fastrpc-sdsp*", ENV{ACCEL_MOUNT_MATRIX}="0, 1, 0; -1, 0, 0; 0, 0, 1"\n')
+            scan = mod.inspect_udev_mount_matrix(root)
+            self.assertEqual(scan["count"], 1)
+            self.assertEqual(scan["entries"][0]["valid"], "yes")
+
+            bad_rules = os.path.join(root, "etc", "udev", "rules.d", "89-bad-accel.rules")
+            with open(bad_rules, "w", encoding="utf-8") as f:
+                f.write('KERNEL=="fastrpc-sdsp*", ENV{ACCEL_MOUNT_MATRIX}="broken-matrix"\n')
+            dconf_file = os.path.join(root, "00-ok")
+            with open(dconf_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "[org/gnome/settings-daemon/plugins/power]\nambient-enabled=true\n"
+                    "[org/gnome/settings-daemon/peripherals/touchscreen]\norientation-lock=false\n"
+                )
+            bl_dir = os.path.join(root, "sys", "class", "backlight", "ae94000.dsi.0")
+            os.makedirs(bl_dir, exist_ok=True)
+            with open(os.path.join(bl_dir, "max_brightness"), "w", encoding="utf-8") as f:
+                f.write("2047\n")
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    CHECK_SCRIPT,
+                    "--sysroot",
+                    os.path.join(root, "sys"),
+                    "--root",
+                    root,
+                    "--dconf-file",
+                    dconf_file,
+                    "--skip-cmds",
+                    "--json",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            rep = json.loads(proc.stdout)
+            self.assertEqual(rep["status"], "GAPS_FOUND")
+            self.assertTrue(any("ACCEL_MOUNT_MATRIX" in g for g in rep["gaps"]))
+
+        wlr_sample = (
+            'HDMI-A-1 "Other"\n'
+            "  Transform: 180\n"
+            'DSI-1 "Xiaomi MI 11"\n'
+            "  Enabled: yes\n"
+            "  Transform: 90\n"
+        )
+        self.assertEqual(mod.parse_wlr_randr_transform(wlr_sample, "DSI-1"), "90")
+        self.assertEqual(mod.ORIENTATION_TO_TRANSFORM["right-up"], "90")
+        self.assertEqual(mod.ORIENTATION_TO_TRANSFORM["left-up"], "270")
+
+    def test_als_lux_to_brightness_mapping_logic(self) -> None:
+        mod = load_check_module()
+        dark_target = mod.expected_als_brightness_target(2.0, 2047)
+        indoor_target = mod.expected_als_brightness_target(250.0, 2047)
+        bright_target = mod.expected_als_brightness_target(1800.0, 2047)
+        self.assertTrue(1 <= dark_target < indoor_target < bright_target <= 2047)
+        self.assertTrue(mod.verify_als_brightness_response(5.0, dark_target, 500.0, bright_target, 2047))
+        self.assertFalse(mod.verify_als_brightness_response(500.0, 1200, 100.0, 400, 2047))
+        self.assertFalse(mod.verify_als_brightness_response(5.0, 400, 500.0, 2500, 2047))
 
 
 if __name__ == "__main__":
