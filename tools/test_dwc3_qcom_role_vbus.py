@@ -123,6 +123,25 @@ int main(void)
 	/* Same role is a no-op. */
 	if (check_case(USB_DR_MODE_PERIPHERAL, USB_ROLE_DEVICE, USB_ROLE_DEVICE, true, true, 0))
 		return 1;
+	/* OTG default (non-host) keeps peripheral VBUS override enabled across USB_ROLE_NONE. */
+	if (check_case(USB_DR_MODE_OTG, USB_ROLE_DEVICE, USB_ROLE_NONE, true, true, 1))
+		return 1;
+	/* pm_runtime_resume_and_get failure aborts cleanly without mutating role or VBUS. */
+	{
+		struct dwc3_qcom qcom;
+
+		memset(&qcom, 0, sizeof(qcom));
+		qcom.dwc.role_switch_default_mode = USB_DR_MODE_PERIPHERAL;
+		qcom.current_role = USB_ROLE_DEVICE;
+		qcom.last_vbus_override = true;
+		g_resume_err = -16;
+		dwc3_qcom_set_role_notifier(&qcom.dwc, USB_ROLE_HOST);
+		g_resume_err = 0;
+		if (qcom.current_role != USB_ROLE_DEVICE || qcom.vbus_calls != 0 || !qcom.last_vbus_override) {
+			fprintf(stderr, "FAIL pm_runtime_resume_and_get error path mutated state\n");
+			return 1;
+		}
+	}
 	return 0;
 }
 """
@@ -212,6 +231,69 @@ class Dwc3QcomRoleVbusTest(unittest.TestCase):
             self.assertIn("ip addr del 192.168.62.2/24 dev enx020000835002", proc.stdout)
             self.assertIn("ip addr replace 172.16.42.2/24 dev enx020000835002", proc.stdout)
             self.assertIn("ip link set enx020000835002 up", proc.stdout)
+
+        # Also verify fallback to unrenamed usb0 and mocked live execution with ip wrapper.
+        with tempfile.TemporaryDirectory() as td:
+            sysroot = os.path.join(td, "sys")
+            bin_dir = os.path.join(td, "bin")
+            ip_log = os.path.join(td, "ip.log")
+            host_log = os.path.join(td, "host-addr.log")
+            dev_net = os.path.join(sysroot, "devices", "pci0000:00", "usb3", "3-2", "3-2:1.0", "net", "usb0")
+            cls_net = os.path.join(sysroot, "class", "net", "usb0")
+            os.makedirs(dev_net, exist_ok=True)
+            os.makedirs(cls_net, exist_ok=True)
+            os.makedirs(bin_dir, exist_ok=True)
+
+            ip_shim = os.path.join(bin_dir, "ip")
+            with open(ip_shim, "w", encoding="utf-8") as f:
+                f.write(
+                    f"#!/bin/sh\necho \"$*\" >> {ip_log!r}\nexit 0\n"
+                )
+            os.chmod(ip_shim, 0o755)
+
+            dry_usb0 = subprocess.run(
+                [
+                    "sh",
+                    HOST_ADDR_SH,
+                    "--dry-run",
+                    "--sysroot",
+                    sysroot,
+                    "/devices/pci0000:00/usb3/3-2/3-2:1.0/net/usb0",
+                    "172.16.42.2/24",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("ip addr replace 172.16.42.2/24 dev usb0", dry_usb0.stdout)
+
+            # Exercise non-dry-run with direct interface name (no wait loop) and check ip calls.
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "VENUS_USB_SYSROOT": sysroot,
+                "VENUS_USB_HOST_LOG": host_log,
+            }
+            subprocess.run(["sh", HOST_ADDR_SH, "usb0", "172.16.42.2/24"], env=env, check=True)
+            import time
+            for _ in range(25):
+                if os.path.exists(host_log):
+                    break
+                time.sleep(0.05)
+            with open(ip_log, encoding="utf-8") as f:
+                ip_cmds = f.read()
+            self.assertIn("addr del 192.168.62.2/24 dev usb0", ip_cmds)
+            self.assertIn("addr replace 172.16.42.2/24 dev usb0", ip_cmds)
+            self.assertIn("link set usb0 up", ip_cmds)
+
+    def test_recover_script_and_docs_present(self) -> None:
+        rec_sh = os.path.join(REPO_ROOT, "Documentation", "xiaomi-venus", "venus-adsp-usb-recover.sh")
+        with open(rec_sh, encoding="utf-8") as f:
+            rec_text = f.read()
+        self.assertIn("/dev/kmsg", rec_text)
+        self.assertIn("venus-adsp-usb-recover: start", rec_text)
+        self.assertIn("venus-adsp-usb-recover: done", rec_text)
+        subprocess.run(["sh", "-n", rec_sh], check=True)
 
 
 if __name__ == "__main__":
