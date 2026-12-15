@@ -548,6 +548,38 @@ cat /sys/class/devfreq/3d00000.gpu/trans_stat
 
 ---
 
+### 3.12 `#128` — Automatic Screen Rotation & Auto-Brightness End-to-End (`deck` + `keel` + `iio-sensor-proxy`)
+
+Verify that `iio-sensor-proxy` orientation and lux changes drive live `keel` `DSI-1` output transforms and `ae94000.dsi.0` backlight writes via `deck` and `systemd-logind`:
+
+```sh
+# 1. Confirm dconf defaults, SensorProxy D-Bus properties, backlight sysfs, and Wayland transform:
+python3 /path/to/venus-desktop-sensors-check
+su - user -c 'gsettings get org.gnome.settings-daemon.plugins.power ambient-enabled'
+su - user -c 'gsettings get org.gnome.settings-daemon.peripherals.touchscreen orientation-lock'
+loginctl list-sessions --no-legend
+
+# 2. Automatic rotation test: rotate phone 90 deg while sampling SensorProxy + wlr-randr:
+timeout 20 monitor-sensor &
+for i in 1 2 3 4; do
+  sleep 2
+  XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 wlr-randr | grep -E '^(DSI-|  Transform)'
+done
+
+# 3. Automatic brightness test: vary light over top ALS sensor while sampling lux + backlight:
+for i in 1 2 3 4 5; do
+  lux="$(gdbus call --system --dest net.hadess.SensorProxy --object-path /net/hadess/SensorProxy \
+    --method org.freedesktop.DBus.Properties.Get net.hadess.SensorProxy LightLevel 2>/dev/null || echo -)"
+  bl="$(cat /sys/class/backlight/ae94000.dsi.0/actual_brightness 2>/dev/null || echo -)"
+  printf 't=%ds lux=%s actual_brightness=%s\n' "$((i * 2))" "$lux" "$bl"
+  sleep 2
+done
+```
+
+Expected: `ambient-enabled=true`, `orientation-lock=false`, `wlr-randr` `Transform:` transitions cleanly (`normal` <-> `90`/`270`) when rotating the device 90°, and `/sys/class/backlight/ae94000.dsi.0/actual_brightness` follows ambient lux changes smoothly without permission errors in `journalctl -u deck -b 0`.
+
+---
+
 ## 4. Return to Fastboot from SSH
 
 1. **Standard clean fastboot return over SSH (`nvmem-reboot-mode`):**

@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+"""End-to-end check for automatic screen rotation and auto-brightness (#128)."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+
+def read_text(path: str, default: str = "") -> str:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def parse_dconf_ini(content: str) -> dict[str, dict[str, str]]:
+    parsed: dict[str, dict[str, str]] = {}
+    section = ""
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            parsed.setdefault(section, {})
+            continue
+        if "=" in line and section:
+            key, val = line.split("=", 1)
+            parsed[section][key.strip()] = val.strip()
+    return parsed
+
+
+def inspect_backlight(sysroot: str) -> dict:
+    bl_dir = os.path.join(sysroot, "class", "backlight")
+    devices = {}
+    if not os.path.isdir(bl_dir):
+        return devices
+    for name in sorted(os.listdir(bl_dir)):
+        ddir = os.path.join(bl_dir, name)
+        devices[name] = {
+            attr: read_text(os.path.join(ddir, attr))
+            for attr in ("type", "brightness", "actual_brightness", "max_brightness")
+            if read_text(os.path.join(ddir, attr))
+        }
+    return devices
+
+
+def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> str:
+    try:
+        return subprocess.check_output(
+            cmd, text=True, stderr=subprocess.DEVNULL, env=env
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def probe_sensor_proxy_dbus() -> dict[str, str]:
+    out = run_cmd(
+        [
+            "gdbus",
+            "introspect",
+            "--system",
+            "--dest",
+            "net.hadess.SensorProxy",
+            "--object-path",
+            "/net/hadess/SensorProxy",
+        ]
+    )
+    props: dict[str, str] = {}
+    for key in (
+        "HasAccelerometer",
+        "AccelerometerOrientation",
+        "HasAmbientLight",
+        "LightLevel",
+        "LightLevelUnit",
+    ):
+        m = re.search(rf"readonly\s+\w+\s+{key}\s*=\s*(.+?);", out)
+        if m:
+            props[key] = m.group(1).strip()
+    return props
+
+
+def probe_wayland_transform(wayland_dir: str) -> str:
+    env = os.environ.copy()
+    if wayland_dir:
+        env["XDG_RUNTIME_DIR"] = wayland_dir
+        env.setdefault("WAYLAND_DISPLAY", "wayland-0")
+    raw = run_cmd(["wlr-randr"], env=env)
+    for line in raw.splitlines():
+        m = re.search(r"Transform:\s*(.+)$", line.strip())
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
+def collect_status(args: argparse.Namespace) -> dict:
+    dconf_path = args.dconf_file
+    dconf_data = parse_dconf_ini(read_text(dconf_path))
+    power_cfg = dconf_data.get("org/gnome/settings-daemon/plugins/power", {})
+    touch_cfg = dconf_data.get("org/gnome/settings-daemon/peripherals/touchscreen", {})
+    ambient_ok = power_cfg.get("ambient-enabled") == "true"
+    orient_unlocked = touch_cfg.get("orientation-lock") == "false"
+
+    backlight = inspect_backlight(args.sysroot)
+
+    services: dict[str, str] = {}
+    sensor_props: dict[str, str] = {}
+    transform = ""
+    sessions = ""
+
+    if not args.skip_cmds:
+        for svc in ("hexagonrpcd", "iio-sensor-proxy", "deck"):
+            services[svc] = run_cmd(["systemctl", "is-active", svc]) or "unknown"
+        sensor_props = probe_sensor_proxy_dbus()
+        transform = probe_wayland_transform(args.runtime_dir)
+        sessions = run_cmd(["loginctl", "list-sessions", "--no-legend"])
+
+    gaps = []
+    if not ambient_ok:
+        gaps.append("dconf: org/gnome/settings-daemon/plugins/power ambient-enabled!=true")
+    if not orient_unlocked:
+        gaps.append("dconf: org/gnome/settings-daemon/peripherals/touchscreen orientation-lock!=false")
+    if not backlight:
+        gaps.append("sysfs: no /sys/class/backlight device found")
+
+    if not args.skip_cmds:
+        if sensor_props.get("HasAccelerometer") != "true":
+            gaps.append("dbus: SensorProxy HasAccelerometer!=true")
+        if sensor_props.get("HasAmbientLight") != "true":
+            gaps.append("dbus: SensorProxy HasAmbientLight!=true")
+        if not transform:
+            gaps.append("wayland: wlr-randr DSI-1 transform unavailable")
+        if not sessions:
+            gaps.append("logind: no active graphical session for SetBrightness")
+
+    return {
+        "status": "READY" if not gaps else "GAPS_FOUND",
+        "dconf": {
+            "path": dconf_path,
+            "ambient_enabled": power_cfg.get("ambient-enabled", "unset"),
+            "orientation_lock": touch_cfg.get("orientation-lock", "unset"),
+        },
+        "backlight": backlight,
+        "services": services,
+        "sensor_proxy": sensor_props,
+        "wayland_transform": transform,
+        "logind_sessions": sessions.splitlines() if sessions else [],
+        "gaps": gaps,
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description="Verify Xiaomi Mi 11 (venus) desktop rotation and auto-brightness prerequisites (#128)"
+    )
+    ap.add_argument("--sysroot", default="/sys")
+    ap.add_argument("--dconf-file", default="/etc/dconf/db/local.d/00-venus-unlocked")
+    ap.add_argument("--runtime-dir", default="/run/user/1000")
+    ap.add_argument("--skip-cmds", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+
+    res = collect_status(args)
+    if args.json:
+        print(json.dumps(res, indent=2, sort_keys=True))
+    else:
+        print(f"status={res['status']}")
+        print(f"dconf={res['dconf']}")
+        print(f"backlight={res['backlight']}")
+        if res["services"]:
+            print(f"services={res['services']}")
+        if res["sensor_proxy"]:
+            print(f"sensor_proxy={res['sensor_proxy']}")
+        if res["wayland_transform"]:
+            print(f"wayland_transform={res['wayland_transform']}")
+        for g in res["gaps"]:
+            print(f"gap: {g}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
