@@ -548,6 +548,35 @@ cat /sys/class/devfreq/3d00000.gpu/trans_stat
 
 ---
 
+### 3.12 `#127` — USB SuperSpeed, Both Type-C Orientations & Host Accessories
+
+Verify whether `M2011K2G` negotiates SuperSpeed (`>= 5000M`) over a known-good USB 3.x C-to-C cable, check both connector orientations (`normal` and `reverse`), and test an external host accessory while keeping WLAN SSH active:
+
+```sh
+# 1. Host side (orientation A, then physically flip cable for orientation B):
+python3 Documentation/xiaomi-venus/venus-usb-ss-check --mode host
+lsusb -t
+cat /sys/bus/usb/devices/usb2/2-0:1.0/usb2-port2/state
+cat /sys/bus/usb/devices/usb3/3-0:1.0/usb3-port2/state
+
+# 2. Device side (over SSH, peripheral mode):
+python3 /path/to/venus-usb-ss-check --mode device
+cat /sys/class/typec/port0/orientation
+cat /sys/class/udc/a600000.usb/current_speed
+
+# 3. Device host mode + external USB accessory (run only with WLAN SSH active so USB drop is safe):
+echo host > /sys/class/usb_role/a600000.usb-role-switch/role
+sleep 3
+python3 /path/to/venus-usb-ss-check --mode device
+lsusb -t
+dmesg | tail -n 30 | grep -iE 'dwc3|qmp|xhci|usb [12]-|ucsi|superspeed'
+echo device > /sys/class/usb_role/a600000.usb-role-switch/role
+```
+
+*(Note: on `vmware006`, `usb3-port2` `480M` shares ACPI `location: 0x80000002` with `usb2-port2` on `0000:00:0d.0` `10000M`, not `usb4-port2`. Never infer a 10 Gbps phone link from the host root hub speed — record only negotiated link speed of the attached phone/accessory.)*
+
+---
+
 ## 4. Return to Fastboot from SSH
 
 1. **Standard clean fastboot return over SSH (`nvmem-reboot-mode`):**
