@@ -145,6 +145,8 @@ static int run_inspect(void)
 	       ev_name[0] ? ev_name : "not detected");
 	printf("/lib/firmware/goodixfp.mdt : %s\n",
 	       access("/lib/firmware/goodixfp.mdt", F_OK) == 0 ? "present" : "missing");
+	printf("/lib/firmware/goodixfp.b00 : %s\n",
+	       access("/lib/firmware/goodixfp.b00", F_OK) == 0 ? "present" : "missing");
 	printf("/lib/firmware/goodixfp.mbn : %s\n",
 	       access("/lib/firmware/goodixfp.mbn", F_OK) == 0 ? "present" : "missing");
 	printf("fprintd-list        : %s\n",
@@ -304,10 +306,16 @@ static int run_probe_tee(const char *tee_dev, const char *app_name)
 	} else {
 		struct tee_ioctl_open_session_arg *arg =
 			(struct tee_ioctl_open_session_arg *)sbuf;
-		printf("TEE_IOC_OPEN_SESSION('%s') OK: session=%u ret=0x%x origin=0x%x\n",
-		       app_name, arg->session, arg->ret, arg->ret_origin);
-		struct tee_ioctl_close_session_arg carg = { .session = arg->session };
-		ioctl(fd, TEE_IOC_CLOSE_SESSION, &carg);
+		if (arg->ret != 0) {
+			printf("TEE_IOC_OPEN_SESSION('%s') TZ error: ret=0x%x origin=0x%x\n",
+			       app_name, arg->ret, arg->ret_origin);
+			rc = 1;
+		} else {
+			printf("TEE_IOC_OPEN_SESSION('%s') OK: session=%u ret=0x%x origin=0x%x\n",
+			       app_name, arg->session, arg->ret, arg->ret_origin);
+			struct tee_ioctl_close_session_arg carg = { .session = arg->session };
+			ioctl(fd, TEE_IOC_CLOSE_SESSION, &carg);
+		}
 	}
 
 	munmap(va, (size_t)shm_arg.size);
@@ -394,7 +402,13 @@ int main(int argc, char **argv)
 		switch (opt) {
 		case 'i': do_inspect = true; break;
 		case 'd': do_dev = true; do_inspect = false; break;
-		case 'w': wait_irq_ms = atoi(optarg); break;
+		case 'w':
+			wait_irq_ms = atoi(optarg);
+			if (wait_irq_ms < 0) {
+				fprintf(stderr, "--wait-irq-ms must be >= 0\n");
+				return 2;
+			}
+			break;
 		case 't': do_tee = true; do_inspect = false; break;
 		case 'D': tee_dev = optarg; break;
 		case 'a': app_name = optarg; break;

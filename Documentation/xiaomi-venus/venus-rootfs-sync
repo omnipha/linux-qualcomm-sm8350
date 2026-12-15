@@ -85,11 +85,19 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 	if [ -x "${SRC}/venus-fp-probe" ]; then
 		install -d -m 0755 "${ROOT}/usr/local/bin"
 		install -m 0755 "${SRC}/venus-fp-probe" "${ROOT}/usr/local/bin/venus-fp-probe"
-	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_fp_probe.c" ] && command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
-		install -d -m 0755 "${ROOT}/usr/local/bin"
-		aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
-			"${repo_root}/tools/venus_fp_probe.c" -o "${ROOT}/usr/local/bin/venus-fp-probe"
-		chmod 0755 "${ROOT}/usr/local/bin/venus-fp-probe"
+	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_fp_probe.c" ]; then
+		fp_cc=""
+		if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+			fp_cc="aarch64-linux-gnu-gcc"
+		elif [ "$(uname -m)" = "aarch64" ] && command -v gcc >/dev/null 2>&1; then
+			fp_cc="gcc"
+		fi
+		if [ -n "${fp_cc}" ]; then
+			install -d -m 0755 "${ROOT}/usr/local/bin"
+			"${fp_cc}" -static -O2 -Wall -Wextra -Werror \
+				"${repo_root}/tools/venus_fp_probe.c" -o "${ROOT}/usr/local/bin/venus-fp-probe"
+			chmod 0755 "${ROOT}/usr/local/bin/venus-fp-probe"
+		fi
 	fi
 	if [ -x "${SRC}/build-venus-sensors.sh" ] && command -v bash >/dev/null 2>&1; then
 		if [ ! -s "${ROOT}/var/lib/venus/sensors/sensors/sns_reg.conf" ] || \

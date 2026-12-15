@@ -3,6 +3,7 @@
 """Host-side regression checks for venus fingerprint tooling and rootfs staging (#124)."""
 
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -19,25 +20,38 @@ def _read(rel: str) -> str:
 
 class VenusFpProbeTest(unittest.TestCase):
     def test_compile_and_qemu_self_test(self) -> None:
-        cc = shutil.which("aarch64-linux-gnu-gcc")
-        qemu = shutil.which("qemu-aarch64")
-        if not cc or not qemu:
-            self.skipTest("aarch64-linux-gnu-gcc or qemu-aarch64 not installed")
-
+        host_cc = shutil.which("clang") or shutil.which("gcc")
+        self.assertIsNotNone(host_cc, "host C compiler required")
         src = os.path.join(REPO_ROOT, "tools", "venus_fp_probe.c")
         with tempfile.TemporaryDirectory() as td:
-            out_bin = os.path.join(td, "venus-fp-probe")
+            host_bin = os.path.join(td, "venus-fp-probe-host")
             subprocess.check_call(
-                [cc, "-static", "-O2", "-Wall", "-Wextra", "-Werror", src, "-o", out_bin]
+                [host_cc, "-O2", "-Wall", "-Wextra", "-Werror", src, "-o", host_bin]
             )
-            res = subprocess.run(
-                [qemu, out_bin, "--self-test"],
+            host_res = subprocess.run(
+                [host_bin, "--self-test"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
                 check=True,
             )
-            self.assertIn("venus-fp-probe self-test OK", res.stdout)
+            self.assertIn("venus-fp-probe self-test OK", host_res.stdout)
+
+            cc = shutil.which("aarch64-linux-gnu-gcc")
+            qemu = shutil.which("qemu-aarch64")
+            if cc and qemu:
+                out_bin = os.path.join(td, "venus-fp-probe")
+                subprocess.check_call(
+                    [cc, "-static", "-O2", "-Wall", "-Wextra", "-Werror", src, "-o", out_bin]
+                )
+                res = subprocess.run(
+                    [qemu, out_bin, "--self-test"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=True,
+                )
+                self.assertIn("venus-fp-probe self-test OK", res.stdout)
 
     def test_kernel_defconfig_and_dts_contract(self) -> None:
         defconfig = _read("arch/arm64/configs/omnipha_sm8350_defconfig")
@@ -64,6 +78,28 @@ class VenusFpProbeTest(unittest.TestCase):
         self.assertIn("usr/local/bin/venus-fp-probe", rootfs_sh)
         self.assertRegex(rootfs_sh, r"\bfprintd\b")
         self.assertRegex(rootfs_sh, r"\blibpam-fprintd\b")
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = pathlib.Path(td)
+            src_dir = td_p / "src"
+            root_dir = td_p / "root"
+            src_dir.mkdir()
+            root_dir.mkdir()
+            (root_dir / "etc" / "ssh" / "sshd_config.d").mkdir(parents=True)
+            dummy_fp = src_dir / "venus-fp-probe"
+            dummy_fp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            dummy_fp.chmod(0o755)
+            shutil.copy2(
+                os.path.join(REPO_ROOT, "Documentation", "xiaomi-venus", "venus-rootfs-sync"),
+                src_dir / "venus-rootfs-sync",
+            )
+            subprocess.run(
+                ["sh", str(src_dir / "venus-rootfs-sync"), "--root", str(root_dir), "--src", str(src_dir)],
+                check=True,
+                capture_output=True,
+            )
+            inst = root_dir / "usr" / "local" / "bin" / "venus-fp-probe"
+            self.assertTrue(inst.is_file() and os.access(inst, os.X_OK))
 
 
 if __name__ == "__main__":
