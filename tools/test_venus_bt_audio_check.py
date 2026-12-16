@@ -196,7 +196,10 @@ class VenusBtAudioCheckTest(unittest.TestCase):
             open(os.path.join(spa_dir, "libspa-bluez5.so"), "wb").close()
 
             orig_run = mod.run_cmd
+            orig_geteuid = mod.os.geteuid
             try:
+                mod.os.geteuid = lambda: 1000
+
                 def fake_bad(cmd, env=None):
                     if cmd[:2] == ["systemctl", "is-active"]:
                         return "active" if cmd[2] != "bluetooth" else "inactive"
@@ -244,8 +247,40 @@ class VenusBtAudioCheckTest(unittest.TestCase):
                 self.assertEqual(rep_ok["status"], "READY")
                 self.assertTrue(rep_ok["bt_controller"]["pairable"])
                 self.assertEqual(rep_ok["a2dp_sink_details"][0]["codec"], "sbc")
+
+                # When running as root (SSH), user commands must run via runuser -u user -- env ...,
+                # and Media1 SupportedUUIDs satisfies A2DP stack readiness before a peer connects.
+                mod.os.geteuid = lambda: 0
+                seen_cmds: list[list[str]] = []
+
+                def fake_root(cmd, env=None):
+                    seen_cmds.append(cmd)
+                    if cmd[:4] == ["runuser", "-u", "user", "--"]:
+                        inner = cmd[7:]
+                        if inner[:3] == ["systemctl", "--user", "is-active"]:
+                            return "active"
+                        return ""
+                    if cmd[:2] == ["systemctl", "is-active"]:
+                        return "active"
+                    if cmd == ["bluetoothctl", "show"]:
+                        return "Controller 02:01:00:00:00:01\n\tName: venus\n\tPowered: yes\n\tPairable: yes\n"
+                    if cmd == ["busctl", "--system", "tree", "org.bluez"]:
+                        return "/org/bluez/hci0\n"
+                    if cmd[:3] == ["busctl", "--system", "get-property"]:
+                        return 'as 2 "0000110a-0000-1000-8000-00805f9b34fb" "0000110b-0000-1000-8000-00805f9b34fb"'
+                    return ""
+
+                mod.run_cmd = fake_root
+                rep_root = mod.collect_report(args)
+                self.assertTrue(rep_root["media1_a2dp_ready"])
+                self.assertEqual(rep_root["media_endpoints_found"], 0)
+                self.assertNotIn("bluez: no org.bluez.MediaEndpoint1 endpoints registered", rep_root["gaps"])
+                self.assertEqual(rep_root["gaps"], ["audio: no bluez_output A2DP sink enumerated in pactl"])
+                self.assertTrue(any(c[:4] == ["runuser", "-u", "user", "--"] and "pactl" in c for c in seen_cmds))
+                self.assertTrue(any(c[:4] == ["runuser", "-u", "user", "--"] and "systemctl" in c for c in seen_cmds))
             finally:
                 mod.run_cmd = orig_run
+                mod.os.geteuid = orig_geteuid
 
     def test_missing_uinput_hci_or_spa_reports_gaps(self) -> None:
         with tempfile.TemporaryDirectory() as empty:

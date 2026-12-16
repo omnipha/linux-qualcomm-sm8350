@@ -5,18 +5,54 @@
 import argparse
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
 
 
-def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> str:
+def run_cmd(cmd: list[str], env: dict[str, str] | None = None, timeout: float = 10.0) -> str:
     try:
         return subprocess.check_output(
-            cmd, text=True, stderr=subprocess.DEVNULL, env=env
+            cmd, text=True, stderr=subprocess.DEVNULL, env=env, timeout=timeout
         ).strip()
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return ""
+
+
+def _resolve_session_user(session_user: str, runtime_dir: str) -> str:
+    if session_user:
+        return session_user
+    base = os.path.basename(runtime_dir.rstrip("/"))
+    if base.isdigit():
+        try:
+            return pwd.getpwuid(int(base)).pw_name
+        except KeyError:
+            pass
+    return "user"
+
+
+def build_user_cmd(
+    cmd: list[str], runtime_dir: str, session_user: str = "user"
+) -> tuple[list[str], dict[str, str]]:
+    """Run user-session commands via runuser when invoked as root (SSH)."""
+    user_env = os.environ.copy()
+    user_env["XDG_RUNTIME_DIR"] = runtime_dir
+    user_env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={runtime_dir}/bus")
+    if os.geteuid() == 0:
+        user = _resolve_session_user(session_user, runtime_dir)
+        wrapped = [
+            "runuser",
+            "-u",
+            user,
+            "--",
+            "env",
+            f"XDG_RUNTIME_DIR={runtime_dir}",
+            f"DBUS_SESSION_BUS_ADDRESS={user_env['DBUS_SESSION_BUS_ADDRESS']}",
+            *cmd,
+        ]
+        return wrapped, user_env
+    return cmd, user_env
 
 
 def check_rootfs_layout(root: str, dev_root: str) -> dict:
@@ -174,31 +210,40 @@ def collect_report(args: argparse.Namespace) -> dict:
     a2dp_sink_details: list[dict[str, str]] = []
     bluez_sinks: list[str] = []
     media_endpoints = 0
+    media1_a2dp_ready = False
 
     if not args.skip_cmds:
         for svc in ("bluetooth", "venus-bt-init", "user@1000"):
             services[svc] = run_cmd(["systemctl", "is-active", svc]) or "unknown"
 
-        user_env = os.environ.copy()
-        user_env["XDG_RUNTIME_DIR"] = args.runtime_dir
-        user_env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={args.runtime_dir}/bus")
-        user_ctl_prefix = ["systemctl", "--user"]
-        if os.geteuid() == 0:
-            user_ctl_prefix.append("--machine=user@")
+        session_user = getattr(args, "session_user", "user")
         for usvc in ("pipewire.socket", "pipewire-pulse.socket", "pipewire", "pipewire-pulse", "wireplumber"):
-            user_services[usvc] = run_cmd([*user_ctl_prefix, "is-active", usvc], env=user_env) or "unknown"
+            ucmd, uenv = build_user_cmd(["systemctl", "--user", "is-active", usvc], args.runtime_dir, session_user)
+            user_services[usvc] = run_cmd(ucmd, env=uenv) or "unknown"
 
         bt_show = redact_macs(run_cmd(["bluetoothctl", "show"]))
         bt_controller = parse_bt_show(bt_show)
-        cards_short = redact_macs(run_cmd(["pactl", "list", "cards", "short"], env=user_env))
-        sinks_short = redact_macs(run_cmd(["pactl", "list", "sinks", "short"], env=user_env))
-        a2dp_sink_details = parse_pactl_a2dp_sinks(run_cmd(["pactl", "list", "sinks"], env=user_env))
+        cards_cmd, cards_env = build_user_cmd(["pactl", "list", "cards", "short"], args.runtime_dir, session_user)
+        sinks_short_cmd, sinks_short_env = build_user_cmd(["pactl", "list", "sinks", "short"], args.runtime_dir, session_user)
+        sinks_cmd, sinks_env = build_user_cmd(["pactl", "list", "sinks"], args.runtime_dir, session_user)
+        cards_short = redact_macs(run_cmd(cards_cmd, env=cards_env))
+        sinks_short = redact_macs(run_cmd(sinks_short_cmd, env=sinks_short_env))
+        a2dp_sink_details = parse_pactl_a2dp_sinks(run_cmd(sinks_cmd, env=sinks_env))
         for line in sinks_short.splitlines():
             if "bluez_output." in line or "bluez_sink." in line:
                 bluez_sinks.append(line.strip())
 
         tree = run_cmd(["busctl", "--system", "tree", "org.bluez"])
         media_endpoints = len(re.findall(r"/org/bluez/hci\d+/sep\d+|MediaEndpoint", tree))
+        hci_name = hci_nodes[0] if hci_nodes else "hci0"
+        media1_uuids = run_cmd([
+            "busctl", "--system", "get-property", "org.bluez",
+            f"/org/bluez/{hci_name}", "org.bluez.Media1", "SupportedUUIDs",
+        ])
+        media1_a2dp_ready = any(
+            uuid in media1_uuids or uuid in bt_show
+            for uuid in ("0000110a", "0000110b")
+        )
 
     gaps = []
     if not layout["spa_bluez5"]:
@@ -229,7 +274,7 @@ def collect_report(args: argparse.Namespace) -> dict:
                 gaps.append("bluetooth: controller Powered!=yes")
             if not bt_controller["pairable"]:
                 gaps.append("bluetooth: controller Pairable!=yes")
-        if media_endpoints == 0:
+        if media_endpoints == 0 and not media1_a2dp_ready:
             gaps.append("bluez: no org.bluez.MediaEndpoint1 endpoints registered")
         if not bluez_sinks:
             gaps.append("audio: no bluez_output A2DP sink enumerated in pactl")
@@ -244,6 +289,7 @@ def collect_report(args: argparse.Namespace) -> dict:
         "bluez_sinks": bluez_sinks,
         "a2dp_sink_details": a2dp_sink_details,
         "media_endpoints_found": media_endpoints,
+        "media1_a2dp_ready": media1_a2dp_ready,
         "bt_show": bt_show,
         "cards_short": cards_short,
         "sinks_short": sinks_short,
@@ -257,6 +303,7 @@ def main() -> int:
     ap.add_argument("--sysroot", default="/sys")
     ap.add_argument("--dev-root", default="/dev")
     ap.add_argument("--runtime-dir", default="/run/user/1000")
+    ap.add_argument("--session-user", default="user")
     ap.add_argument("--skip-cmds", action="store_true")
     ap.add_argument("--strict", action="store_true", help="Exit 1 when any gap is detected")
     ap.add_argument("--json", action="store_true")
