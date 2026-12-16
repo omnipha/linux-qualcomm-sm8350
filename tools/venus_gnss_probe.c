@@ -149,11 +149,99 @@ static bool qmi_find_tlv(const uint8_t *tlvs, size_t tlvs_len, uint8_t want_type
 	return false;
 }
 
+static int hex_val(char c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	return -1;
+}
+
 static bool is_valid_nmea_sentence(const char *s, size_t len)
 {
 	if (len < 6 || s[0] != '$')
 		return false;
-	return memchr(s, '*', len) != NULL;
+
+	const char *star = memchr(s, '*', len);
+	if (!star || (size_t)(star - s) + 3U > len)
+		return false;
+
+	int hi = hex_val(star[1]);
+	int lo = hex_val(star[2]);
+	if (hi < 0 || lo < 0)
+		return false;
+
+	uint8_t sum = 0;
+	for (const char *p = s + 1; p < star; p++)
+		sum ^= (uint8_t)*p;
+
+	return sum == (uint8_t)((hi << 4) | lo);
+}
+
+/*
+ * Mask latitude/longitude fields in $xxGGA, $xxRMC, and $xxGLL sentences
+ * so outdoor NMEA captures never leak exact coordinates into issue logs.
+ */
+static void redact_nmea_coords(const char *s, size_t len, char *out, size_t out_sz)
+{
+	if (out_sz == 0)
+		return;
+
+	int lat_f = -1, ns_f = -1, lon_f = -1, ew_f = -1;
+	if (len >= 6 && s[0] == '$') {
+		if (memcmp(s + 3, "GGA,", 4) == 0) {
+			lat_f = 2; ns_f = 3; lon_f = 4; ew_f = 5;
+		} else if (memcmp(s + 3, "RMC,", 4) == 0) {
+			lat_f = 3; ns_f = 4; lon_f = 5; ew_f = 6;
+		} else if (memcmp(s + 3, "GLL,", 4) == 0) {
+			lat_f = 1; ns_f = 2; lon_f = 3; ew_f = 4;
+		}
+	}
+
+	if (lat_f < 0) {
+		size_t n = len < out_sz - 1U ? len : out_sz - 1U;
+		memcpy(out, s, n);
+		out[n] = '\0';
+		return;
+	}
+
+	size_t o = 0, i = 0;
+	int field = 0;
+	while (i < len && o + 1U < out_sz) {
+		size_t fstart = i;
+		while (i < len && s[i] != ',' && s[i] != '*')
+			i++;
+		size_t flen = i - fstart;
+		const char *rep = NULL;
+		if (field == lat_f && flen > 0)
+			rep = "<LAT>";
+		else if (field == ns_f && flen > 0)
+			rep = "<NS>";
+		else if (field == lon_f && flen > 0)
+			rep = "<LON>";
+		else if (field == ew_f && flen > 0)
+			rep = "<EW>";
+
+		const char *src = rep ? rep : (s + fstart);
+		size_t clen = rep ? strlen(rep) : flen;
+		if (o + clen >= out_sz)
+			clen = out_sz - 1U - o;
+		memcpy(out + o, src, clen);
+		o += clen;
+
+		if (i < len && o + 1U < out_sz) {
+			out[o++] = s[i];
+			if (s[i] == ',')
+				field++;
+			else
+				field = -1; /* checksum tail after '*' verbatim */
+			i++;
+		}
+	}
+	out[o] = '\0';
 }
 
 static int qrtr_lookup_svc(int sock, uint32_t service, uint32_t *out_node, uint32_t *out_port)
@@ -332,7 +420,17 @@ static int run_self_test(void)
 	const char *pstis = "$PSTIS,*61\r\n";
 	if (!is_valid_nmea_sentence(pstis, strlen(pstis)))
 		return 1;
+	if (is_valid_nmea_sentence("$PSTIS,*00\r\n", 12))
+		return 1;
 	if (is_valid_nmea_sentence("not_nmea", 8))
+		return 1;
+
+	const char *gga = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47";
+	char scrubbed[256];
+	redact_nmea_coords(gga, strlen(gga), scrubbed, sizeof(scrubbed));
+	if (strstr(scrubbed, "4807.038") != NULL || strstr(scrubbed, "01131.000") != NULL)
+		return 1;
+	if (strstr(scrubbed, "<LAT>,<NS>,<LON>,<EW>") == NULL)
 		return 1;
 
 	printf("venus-gnss-probe: self-test PASS\n");
@@ -344,6 +442,7 @@ int main(int argc, char **argv)
 	bool self_test = false;
 	bool init_only = false;
 	bool do_utc = false;
+	bool raw_nmea = false;
 	int duration_s = 10;
 
 	static const struct option long_opts[] = {
@@ -351,21 +450,32 @@ int main(int argc, char **argv)
 		{ "init", no_argument, NULL, 'i' },
 		{ "duration", required_argument, NULL, 'd' },
 		{ "inject-utc", no_argument, NULL, 'u' },
+		{ "raw-nmea", no_argument, NULL, 'r' },
 		{ "help", no_argument, NULL, 'h' },
 		{ NULL, 0, NULL, 0 }
 	};
 
 	for (;;) {
-		int c = getopt_long(argc, argv, "tid:uh", long_opts, NULL);
+		int c = getopt_long(argc, argv, "tid:urh", long_opts, NULL);
 		if (c == -1)
 			break;
 		switch (c) {
 		case 't': self_test = true; break;
 		case 'i': init_only = true; break;
-		case 'd': duration_s = atoi(optarg); break;
+		case 'd': {
+			char *endp = NULL;
+			long v = strtol(optarg, &endp, 10);
+			if (!optarg[0] || *endp != '\0' || v < 1 || v > 86400) {
+				fprintf(stderr, "invalid --duration: %s\n", optarg);
+				return 2;
+			}
+			duration_s = (int)v;
+			break;
+		}
 		case 'u': do_utc = true; break;
+		case 'r': raw_nmea = true; break;
 		case 'h':
-			printf("Usage: %s [--init] [--duration SECS] [--inject-utc] [--self-test]\n", argv[0]);
+			printf("Usage: %s [--init] [--duration SECS] [--inject-utc] [--raw-nmea] [--self-test]\n", argv[0]);
 			return 0;
 		default:
 			return 2;
@@ -480,7 +590,13 @@ int main(int argc, char **argv)
 			size_t slen = vlen;
 			while (slen > 0 && (val[slen - 1] == '\r' || val[slen - 1] == '\n' || val[slen - 1] == '\0'))
 				slen--;
-			printf("NMEA: %.*s\n", (int)slen, (const char *)val);
+			if (raw_nmea) {
+				printf("NMEA: %.*s\n", (int)slen, (const char *)val);
+			} else {
+				char scrubbed[512];
+				redact_nmea_coords((const char *)val, slen, scrubbed, sizeof(scrubbed));
+				printf("NMEA: %s\n", scrubbed);
+			}
 			fflush(stdout);
 		} else if (mid == QMI_LOC_EVENT_SV_INFO_IND) {
 			sv_cnt++;
