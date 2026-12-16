@@ -22,6 +22,13 @@ SUPPORTED_MODES = {
 }
 
 
+def expected_raw10_frame_bytes(width: int, height: int) -> int:
+    """Return packed MIPI RAW10 (pgAA) byte count for width x height (5 bytes per 4 px)."""
+    if width <= 0 or height <= 0 or (width * height) % 4 != 0:
+        raise ValueError(f"invalid RAW10 dimensions: {width}x{height}")
+    return (width * height * 10) // 8
+
+
 @dataclass(frozen=True)
 class AuditResult:
     regulators_found: dict[str, str]
@@ -74,6 +81,19 @@ def scan_i2c_adapters(sys_root: str = "/sys") -> list[str]:
 def parse_media_topology(text: str, sensor_prefix: str = DEFAULT_SUBDEV_PREFIX) -> tuple[str | None, str | None, str | None, str | None, str | None]:
     sensor = csiphy5 = csid = vfe = video_node = None
     entities = re.split(r"(?=^- entity \d+:)", text, flags=re.M)
+    busy_entities: set[str] = set()
+    for blk in entities:
+        m = re.match(r"^- entity \d+:\s+([^\n(]+?)\s+\(", blk)
+        if not m:
+            continue
+        name = m.group(1).strip()
+        if "[ENABLED]" in blk:
+            busy_entities.add(name)
+        for tgt in re.findall(r'->\s*"([^"]+)":\d+\s*\[[^\]]*ENABLED', blk):
+            busy_entities.add(tgt)
+
+    csid_candidates: list[str] = []
+    vfe_candidates: list[tuple[str, str | None]] = []
     for blk in entities:
         m = re.match(r"^- entity \d+:\s+([^\n(]+?)\s+\(", blk)
         if not m:
@@ -83,13 +103,18 @@ def parse_media_topology(text: str, sensor_prefix: str = DEFAULT_SUBDEV_PREFIX) 
             sensor = name
         elif name == "msm_csiphy5":
             csiphy5 = name
-        elif name.startswith("msm_csid") and name != "msm_csid0" and csid is None:
-            csid = name
-        elif re.match(r"^msm_vfe\d+_rdi0$", name) and name != "msm_vfe0_rdi0" and vfe is None:
-            vfe = name
+        elif name.startswith("msm_csid") and name != "msm_csid0":
+            csid_candidates.append(name)
+        elif re.match(r"^msm_vfe\d+_rdi0$", name) and name != "msm_vfe0_rdi0":
             dn = re.search(r"device node name\s+(/dev/video\d+)", blk)
-            if dn:
-                video_node = dn.group(1)
+            vfe_candidates.append((name, dn.group(1) if dn else None))
+
+    if csid_candidates:
+        idle_csids = [c for c in csid_candidates if c not in busy_entities]
+        csid = idle_csids[0] if idle_csids else csid_candidates[0]
+    if vfe_candidates:
+        idle_vfes = [v for v in vfe_candidates if v[0] not in busy_entities]
+        vfe, video_node = idle_vfes[0] if idle_vfes else vfe_candidates[0]
     return sensor, csiphy5, csid, vfe, video_node
 
 
@@ -160,7 +185,7 @@ def build_preview_command(
     ]
 
 
-def execute_pipeline(cmds: list[list[str]], out_raw: str) -> int:
+def execute_pipeline(cmds: list[list[str]], out_raw: str, min_frame_bytes: int = 1) -> int:
     """Execute media-ctl/v4l2-ctl commands and return captured byte count."""
     for tool_name in ("media-ctl", "v4l2-ctl"):
         if not shutil.which(tool_name):
@@ -175,8 +200,8 @@ def execute_pipeline(cmds: list[list[str]], out_raw: str) -> int:
     if not os.path.isfile(out_raw):
         raise RuntimeError(f"Capture completed without creating {out_raw}")
     size = os.path.getsize(out_raw)
-    if size <= 0:
-        raise RuntimeError(f"Captured raw output {out_raw} is empty ({size} bytes)")
+    if size < min_frame_bytes:
+        raise RuntimeError(f"Captured raw output {out_raw} too small ({size} < {min_frame_bytes} B)")
     return size
 
 
@@ -230,10 +255,13 @@ def main(argv: list[str] | None = None) -> int:
         frame_count=args.frames,
     )
     preview_cmd = build_preview_command(video_dev=video_dev, mode=args.mode)
+    w_s, h_s = args.mode.split("x", 1)
+    min_frame_bytes = expected_raw10_frame_bytes(int(w_s), int(h_s))
 
     if args.dry_run:
         for cmd in cmds:
             print("CMD:", " ".join(cmd))
+        print(f"RAW10_MIN_FRAME_BYTES: {min_frame_bytes}")
         print("PREVIEW_CMD:", " ".join(preview_cmd))
 
     if args.execute:
@@ -244,11 +272,11 @@ def main(argv: list[str] | None = None) -> int:
             print("ERROR: S5K3T2/CSIPHY5 media topology not detected; cannot execute", file=sys.stderr)
             return 1
         try:
-            captured = execute_pipeline(cmds, args.raw_out)
+            captured = execute_pipeline(cmds, args.raw_out, min_frame_bytes=min_frame_bytes)
         except RuntimeError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
-        print(f"CAPTURE_OK bytes={captured} path={args.raw_out}")
+        print(f"CAPTURE_OK bytes={captured} min_frame_bytes={min_frame_bytes} path={args.raw_out}")
     return 0
 
 

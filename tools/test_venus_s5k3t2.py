@@ -53,6 +53,10 @@ class VenusS5k3t2PrepTest(unittest.TestCase):
         )
         self.assertIn("ov13b10_ep:", dts)
 
+        with open(os.path.join(REPO_ROOT, "drivers", "media", "i2c", "s5k3t2.c"), encoding="utf-8") as f:
+            drv = f.read()
+        self.assertIn("if (!ep)\n\t\treturn -EINVAL;", drv)
+
     def test_audit_sysfs_and_media_pipeline_generation(self) -> None:
         with tempfile.TemporaryDirectory() as sys_root:
             for idx, name in enumerate(("pm8008i_l5", "camera_front_vdig_ldo", "camera_front_vana_ldo")):
@@ -100,8 +104,33 @@ class VenusS5k3t2PrepTest(unittest.TestCase):
             check=True,
         )
         self.assertIn("SGRBG10_1X10/2592x1940", proc.stdout)
+        self.assertIn("RAW10_MIN_FRAME_BYTES: 6285600", proc.stdout)
         self.assertIn("CMD: media-ctl -d /dev/media0 -l", proc.stdout)
         self.assertIn("PREVIEW_CMD: gst-launch-1.0 -e v4l2src device=/dev/video1", proc.stdout)
+
+    def test_topology_skips_busy_csid_vfe_and_validates_raw10_size(self) -> None:
+        busy_topo = """\
+- entity 1: msm_csiphy3 (2 pads, 1 link)
+            -> "msm_csid1":0 [ENABLED]
+- entity 2: msm_csiphy5 (2 pads, 0 links)
+- entity 3: msm_csid1 (2 pads, 2 links)
+            <- "msm_csiphy3":1 [ENABLED]
+            -> "msm_vfe1_rdi0":0 [ENABLED]
+- entity 4: msm_csid2 (2 pads, 0 links)
+- entity 5: msm_vfe1_rdi0 (1 pad, 1 link)
+            device node name /dev/video1
+            <- "msm_csid1":1 [ENABLED]
+- entity 6: msm_vfe2_rdi0 (1 pad, 0 links)
+            device node name /dev/video2
+- entity 7: s5k3t2 4-0010 (1 pad, 0 links)
+"""
+        self.assertEqual(
+            audit.parse_media_topology(busy_topo),
+            ("s5k3t2 4-0010", "msm_csiphy5", "msm_csid2", "msm_vfe2_rdi0", "/dev/video2"),
+        )
+        self.assertEqual(audit.expected_raw10_frame_bytes(2592, 1940), 6285600)
+        self.assertEqual(audit.expected_raw10_frame_bytes(5184, 3880), 25142400)
+        self.assertEqual(audit.expected_raw10_frame_bytes(1280, 720), 1152000)
 
     def test_cli_execute_fails_cleanly_without_device(self) -> None:
         proc = subprocess.run(

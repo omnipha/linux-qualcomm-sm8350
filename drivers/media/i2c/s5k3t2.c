@@ -1103,7 +1103,13 @@ static int s5k3t2_check_hwcfg(struct s5k3t2 *s5k3t2)
 	};
 	int ret;
 
+	if (!fwnode)
+		return -ENODEV;
+
 	ep = fwnode_graph_get_next_endpoint(fwnode, NULL);
+	if (!ep)
+		return -EINVAL;
+
 	ret = v4l2_fwnode_endpoint_alloc_parse(ep, &bus_cfg);
 	fwnode_handle_put(ep);
 	if (ret)
