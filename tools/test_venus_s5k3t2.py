@@ -87,6 +87,10 @@ class VenusS5k3t2PrepTest(unittest.TestCase):
             self.assertIn("SGRBG10_1X10/5184x3880", " ".join(cmds[1]))
             self.assertIn("width=5184,height=3880,pixelformat=pgAA", " ".join(cmds[5]))
 
+            preview = audit.build_preview_command(video_dev=res.vfe_video_node, mode="2592x1940")
+            self.assertIn("device=/dev/video5", " ".join(preview))
+            self.assertIn("video/x-bayer,format=grbg,width=2592,height=1940", " ".join(preview))
+
     def test_cli_dry_run_exits_zero(self) -> None:
         proc = subprocess.run(
             ["python3", "-m", "tools.venus_s5k3t2_audit", "--sys-root", "/nonexistent", "--mode", "2592x1940", "--dry-run"],
@@ -97,6 +101,18 @@ class VenusS5k3t2PrepTest(unittest.TestCase):
         )
         self.assertIn("SGRBG10_1X10/2592x1940", proc.stdout)
         self.assertIn("CMD: media-ctl -d /dev/media0 -l", proc.stdout)
+        self.assertIn("PREVIEW_CMD: gst-launch-1.0 -e v4l2src device=/dev/video1", proc.stdout)
+
+    def test_cli_execute_fails_cleanly_without_device(self) -> None:
+        proc = subprocess.run(
+            ["python3", "-m", "tools.venus_s5k3t2_audit", "--sys-root", "/nonexistent", "--media-dev", "/dev/nonexistent", "--execute"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("ERROR: missing expected regulators", proc.stderr)
 
 
 if __name__ == "__main__":
