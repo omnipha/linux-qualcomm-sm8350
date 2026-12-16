@@ -18,6 +18,32 @@ def parse_speed_mbps(val: str) -> int:
         return 0
 
 
+def parse_udc_speed_mbps(val: str) -> int:
+    mapping = {
+        "super-speed-plus": 10000,
+        "super-speed": 5000,
+        "high-speed": 480,
+        "full-speed": 12,
+        "low-speed": 1,
+    }
+    return mapping.get(val.strip().lower(), 0)
+
+
+def collect_driver_binds(sysroot: str) -> dict[str, bool]:
+    return {
+        "dwc3_bound": os.path.exists(
+            os.path.join(sysroot, "bus", "platform", "drivers", "dwc3", "a600000.usb")
+        ),
+        "qmp_phy_bound": any(
+            os.path.exists(
+                os.path.join(sysroot, "bus", "platform", "drivers", drv, dev)
+            )
+            for drv in ("qcom-qmp-combo-phy", "qcom_qmp_combo_phy")
+            for dev in ("88e8000.phy-ml", "88e8000.phy")
+        ),
+    }
+
+
 def read_text(path: str, default: str = "") -> str:
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -183,6 +209,7 @@ def run_host_probe(args: argparse.Namespace) -> dict:
         "mode": "host",
         "status": status,
         "port_location": args.port_loc,
+        "negotiated_speed_mbps": max_speed,
         "target_devices": target_devs,
         "companion_ports": companion_ports,
         "typec": typec,
@@ -205,6 +232,7 @@ def run_device_probe(args: argparse.Namespace) -> dict:
     devices = collect_usb_devices(args.sysroot)
     external = [d for d in devices if not d["is_root_hub"]]
     root_hubs = [d for d in devices if d["is_root_hub"]]
+    binds = collect_driver_binds(args.sysroot)
 
     dmesg_lines = []
     if args.dmesg_file:
@@ -224,20 +252,32 @@ def run_device_probe(args: argparse.Namespace) -> dict:
             dmesg_lines.append(line)
 
     cur_spd = udc.get("current_speed", "")
-    ext_ss = any(parse_speed_mbps(d.get("speed", "")) >= 5000 for d in external)
-    if cur_spd == "super-speed" or ext_ss:
-        status = "SUPERSPEED_OK"
-    elif role == "host" and external:
-        status = "HOST_HIGHSPEED_ONLY"
-    elif cur_spd:
-        status = "DEVICE_HIGHSPEED_ONLY"
+    udc_mbps = parse_udc_speed_mbps(cur_spd)
+    ext_mbps = max((parse_speed_mbps(d.get("speed", "")) for d in external), default=0)
+
+    if role == "host":
+        neg_mbps = ext_mbps
+        if ext_mbps >= 5000:
+            status = "SUPERSPEED_OK"
+        elif external:
+            status = "HOST_HIGHSPEED_ONLY"
+        else:
+            status = "HOST_NO_ACCESSORY"
     else:
-        status = "NO_LINK"
+        neg_mbps = max(udc_mbps, ext_mbps)
+        if udc_mbps >= 5000 or ext_mbps >= 5000:
+            status = "SUPERSPEED_OK"
+        elif cur_spd:
+            status = "DEVICE_HIGHSPEED_ONLY"
+        else:
+            status = "NO_LINK"
 
     return {
         "mode": "device",
         "status": status,
         "role": role,
+        "negotiated_speed_mbps": neg_mbps,
+        "binds": binds,
         "udc": udc,
         "typec": typec,
         "root_hubs": root_hubs,
@@ -247,7 +287,7 @@ def run_device_probe(args: argparse.Namespace) -> dict:
 
 
 def print_human(report: dict) -> None:
-    print(f"mode={report['mode']} status={report['status']}")
+    print(f"mode={report['mode']} status={report['status']} negotiated_speed_mbps={report.get('negotiated_speed_mbps', 0)}")
     if report["mode"] == "host":
         print(f"port_location={report['port_location']}")
         for p in report["companion_ports"]:
@@ -265,7 +305,7 @@ def print_human(report: dict) -> None:
                 f"partner_pd={partner.get('supports_usb_power_delivery','-')} pd_rev={partner.get('usb_power_delivery_revision','-')}"
             )
     else:
-        print(f"role={report['role'] or '-'} udc={report['udc']}")
+        print(f"role={report['role'] or '-'} binds={report.get('binds', {})} udc={report['udc']}")
         for name, td in report["typec"].items():
             print(
                 f"  typec/{name}: orient={td.get('orientation','-')} data={td.get('data_role','-')} "

@@ -133,6 +133,30 @@ class VenusUsbSsCheckTest(unittest.TestCase):
             self.assertEqual(rep["external_accessories"][0]["speed"], "5000")
 
     def test_device_high_speed_and_non_numeric_speed_and_rootfs_staging(self) -> None:
+        # Device super-speed-plus (10000M), HOST_NO_ACCESSORY, and reverse orientation + driver bind detection.
+        with tempfile.TemporaryDirectory() as sysroot:
+            write_file(os.path.join(sysroot, "class", "udc", "a600000.usb", "state"), "configured\n")
+            write_file(os.path.join(sysroot, "class", "udc", "a600000.usb", "current_speed"), "super-speed-plus\n")
+            write_file(os.path.join(sysroot, "class", "usb_role", "a600000.usb-role-switch", "role"), "device\n")
+            write_file(os.path.join(sysroot, "class", "typec", "port0", "orientation"), "reverse\n")
+            write_file(os.path.join(sysroot, "bus", "platform", "drivers", "dwc3", "a600000.usb", "uevent"), "DRIVER=dwc3\n")
+            write_file(
+                os.path.join(sysroot, "bus", "platform", "drivers", "qcom-qmp-combo-phy", "88e8000.phy-ml", "uevent"),
+                "DRIVER=qcom-qmp-combo-phy\n",
+            )
+            ssp_rep = self.run_probe("--mode", "device", "--sysroot", sysroot)
+            self.assertEqual(ssp_rep["status"], "SUPERSPEED_OK")
+            self.assertEqual(ssp_rep["negotiated_speed_mbps"], 10000)
+            self.assertEqual(ssp_rep["typec"]["port0"]["orientation"], "reverse")
+            self.assertTrue(ssp_rep["binds"]["dwc3_bound"])
+            self.assertTrue(ssp_rep["binds"]["qmp_phy_bound"])
+
+            # Switching to host role without an external accessory must report HOST_NO_ACCESSORY (not DEVICE_HIGHSPEED_ONLY).
+            write_file(os.path.join(sysroot, "class", "usb_role", "a600000.usb-role-switch", "role"), "host\n")
+            host_empty = self.run_probe("--mode", "device", "--sysroot", sysroot)
+            self.assertEqual(host_empty["status"], "HOST_NO_ACCESSORY")
+            self.assertEqual(host_empty["negotiated_speed_mbps"], 0)
+
         # Device high-speed UDC + unknown external speed does not crash or claim SuperSpeed.
         with tempfile.TemporaryDirectory() as sysroot:
             write_file(os.path.join(sysroot, "class", "udc", "a600000.usb", "state"), "configured\n")
