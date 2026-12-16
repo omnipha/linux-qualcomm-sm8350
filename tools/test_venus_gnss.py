@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Regression tests for Xiaomi Mi 11 (venus) GNSS / QMI_LOC / gnss-share prep (#73)."""
 
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,6 +11,8 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOC_DIR = REPO_ROOT / "Documentation" / "xiaomi-venus"
+DEFCONFIG = REPO_ROOT / "arch" / "arm64" / "configs" / "omnipha_sm8350_defconfig"
+DTS_FILE = REPO_ROOT / "arch" / "arm64" / "boot" / "dts" / "qcom" / "sm8350-xiaomi-venus.dts"
 PROBE_SRC = REPO_ROOT / "tools" / "venus_gnss_probe.c"
 ROOTFS_SYNC = DOC_DIR / "venus-rootfs-sync"
 REMOTEPROC_INIT = DOC_DIR / "venus-remoteproc-init"
@@ -83,6 +86,13 @@ class VenusGnssPrepTests(unittest.TestCase):
         src = PROBE_SRC.read_text(encoding="utf-8")
         self.assertIn("redact_nmea_coords", src)
         self.assertIn("--raw-nmea", src)
+
+    def test_dts_and_defconfig_wire_qmi_loc_without_external_lna(self) -> None:
+        cfg = DEFCONFIG.read_text(encoding="utf-8")
+        for sym in ("CONFIG_GNSS=m", "CONFIG_QRTR=y", "CONFIG_QRTR_SMD=m", "CONFIG_QRTR_TUN=m"):
+            self.assertRegex(cfg, rf"(?m)^{re.escape(sym)}$")
+        dts = DTS_FILE.read_text(encoding="utf-8")
+        self.assertRegex(dts, r'&mpss\s*\{[^}]*firmware-name = "qcom/sm8350/modem\.mdt";[^}]*status = "okay";')
 
 
 if __name__ == "__main__":
