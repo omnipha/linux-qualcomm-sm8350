@@ -112,7 +112,7 @@ def inspect_udev_mount_matrix(root: str = "/") -> dict:
                 s = line.strip()
                 if not s or s.startswith("#") or "ACCEL_MOUNT_MATRIX" not in s:
                     continue
-                m = re.search(r"ACCEL_MOUNT_MATRIX\}?\s*=\s*(['\"]?)([^'\"]+)\1", s)
+                m = re.search(r"ACCEL_MOUNT_MATRIX\}?\s*:?=\s*(['\"]?)([^'\"]+)\1", s)
                 raw_mat = m.group(2).strip() if m else ""
                 parsed = parse_accel_mount_matrix(raw_mat)
                 matches.append(
@@ -233,6 +233,11 @@ def probe_wayland_transform(wayland_dir: str) -> str:
 
 def collect_status(args: argparse.Namespace) -> dict:
     dconf_path = args.dconf_file
+    abs_root = os.path.abspath(args.root)
+    profile_path = os.path.join(abs_root, "etc", "dconf", "profile", "user")
+    compiled_db_path = os.path.join(abs_root, "etc", "dconf", "db", "local")
+    profile_has_local = "system-db:local" in read_text(profile_path).splitlines()
+    compiled_db_present = os.path.isfile(compiled_db_path)
     dconf_data = parse_dconf_ini(read_text(dconf_path))
     power_cfg = dconf_data.get("org/gnome/settings-daemon/plugins/power", {})
     touch_cfg = dconf_data.get("org/gnome/settings-daemon/peripherals/touchscreen", {})
@@ -277,6 +282,8 @@ def collect_status(args: argparse.Namespace) -> dict:
 
     orient_match: bool | None = None
     if not args.skip_cmds:
+        if os.path.isfile(profile_path) and (not profile_has_local or not compiled_db_present or (os.path.isfile(dconf_path) and os.path.getmtime(compiled_db_path) < os.path.getmtime(dconf_path))):
+            gaps.append("dconf: system-db:local profile or compiled /etc/dconf/db/local missing/stale (run dconf update)")
         for svc in ("hexagonrpcd", "iio-sensor-proxy", "deck"):
             if services.get(svc) != "active":
                 gaps.append(f"systemd: {svc} is {services.get(svc, 'unknown')}")
@@ -302,6 +309,8 @@ def collect_status(args: argparse.Namespace) -> dict:
             "path": dconf_path,
             "ambient_enabled": power_cfg.get("ambient-enabled", "unset"),
             "orientation_lock": touch_cfg.get("orientation-lock", "unset"),
+            "profile_has_local": profile_has_local,
+            "compiled_db_present": compiled_db_present,
         },
         "backlight": backlight,
         "mount_matrix": mount_matrix,

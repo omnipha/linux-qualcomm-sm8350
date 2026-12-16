@@ -113,16 +113,19 @@ class VenusDesktopSensorsCheckTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as root:
             udev_rules = os.path.join(root, "etc", "udev", "rules.d", "81-venus-accel.rules")
+            static_rules = os.path.join(root, "etc", "udev", "rules.d", "82-venus-accel-static.rules")
             hwdb_file = os.path.join(root, "etc", "udev", "hwdb.d", "61-venus-sensor.hwdb")
             os.makedirs(os.path.dirname(udev_rules), exist_ok=True)
             os.makedirs(os.path.dirname(hwdb_file), exist_ok=True)
             with open(udev_rules, "w", encoding="utf-8") as f:
                 f.write('KERNEL=="fastrpc-sdsp*", ENV{ACCEL_MOUNT_MATRIX}="0, 1, 0; -1, 0, 0; 0, 0, 1"\n')
+            with open(static_rules, "w", encoding="utf-8") as f:
+                f.write('KERNEL=="fastrpc-sdsp*", ENV{ACCEL_MOUNT_MATRIX}:="0, 1, 0; -1, 0, 0; 0, 0, 1"\n')
             with open(hwdb_file, "w", encoding="utf-8") as f:
                 f.write("sensor:modalias:*\n ACCEL_MOUNT_MATRIX=0, -1, 0; 1, 0, 0; 0, 0, 1\n")
             scan = mod.inspect_udev_mount_matrix(root)
-            self.assertEqual(scan["count"], 2)
-            self.assertEqual([e["valid"] for e in scan["entries"]], ["yes", "yes"])
+            self.assertEqual(scan["count"], 3)
+            self.assertEqual([e["valid"] for e in scan["entries"]], ["yes", "yes", "yes"])
 
             bad_rules = os.path.join(root, "etc", "udev", "rules.d", "89-bad-accel.rules")
             with open(bad_rules, "w", encoding="utf-8") as f:
@@ -281,6 +284,60 @@ class VenusDesktopSensorsCheckTest(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(bad.returncode, 1)
+
+            # Live check catches missing /etc/dconf/db/local when /etc/dconf/profile/user is present.
+            os.makedirs(os.path.join(root, "etc", "dconf", "profile"), exist_ok=True)
+            os.makedirs(os.path.join(root, "etc", "dconf", "db"), exist_ok=True)
+            with open(os.path.join(root, "etc", "dconf", "profile", "user"), "w", encoding="utf-8") as f:
+                f.write("user-db:user\nsystem-db:local\n")
+            missing_db = subprocess.run(
+                [
+                    sys.executable,
+                    CHECK_SCRIPT,
+                    "--sysroot",
+                    sysroot,
+                    "--root",
+                    root,
+                    "--dconf-file",
+                    dconf_file,
+                    "--runtime-dir",
+                    runtime_dir,
+                    "--strict",
+                    "--json",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(missing_db.returncode, 1)
+            self.assertTrue(any("dconf update" in g for g in json.loads(missing_db.stdout)["gaps"]))
+
+            with open(os.path.join(root, "etc", "dconf", "db", "local"), "w", encoding="utf-8") as f:
+                f.write("GVariant\n")
+            fresh_db = subprocess.run(
+                [
+                    sys.executable,
+                    CHECK_SCRIPT,
+                    "--sysroot",
+                    sysroot,
+                    "--root",
+                    root,
+                    "--dconf-file",
+                    dconf_file,
+                    "--runtime-dir",
+                    runtime_dir,
+                    "--strict",
+                    "--json",
+                ],
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            fresh_rep = json.loads(fresh_db.stdout)
+            self.assertEqual(fresh_rep["status"], "READY")
+            self.assertTrue(fresh_rep["dconf"]["profile_has_local"])
+            self.assertTrue(fresh_rep["dconf"]["compiled_db_present"])
 
 
 if __name__ == "__main__":
