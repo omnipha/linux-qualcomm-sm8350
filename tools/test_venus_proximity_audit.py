@@ -116,6 +116,10 @@ class VenusProximityAuditTest(unittest.TestCase):
             res = subprocess.run([host_bin, "--self-test"], capture_output=True, text=True, check=True)
             self.assertIn("venus-ssc-probe self-test OK", res.stdout)
 
+            for bad_args in (["--count", "0"], ["--timeout", "abc"], ["--node", "-1"]):
+                bad_res = subprocess.run([host_bin, *bad_args], capture_output=True, text=True)
+                self.assertEqual(bad_res.returncode, 2, bad_args)
+
             if shutil.which("aarch64-linux-gnu-gcc") and shutil.which("qemu-aarch64"):
                 arm_bin = os.path.join(td, "venus-ssc-probe-arm64")
                 subprocess.run(

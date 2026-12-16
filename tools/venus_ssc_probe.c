@@ -11,6 +11,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <getopt.h>
+#include <limits.h>
 #include <linux/qrtr.h>
 #include <poll.h>
 #include <stdbool.h>
@@ -66,7 +67,7 @@
 #define PB_WT_BYTES             2U
 #define PB_WT_32BIT             5U
 
-#define MAX_SUIDS               8
+#define MAX_SUIDS               128
 #define MAX_BUF                 8192
 
 struct suid {
@@ -738,7 +739,7 @@ static size_t lookup_data_type_suids(int sock, uint32_t node, uint32_t port,
 	struct suid src = { 0 };
 	uint32_t mid = 0;
 	uint64_t ts = 0;
-	uint8_t payload[2048];
+	uint8_t payload[4096];
 	size_t plen = 0;
 	if (!recv_ssc_ind_event(sock, 1000, &src, &mid, &ts, payload, &plen, sizeof(payload)))
 		return 0;
@@ -839,6 +840,26 @@ static int run_self_test(void)
 		return 1;
 	}
 
+	/* Verify wildcard SUID event decoding with >8 SUIDs (no truncation at old limit 8) */
+	uint8_t many_ev[512];
+	struct pb_buf meb = { many_ev, 0, sizeof(many_ev), false };
+	pb_f_bytes(&meb, 1, "*", 1);
+	for (size_t i = 0; i < 12; i++) {
+		uint8_t sitem[24];
+		struct pb_buf sib = { sitem, 0, sizeof(sitem), false };
+		const struct suid item = { 0x1000ULL + i, 0x2000ULL + i };
+
+		encode_suid(&sib, &item);
+		pb_f_bytes(&meb, 2, sib.data, sib.len);
+	}
+	struct suid many_suids[MAX_SUIDS];
+	size_t nmany = 0;
+	decode_suid_event(meb.data, meb.len, dtype, sizeof(dtype), many_suids, &nmany, MAX_SUIDS);
+	if (nmany != 12 || many_suids[11].low != 0x100bULL || many_suids[11].high != 0x200bULL) {
+		fprintf(stderr, "self-test: multi-SUID decode mismatch (nmany=%zu)\n", nmany);
+		return 1;
+	}
+
 	puts("venus-ssc-probe self-test OK (QMI/protobuf SSC encode+decode verified)");
 	return 0;
 }
@@ -886,6 +907,21 @@ static size_t query_and_print_types(int sock, uint32_t node, uint32_t port,
 		}
 	}
 	return total_found;
+}
+
+static bool parse_u32_arg(const char *s, uint32_t min_val, uint32_t *out)
+{
+	char *end = NULL;
+	unsigned long v;
+
+	if (!s || !*s || s[0] == '-')
+		return false;
+	errno = 0;
+	v = strtoul(s, &end, 10);
+	if (errno != 0 || end == s || *end != '\0' || v > UINT32_MAX || v < min_val)
+		return false;
+	*out = (uint32_t)v;
+	return true;
 }
 
 static void usage(const char *prog)
@@ -947,11 +983,52 @@ int main(int argc, char **argv)
 		case 'a': default_only = false; break;
 		case 's': stream_type = optarg; break;
 		case 'o': force_on_change = true; break;
-		case 'r': rate_hz = strtof(optarg, NULL); rate_set = true; break;
-		case 'c': count = (unsigned int)strtoul(optarg, NULL, 10); break;
-		case 't': timeout_sec = atoi(optarg); break;
-		case 'n': node = (uint32_t)strtoul(optarg, NULL, 10); have_addr = true; break;
-		case 'p': port = (uint32_t)strtoul(optarg, NULL, 10); have_addr = true; break;
+		case 'r': {
+			char *end = NULL;
+
+			errno = 0;
+			rate_hz = strtof(optarg, &end);
+			if (errno != 0 || end == optarg || *end != '\0' || rate_hz < 0.0f) {
+				fprintf(stderr, "Invalid --rate: %s\n", optarg);
+				return 2;
+			}
+			rate_set = true;
+			break;
+		}
+		case 'c': {
+			uint32_t tmp = 0;
+
+			if (!parse_u32_arg(optarg, 1, &tmp)) {
+				fprintf(stderr, "Invalid --count: %s\n", optarg);
+				return 2;
+			}
+			count = tmp;
+			break;
+		}
+		case 't': {
+			uint32_t tmp = 0;
+
+			if (!parse_u32_arg(optarg, 1, &tmp) || tmp > INT_MAX) {
+				fprintf(stderr, "Invalid --timeout: %s\n", optarg);
+				return 2;
+			}
+			timeout_sec = (int)tmp;
+			break;
+		}
+		case 'n':
+			if (!parse_u32_arg(optarg, 0, &node)) {
+				fprintf(stderr, "Invalid --node: %s\n", optarg);
+				return 2;
+			}
+			have_addr = true;
+			break;
+		case 'p':
+			if (!parse_u32_arg(optarg, 0, &port)) {
+				fprintf(stderr, "Invalid --port: %s\n", optarg);
+				return 2;
+			}
+			have_addr = true;
+			break;
 		case 'T': do_self_test = true; break;
 		default: usage(argv[0]); return opt == 'h' ? 0 : 2;
 		}
