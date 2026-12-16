@@ -10,6 +10,7 @@ reboots cleanly.
 """
 
 import argparse
+import gzip
 import hashlib
 import os
 import re
@@ -27,15 +28,28 @@ VENDOR_BOOT_MAGIC = b"VNDRBOOT"
 BOOT_V3 = struct.Struct("<8s9I1536s")
 VENDOR_BOOT_V3 = struct.Struct("<8s5I2048sI16sIIQ")
 CHUNK_SIZE = 1024 * 1024
+FDT_MAGIC = 0xD00DFEED
+REQUIRED_ROOT = "root=PARTLABEL=userdata"
+REQUIRED_FSTYPE = "rootfstype=ext4"
+REQUIRED_WAIT = "rootwait"
+KREL_BANNER_RE = re.compile(rb"Linux version ([0-9]+\.[0-9]+\.[0-9]+[^\s\x00]*)\s+\(")
+
+
+def _ota_root() -> str:
+    return os.environ.get("VENUS_OTA_ROOT") or "/"
 
 
 def active_slot() -> str:
-    cmdline = open("/proc/cmdline", "r", encoding="utf-8").read()
+    with open("/proc/cmdline", "r", encoding="utf-8") as f:
+        cmdline = f.read()
     m = re.search(r"(?:^|\s)androidboot\.slot_suffix=_?([ab])(?:\s|$)", cmdline)
     return m.group(1) if m else "b"
 
 
 def find_part_dev(partlabel: str) -> str:
+    override = os.environ.get(f"VENUS_OTA_DEV_{partlabel.upper()}")
+    if override:
+        return override
     p = f"/dev/disk/by-partlabel/{partlabel}"
     if os.path.exists(p):
         return os.path.realpath(p)
@@ -43,7 +57,8 @@ def find_part_dev(partlabel: str) -> str:
         uev = f"/sys/class/block/{name}/uevent"
         if not os.path.isfile(uev):
             continue
-        txt = open(uev, "r", encoding="utf-8", errors="ignore").read()
+        with open(uev, "r", encoding="utf-8", errors="ignore") as f:
+            txt = f.read()
         if f"PARTNAME={partlabel}\n" in txt:
             return f"/dev/{name}"
     raise RuntimeError(f"Partition PARTLABEL={partlabel} not found")
@@ -82,32 +97,218 @@ def fetch_to_file(src: str, dst: str) -> str:
     return sha256_file(dst)
 
 
-def validate_boot_v3(path: str, require_panic: bool) -> None:
-    raw = open(path, "rb").read(4096)
-    fields = BOOT_V3.unpack_from(raw, 0)
-    magic, ksz, rsz, _os_ver, _hdr_sz = fields[0:5]
-    hdr_ver = fields[9]
-    cmdline_b = fields[10]
-    if magic != BOOT_MAGIC:
-        raise ValueError(f"{path}: bad ANDROID! magic")
-    if hdr_ver != 3:
-        raise ValueError(f"{path}: expected header_version 3, got {hdr_ver}")
-    if ksz == 0 or rsz == 0:
-        raise ValueError(f"{path}: empty kernel or ramdisk")
-    cmdline = cmdline_b.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
-    if require_panic and "panic=" not in cmdline:
-        raise ValueError(f"{path}: cmdline missing panic= fastboot safety")
+def extract_boot_krel(kernel_bytes: bytes, path: str) -> str:
+    """Return kernel release from ARM64 Image or gzip-compressed Image.gz payload."""
+    payload = kernel_bytes
+    if payload[:2] == b"\x1f\x8b":
+        try:
+            payload = gzip.decompress(payload)
+        except (OSError, EOFError) as exc:
+            raise ValueError(f"{path}: failed to decompress gzip kernel payload: {exc}") from exc
+    m = KREL_BANNER_RE.search(payload)
+    if not m:
+        raise ValueError(f"{path}: unable to determine kernel release ('Linux version ...' banner missing)")
+    return m.group(1).decode("utf-8", errors="replace")
 
 
-def validate_vendor_boot_v3(path: str) -> None:
-    raw = open(path, "rb").read(4096)
-    fields = VENDOR_BOOT_V3.unpack_from(raw, 0)
-    if fields[0] != VENDOR_BOOT_MAGIC:
-        raise ValueError(f"{path}: bad VNDRBOOT magic")
-    if fields[1] != 3:
-        raise ValueError(f"{path}: expected vendor_boot header_version 3, got {fields[1]}")
-    if fields[10] == 0:
-        raise ValueError(f"{path}: empty dtb_size")
+def validate_boot_v3(path: str, require_panic: bool) -> tuple[str, str]:
+    """Validate Android boot v3 image and return (cmdline, kernel_release)."""
+    with open(path, "rb") as f:
+        raw = f.read(4096)
+        if len(raw) < BOOT_V3.size:
+            raise ValueError(f"{path}: truncated ANDROID! v3 header")
+        fields = BOOT_V3.unpack_from(raw, 0)
+        magic, ksz, rsz, _os_ver, hdr_sz = fields[0:5]
+        hdr_ver = fields[9]
+        cmdline_b = fields[10]
+        if magic != BOOT_MAGIC:
+            raise ValueError(f"{path}: bad ANDROID! magic")
+        if hdr_ver != 3:
+            raise ValueError(f"{path}: expected header_version 3, got {hdr_ver}")
+        if ksz == 0 or rsz == 0:
+            raise ValueError(f"{path}: empty kernel or ramdisk")
+        cmdline = cmdline_b.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        if require_panic and "panic=" not in cmdline:
+            raise ValueError(f"{path}: cmdline missing panic= fastboot safety")
+        kernel_off = ((max(hdr_sz, 4096) + 4095) // 4096) * 4096
+        f.seek(kernel_off)
+        kernel_bytes = f.read(ksz)
+        if len(kernel_bytes) != ksz:
+            raise ValueError(f"{path}: truncated kernel payload ({len(kernel_bytes)} != {ksz})")
+    return cmdline, extract_boot_krel(kernel_bytes, path)
+
+
+def read_fdt_chosen_info(blob: bytes) -> tuple[str, str]:
+    """Read /chosen bootargs and optional kernel-release property from a flattened DTB."""
+    if len(blob) < 40:
+        raise ValueError(f"DTB blob too small ({len(blob)} B)")
+    magic, totalsize, off_dt_struct, off_dt_strings = struct.unpack_from(">4I", blob, 0)
+    if magic != FDT_MAGIC or totalsize > len(blob):
+        raise ValueError("Invalid DTB header")
+    pos = off_dt_struct
+    depth = 0
+    in_chosen = False
+    bootargs = ""
+    chosen_krel = ""
+    while pos + 4 <= totalsize:
+        (token,) = struct.unpack_from(">I", blob, pos)
+        pos += 4
+        if token == 1:
+            end = blob.index(b"\x00", pos, totalsize)
+            name = blob[pos:end].decode("utf-8", errors="replace")
+            pos = ((end + 1 + 3) // 4) * 4
+            if depth == 1 and name == "chosen":
+                in_chosen = True
+            depth += 1
+        elif token == 2:
+            depth -= 1
+            if depth == 1 and in_chosen:
+                in_chosen = False
+        elif token == 3:
+            prop_len, nameoff = struct.unpack_from(">2I", blob, pos)
+            pos += 8
+            val = blob[pos:pos + prop_len]
+            pos = ((pos + prop_len + 3) // 4) * 4
+            if in_chosen and depth == 2:
+                nend = blob.index(b"\x00", off_dt_strings + nameoff, totalsize)
+                prop_name = blob[off_dt_strings + nameoff:nend]
+                if prop_name == b"bootargs":
+                    bootargs = val.rstrip(b"\x00").decode("utf-8", errors="replace")
+                elif prop_name in (b"kernel-release", b"linux,kernel-release", b"uts-release"):
+                    chosen_krel = val.rstrip(b"\x00").decode("utf-8", errors="replace")
+        elif token == 4:
+            continue
+        elif token == 9:
+            break
+        else:
+            raise ValueError(f"Unknown FDT token {token:#x}")
+    return bootargs, chosen_krel
+
+
+def validate_vendor_boot_v3(path: str) -> tuple[str, str]:
+    """Validate Android vendor_boot v3 image and return (dtb_bootargs, optional_krel)."""
+    with open(path, "rb") as f:
+        raw = f.read(4096)
+        if len(raw) < VENDOR_BOOT_V3.size:
+            raise ValueError(f"{path}: truncated VNDRBOOT v3 header")
+        fields = VENDOR_BOOT_V3.unpack_from(raw, 0)
+        if fields[0] != VENDOR_BOOT_MAGIC:
+            raise ValueError(f"{path}: bad VNDRBOOT magic")
+        if fields[1] != 3:
+            raise ValueError(f"{path}: expected vendor_boot header_version 3, got {fields[1]}")
+        page_size = fields[2]
+        vramdisk_size = fields[5]
+        vcmdline = fields[6].split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        header_size = fields[9]
+        dtb_size = fields[10]
+        if page_size == 0 or dtb_size == 0:
+            raise ValueError(f"{path}: invalid page_size or empty dtb_size")
+        dtb_off = (((header_size + page_size - 1) // page_size) + ((vramdisk_size + page_size - 1) // page_size)) * page_size
+        f.seek(dtb_off)
+        dtb_bytes = f.read(dtb_size)
+        if len(dtb_bytes) != dtb_size:
+            raise ValueError(f"{path}: truncated DTB region")
+    bootargs, chosen_krel = read_fdt_chosen_info(dtb_bytes)
+    m = re.search(r"(?:^|\s)(?:kernel_release|krel)=([^\s]+)", vcmdline)
+    vboot_krel = chosen_krel or (m.group(1) if m else "")
+    combined_bootargs = " ".join(part for part in (bootargs, vcmdline) if part)
+    return combined_bootargs, vboot_krel
+
+
+def validate_effective_root(boot_cmdline: str, dtb_bootargs: str) -> None:
+    tokens = dtb_bootargs.split() + boot_cmdline.split()
+    root_tokens = [t for t in tokens if t.startswith("root=")]
+    fstype_tokens = [t for t in tokens if t.startswith("rootfstype=")]
+    errors: list[str] = []
+    if not root_tokens or root_tokens[-1] != REQUIRED_ROOT:
+        errors.append(f"expected effective {REQUIRED_ROOT}, got {root_tokens[-1] if root_tokens else 'none'}")
+    if not fstype_tokens or fstype_tokens[-1] != REQUIRED_FSTYPE:
+        errors.append(f"expected effective {REQUIRED_FSTYPE}, got {fstype_tokens[-1] if fstype_tokens else 'none'}")
+    if REQUIRED_WAIT not in tokens:
+        errors.append(f"missing {REQUIRED_WAIT}")
+    if errors:
+        raise ValueError("effective cmdline missing rootfs args: " + "; ".join(errors))
+
+
+def inspect_modules_krels(mod_tar: str) -> list[str]:
+    """Inspect kernel release directory names inside modules.tar.gz."""
+    krels: set[str] = set()
+    with tarfile.open(mod_tar, "r:gz") as tf:
+        for m in tf.getmembers():
+            parts = [p for p in m.name.lstrip("./").split("/") if p]
+            if len(parts) >= 3 and parts[0] == "lib" and parts[1] == "modules":
+                krels.add(parts[2])
+    if len(krels) != 1:
+        found = ", ".join(sorted(krels)) if krels else "none"
+        raise ValueError(f"{mod_tar}: expected exactly one lib/modules/<krel> entry, found: {found}")
+    return sorted(krels)
+
+
+def verify_release_parity(
+    boot_krel: str,
+    vboot_krel: str,
+    mod_krel: str | None,
+    no_modules: bool,
+) -> None:
+    """Enforce boot, vendor_boot, and module kernel-release parity before flashing."""
+    if mod_krel is None and not no_modules:
+        raise ValueError(
+            "Refusing update: --modules is required to verify module kernel release parity "
+            "against boot/vendor_boot (pass --no-modules to explicitly omit modules)."
+        )
+    if vboot_krel and vboot_krel != boot_krel:
+        raise ValueError(
+            f"Refusing update: vendor_boot kernel release '{vboot_krel}' does not match "
+            f"boot.img kernel release '{boot_krel}'."
+        )
+    if mod_krel is not None and mod_krel != boot_krel:
+        raise ValueError(
+            f"Refusing update: --modules kernel release '{mod_krel}' does not match "
+            f"boot.img kernel release '{boot_krel}'."
+        )
+    if mod_krel is not None and vboot_krel and mod_krel != vboot_krel:
+        raise ValueError(
+            f"Refusing update: --modules kernel release '{mod_krel}' does not match "
+            f"vendor_boot kernel release '{vboot_krel}'."
+        )
+
+
+def check_backup_pair_guard(
+    boot_dev: str,
+    vboot_dev: str | None,
+    backup_dir: str,
+    slot: str,
+    force: bool,
+) -> None:
+    """Refuse overwriting a preserved prior-pair backup on the same slot unless --force."""
+    if force:
+        return
+    prev_boot = os.path.join(backup_dir, f"boot_{slot}.prev.img")
+    prev_vboot = os.path.join(backup_dir, f"vendor_boot_{slot}.prev.img")
+    mismatches: list[str] = []
+
+    if os.path.exists(prev_boot):
+        cur_sha = sha256_file(boot_dev)
+        bak_sha = sha256_file(prev_boot)
+        if cur_sha != bak_sha:
+            mismatches.append(
+                f"{prev_boot} (backup={bak_sha[:12]}...) differs from live {boot_dev} ({cur_sha[:12]}...)"
+            )
+    if vboot_dev and os.path.exists(prev_vboot):
+        cur_vsha = sha256_file(vboot_dev)
+        bak_vsha = sha256_file(prev_vboot)
+        if cur_vsha != bak_vsha:
+            mismatches.append(
+                f"{prev_vboot} (backup={bak_vsha[:12]}...) differs from live {vboot_dev} ({cur_vsha[:12]}...)"
+            )
+
+    if mismatches:
+        raise RuntimeError(
+            f"Refusing second write to slot _{slot}: {backup_dir} already holds a backup of a "
+            f"different running pair ({'; '.join(mismatches)}). Writing again would overwrite the "
+            f"last preserved pre-update rollback backup before this slot state is cleared; "
+            f"re-run with --force only if you intend to replace the existing backup."
+        )
 
 
 def flash_and_verify(img_path: str, blk_dev: str, expected_sha: str) -> None:
@@ -129,19 +330,12 @@ def flash_and_verify(img_path: str, blk_dev: str, expected_sha: str) -> None:
         raise RuntimeError(f"readback SHA-256 mismatch on {blk_dev}: {got} != {expected_sha}")
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Safe on-device OTA kernel updater for M2011K2G (venus)")
-    ap.add_argument("--boot", required=True, help="Path or HTTP(S) URL to boot.img (v3)")
-    ap.add_argument("--vendor-boot", help="Optional path or HTTP(S) URL to vendor_boot.img (v3)")
-    ap.add_argument("--modules", help="Optional path or HTTP(S) URL to modules.tar.gz")
-    ap.add_argument("--sha256sums", help="Optional path or HTTP(S) URL to SHA256SUMS manifest")
-    ap.add_argument("--slot", choices=["a", "b"], default=active_slot(), help="Target slot (default: active slot)")
-    ap.add_argument("--backup-dir", default="/var/backups/venus-ota", help="Backup directory for prior slot images")
-    ap.add_argument("--allow-no-panic", action="store_true", help="Allow boot.img without panic= cmdline")
-    ap.add_argument("--dry-run", action="store_true", help="Validate and stage without writing to UFS")
-    ap.add_argument("--reboot", action="store_true", help="Reboot cleanly after verified write")
-    args = ap.parse_args()
+def run_update(args: argparse.Namespace) -> int:
+    if args.modules and args.no_modules:
+        raise ValueError("Cannot pass both --modules and --no-modules.")
 
+    root_dir = _ota_root()
+    boot_dir = os.path.join(root_dir, "boot")
     boot_dev = find_part_dev(f"boot_{args.slot}")
     vboot_dev = find_part_dev(f"vendor_boot_{args.slot}") if args.vendor_boot else None
 
@@ -150,17 +344,18 @@ def main() -> int:
         if args.sha256sums:
             sfile = os.path.join(work, "SHA256SUMS")
             fetch_to_file(args.sha256sums, sfile)
-            for line in open(sfile, "r", encoding="utf-8"):
-                parts = line.strip().split()
-                if len(parts) == 2:
-                    sums[os.path.basename(parts[1])] = parts[0].lower()
+            with open(sfile, "r", encoding="utf-8") as sf:
+                for line in sf:
+                    parts = line.strip().split()
+                    if len(parts) == 2:
+                        sums[os.path.basename(parts[1])] = parts[0].lower()
 
         boot_img = os.path.join(work, "boot.img")
         boot_sha = fetch_to_file(args.boot, boot_img)
         if "boot.img" in sums and sums["boot.img"] != boot_sha:
             raise RuntimeError(f"boot.img SHA-256 mismatch: {boot_sha} != {sums['boot.img']}")
-        validate_boot_v3(boot_img, require_panic=not args.allow_no_panic)
-        print(f"Verified boot.img ({os.path.getsize(boot_img)} B) sha256={boot_sha}")
+        boot_cmdline, boot_krel = validate_boot_v3(boot_img, require_panic=not args.allow_no_panic)
+        print(f"Verified boot.img ({os.path.getsize(boot_img)} B, krel={boot_krel}) sha256={boot_sha}")
 
         vboot_img = None
         vboot_sha = None
@@ -169,11 +364,38 @@ def main() -> int:
             vboot_sha = fetch_to_file(args.vendor_boot, vboot_img)
             if "vendor_boot.img" in sums and sums["vendor_boot.img"] != vboot_sha:
                 raise RuntimeError(f"vendor_boot.img SHA-256 mismatch: {vboot_sha} != {sums['vendor_boot.img']}")
-            validate_vendor_boot_v3(vboot_img)
+            dtb_bootargs, vboot_krel = validate_vendor_boot_v3(vboot_img)
             print(f"Verified vendor_boot.img ({os.path.getsize(vboot_img)} B) sha256={vboot_sha}")
+        else:
+            dtb_bootargs, vboot_krel = validate_vendor_boot_v3(find_part_dev(f"vendor_boot_{args.slot}"))
+
+        if not args.allow_no_root:
+            validate_effective_root(boot_cmdline, dtb_bootargs)
+
+        mod_tar = None
+        mod_krel = None
+        if args.modules:
+            mod_tar = os.path.join(work, "modules.tar.gz")
+            mod_sha = fetch_to_file(args.modules, mod_tar)
+            mod_key = os.path.basename(urllib.parse.urlparse(args.modules).path or args.modules)
+            if mod_key in sums and sums[mod_key] != mod_sha:
+                raise RuntimeError(f"{mod_key} SHA-256 mismatch: {mod_sha} != {sums[mod_key]}")
+            if "modules.tar.gz" in sums and sums["modules.tar.gz"] != mod_sha:
+                raise RuntimeError(f"modules.tar.gz SHA-256 mismatch: {mod_sha} != {sums['modules.tar.gz']}")
+            mod_krel = inspect_modules_krels(mod_tar)[0]
+            print(f"Verified modules ({mod_krel}) sha256={mod_sha}")
+
+        verify_release_parity(boot_krel, vboot_krel, mod_krel, args.no_modules)
+
+        check_vboot_dev = vboot_dev or find_part_dev(f"vendor_boot_{args.slot}")
+        check_backup_pair_guard(boot_dev, check_vboot_dev, args.backup_dir, args.slot, force=args.force)
 
         if args.dry_run:
-            print(f"DRY-RUN OK: would write {boot_dev}" + (f" and {vboot_dev}" if vboot_dev else ""))
+            print(
+                f"DRY-RUN OK: would write {boot_dev}"
+                + (f" and {vboot_dev}" if vboot_dev else "")
+                + f" (krel={boot_krel})"
+            )
             return 0
 
         os.makedirs(args.backup_dir, exist_ok=True)
@@ -181,9 +403,7 @@ def main() -> int:
         if vboot_dev:
             shutil.copyfile(vboot_dev, os.path.join(args.backup_dir, f"vendor_boot_{args.slot}.prev.img"))
 
-        if args.modules:
-            mod_tar = os.path.join(work, "modules.tar.gz")
-            fetch_to_file(args.modules, mod_tar)
+        if mod_tar:
             krels: set[str] = set()
             with tarfile.open(mod_tar, "r:gz") as tf:
                 for m in tf.getmembers():
@@ -201,10 +421,11 @@ def main() -> int:
                         m.mode = 0o755
                     elif m.isreg():
                         m.mode = (m.mode & 0o755) | 0o644
-                    tf.extract(m, "/", filter="fully_trusted")
-            for krel in sorted(krels) or [""]:
-                cmd = ["depmod", "-a"] + ([krel] if krel else [])
-                subprocess.run(cmd, check=False)
+                    tf.extract(m, root_dir, filter="fully_trusted")
+            if root_dir == "/":
+                for krel in sorted(krels) or [""]:
+                    cmd = ["depmod", "-a"] + ([krel] if krel else [])
+                    subprocess.run(cmd, check=False)
             print(f"Installed kernel modules and updated depmod ({', '.join(sorted(krels)) or 'current'}).")
 
         flash_and_verify(boot_img, boot_dev, boot_sha)
@@ -213,11 +434,11 @@ def main() -> int:
             flash_and_verify(vboot_img, vboot_dev, vboot_sha)
             print(f"Flashed and verified {vboot_dev} (sha256={vboot_sha})")
 
-        os.makedirs("/boot", exist_ok=True)
-        shutil.copyfile(boot_img, "/boot/boot.img")
+        os.makedirs(boot_dir, exist_ok=True)
+        shutil.copyfile(boot_img, os.path.join(boot_dir, "boot.img"))
         if vboot_img:
-            shutil.copyfile(vboot_img, "/boot/vendor_boot.img")
-        with open("/boot/SHA256SUMS", "w", encoding="utf-8") as sf:
+            shutil.copyfile(vboot_img, os.path.join(boot_dir, "vendor_boot.img"))
+        with open(os.path.join(boot_dir, "SHA256SUMS"), "w", encoding="utf-8") as sf:
             sf.write(f"{boot_sha}  boot.img\n")
             if vboot_sha:
                 sf.write(f"{vboot_sha}  vendor_boot.img\n")
@@ -226,6 +447,29 @@ def main() -> int:
     if args.reboot:
         subprocess.run(["systemctl", "reboot"], check=False)
     return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Safe on-device OTA kernel updater for M2011K2G (venus)")
+    ap.add_argument("--boot", required=True, help="Path or HTTP(S) URL to boot.img (v3)")
+    ap.add_argument("--vendor-boot", help="Optional path or HTTP(S) URL to vendor_boot.img (v3)")
+    ap.add_argument("--modules", help="Path or HTTP(S) URL to modules.tar.gz matching boot.img kernel release")
+    ap.add_argument("--no-modules", action="store_true", help="Explicitly omit installing kernel modules")
+    ap.add_argument("--sha256sums", help="Optional path or HTTP(S) URL to SHA256SUMS manifest")
+    ap.add_argument("--slot", choices=["a", "b"], default=active_slot(), help="Target slot (default: active slot)")
+    ap.add_argument("--backup-dir", default="/var/backups/venus-ota", help="Backup directory for prior slot images")
+    ap.add_argument("--force", action="store_true", help="Allow overwriting an existing different-pair slot backup")
+    ap.add_argument("--allow-no-panic", action="store_true", help="Allow boot.img without panic= cmdline")
+    ap.add_argument("--allow-no-root", action="store_true", help="Allow effective cmdline without root=PARTLABEL=userdata")
+    ap.add_argument("--dry-run", action="store_true", help="Validate and stage without writing to UFS")
+    ap.add_argument("--reboot", action="store_true", help="Reboot cleanly after verified write")
+    args = ap.parse_args()
+
+    try:
+        return run_update(args)
+    except (RuntimeError, ValueError, OSError) as exc:
+        print(f"venus-kernel-update: ERROR: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

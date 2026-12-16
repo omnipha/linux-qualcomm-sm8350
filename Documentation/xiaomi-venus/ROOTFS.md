@@ -79,7 +79,7 @@ sudo /usr/local/sbin/venus-kernel-update \
   --reboot
 ```
 
-`venus-kernel-update` verifies SHA-256 sums and Android v3 headers (enforcing `panic=` fastboot safety), backs up prior `boot_<slot>` and `vendor_boot_<slot>` images to `/var/backups/venus-ota/`, safely extracts `/lib/modules/<krel>` without modifying `/lib` or `/usr/lib` permissions, writes and readback-verifies only `boot_<slot>` and `vendor_boot_<slot>`, and updates `/boot/SHA256SUMS`.
+`venus-kernel-update` verifies SHA-256 sums, Android v3 headers (enforcing `panic=` and `root=PARTLABEL=userdata` safety), and kernel-release parity between `boot.img`, `vendor_boot.img`, and `--modules` (requiring `--no-modules` when modules are omitted intentionally). Before writing, it refuses a second update to the same slot when `/var/backups/venus-ota/` already holds a backup of a different prior running pair unless `--force` is given, backs up `boot_<slot>` and `vendor_boot_<slot>`, safely extracts `/lib/modules/<krel>`, writes and readback-verifies only `boot_<slot>` and `vendor_boot_<slot>`, and updates `/boot/SHA256SUMS`.
 
 ## 5. Verified Hardware Result (`M2011K2G`, `7.3.8-g0f18caa5537d`, `2026-12-13`, Issue `#52`)
 
