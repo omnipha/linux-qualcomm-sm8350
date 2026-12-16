@@ -165,6 +165,32 @@ class VenusDesktopSensorsCheckTest(unittest.TestCase):
         self.assertEqual(mod.ORIENTATION_TO_TRANSFORM["right-up"], "90")
         self.assertEqual(mod.ORIENTATION_TO_TRANSFORM["left-up"], "270")
 
+        # Degenerate repeated-row unit matrix must fail orthogonality/det validation.
+        self.assertIsNone(mod.parse_accel_mount_matrix("1, 0, 0; 1, 0, 0; 0, 0, 1"))
+        # Valid reflected/swapped orthogonal mount matrix passes.
+        self.assertEqual(
+            mod.parse_accel_mount_matrix("0, -1, 0; 1, 0, 0; 0, 0, 1"),
+            [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+        )
+
+        # Quoted gdbus introspect strings must strip cleanly and match wlr-randr transforms.
+        dbus_sample = (
+            "  interface net.hadess.SensorProxy {\n"
+            "    properties:\n"
+            "      readonly b HasAccelerometer = true;\n"
+            "      readonly s AccelerometerOrientation = 'right-up';\n"
+            "      readonly b HasAmbientLight = true;\n"
+            "      readonly d LightLevel = 142.5;\n"
+            "      readonly s LightLevelUnit = 'lux';\n"
+            "  };\n"
+        )
+        props = mod.parse_sensor_proxy_output(dbus_sample)
+        self.assertEqual(props["AccelerometerOrientation"], "right-up")
+        self.assertEqual(props["LightLevelUnit"], "lux")
+        self.assertTrue(mod.orientation_matches_transform(props["AccelerometerOrientation"], "90"))
+        self.assertFalse(mod.orientation_matches_transform(props["AccelerometerOrientation"], "normal"))
+        self.assertIsNone(mod.orientation_matches_transform("undefined", "normal"))
+
     def test_als_lux_to_brightness_mapping_logic(self) -> None:
         mod = load_check_module()
         dark_target = mod.expected_als_brightness_target(2.0, 2047)
