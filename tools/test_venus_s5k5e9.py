@@ -148,6 +148,35 @@ class VenusS5k5e9PrepTest(unittest.TestCase):
         self.assertEqual((sensor, csiphy4, csid, vfe, vdev), ("s5k5e9 6-002d", "msm_csiphy4", "msm_csid2", "msm_vfe2_rdi0", "/dev/video2"))
         self.assertEqual(audit.expected_raw10_frame_bytes(2592, 1944), 6298560)
         self.assertEqual(audit.expected_raw10_frame_bytes(640, 480), 384000)
+        with self.assertRaises(ValueError):
+            audit.expected_raw10_frame_bytes(0, 480)
+
+    def test_cli_execute_validates_raw10_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bin_dir = os.path.join(td, "bin")
+            os.makedirs(bin_dir)
+            raw_ok = os.path.join(td, "ok.raw")
+            with open(os.path.join(bin_dir, "media-ctl"), "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+            os.chmod(os.path.join(bin_dir, "media-ctl"), 0o755)
+            with open(os.path.join(bin_dir, "v4l2-ctl"), "w", encoding="utf-8") as f:
+                f.write(
+                    "#!/bin/sh\n"
+                    "out=''\n"
+                    "for a in \"$@\"; do case \"$a\" in --stream-to=*) out=\"${a#--stream-to=}\" ;; esac; done\n"
+                    "truncate -s 384000 \"$out\"\n"
+                )
+            os.chmod(os.path.join(bin_dir, "v4l2-ctl"), 0o755)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
+            proc = subprocess.run(
+                [
+                    "python3", "-m", "tools.venus_s5k5e9_audit",
+                    "--sys-root", "/nonexistent", "--mode", "640x480",
+                    "--out-raw", raw_ok, "--frame-count", "1", "--execute",
+                ],
+                cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=True,
+            )
+            self.assertIn("CAPTURED:", proc.stdout)
 
 
 if __name__ == "__main__":
