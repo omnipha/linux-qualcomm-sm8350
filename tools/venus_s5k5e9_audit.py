@@ -24,6 +24,13 @@ SUPPORTED_MODES = {
 }
 
 
+def expected_raw10_frame_bytes(width: int, height: int) -> int:
+    """Return packed MIPI RAW10 (pgAA) byte count for width x height (5 bytes per 4 px)."""
+    if width <= 0 or height <= 0 or (width * height) % 4 != 0:
+        raise ValueError(f"invalid RAW10 dimensions: {width}x{height}")
+    return (width * height * 10) // 8
+
+
 @dataclass(frozen=True)
 class AuditResult:
     regulators_found: dict[str, str]
@@ -87,6 +94,19 @@ def find_vendor_sensormodules(search_roots: tuple[str, ...] = ("/vendor/lib64/ca
 def parse_media_topology(text: str, sensor_prefix: str = DEFAULT_SUBDEV_PREFIX) -> tuple[str | None, str | None, str | None, str | None, str | None]:
     sensor = csiphy4 = csid = vfe = video_node = None
     entities = re.split(r"(?=^- entity \d+:)", text, flags=re.M)
+    busy_entities: set[str] = set()
+    for blk in entities:
+        m = re.match(r"^- entity \d+:\s+([^\n(]+?)\s+\(", blk)
+        if not m:
+            continue
+        name = m.group(1).strip()
+        if "[ENABLED]" in blk:
+            busy_entities.add(name)
+        for tgt in re.findall(r'->\s*"([^"]+)":\d+\s*\[[^\]]*ENABLED', blk):
+            busy_entities.add(tgt)
+
+    csid_candidates: list[str] = []
+    vfe_candidates: list[tuple[str, str | None]] = []
     for blk in entities:
         m = re.match(r"^- entity \d+:\s+([^\n(]+?)\s+\(", blk)
         if not m:
@@ -96,13 +116,18 @@ def parse_media_topology(text: str, sensor_prefix: str = DEFAULT_SUBDEV_PREFIX) 
             sensor = name
         elif name == "msm_csiphy4":
             csiphy4 = name
-        elif name.startswith("msm_csid") and name != "msm_csid0" and csid is None:
-            csid = name
-        elif re.match(r"^msm_vfe\d+_rdi0$", name) and name != "msm_vfe0_rdi0" and vfe is None:
-            vfe = name
+        elif name.startswith("msm_csid") and name != "msm_csid0":
+            csid_candidates.append(name)
+        elif re.match(r"^msm_vfe\d+_rdi0$", name) and name != "msm_vfe0_rdi0":
             dn = re.search(r"device node name\s+(/dev/video\d+)", blk)
-            if dn:
-                video_node = dn.group(1)
+            vfe_candidates.append((name, dn.group(1) if dn else None))
+
+    if csid_candidates:
+        idle_csids = [c for c in csid_candidates if c not in busy_entities]
+        csid = idle_csids[0] if idle_csids else csid_candidates[0]
+    if vfe_candidates:
+        idle_vfes = [v for v in vfe_candidates if v[0] not in busy_entities]
+        vfe, video_node = idle_vfes[0] if idle_vfes else vfe_candidates[0]
     return sensor, csiphy4, csid, vfe, video_node
 
 
@@ -189,6 +214,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sys-root", default="/sys", help="Sysfs root (for testing/audit)")
     ap.add_argument("--media-dev", default=DEFAULT_MEDIA_DEV, help="CAMSS media device path")
     ap.add_argument("--sensor-entity", default="s5k5e9 6-002d", help="Expected S5K5E9 subdev entity name")
+    ap.add_argument("--csid", default=None, help="Override CAMSS CSID entity (default: first idle non-0 CSID)")
+    ap.add_argument("--vfe", default=None, help="Override CAMSS VFE RDI0 entity (default: first idle non-0 VFE)")
+    ap.add_argument("--video-dev", default=None, help="Override V4L2 video device node")
     ap.add_argument("--mode", choices=sorted(SUPPORTED_MODES), default="2592x1944", help="Capture mode resolution")
     ap.add_argument("--out-raw", default="/tmp/s5k5e9.raw", help="Output raw capture file path")
     ap.add_argument("--frame-count", type=int, default=5, help="Frames to capture with v4l2-ctl")
@@ -206,13 +234,15 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     fmt = SUPPORTED_MODES[args.mode]
+    w_s, h_s = args.mode.split("x", 1)
+    min_frame_bytes = expected_raw10_frame_bytes(int(w_s), int(h_s))
     cmds = build_pipeline_commands(
         media_dev=args.media_dev,
         sensor_entity=res.sensor_entity or args.sensor_entity,
         csiphy=res.csiphy4_entity or "msm_csiphy4",
-        csid=res.csid_entity or "msm_csid1",
-        vfe=res.vfe_entity or "msm_vfe1_rdi0",
-        video_dev=res.vfe_video_node or "/dev/video1",
+        csid=args.csid or res.csid_entity or "msm_csid1",
+        vfe=args.vfe or res.vfe_entity or "msm_vfe1_rdi0",
+        video_dev=args.video_dev or res.vfe_video_node or "/dev/video1",
         fmt=fmt,
         out_raw=args.out_raw,
         frame_count=args.frame_count,
@@ -221,13 +251,18 @@ def main(argv: list[str] | None = None) -> int:
         for cmd in cmds:
             print("CMD:", " ".join(cmd))
         preview_cmd = build_preview_command(
-            video_dev=res.vfe_video_node or "/dev/video1",
+            video_dev=args.video_dev or res.vfe_video_node or "/dev/video1",
             fmt=SUPPORTED_MODES["1296x972"],
         )
+        print(f"RAW10_MIN_FRAME_BYTES: {min_frame_bytes}")
         print("PREVIEW_CMD:", " ".join(preview_cmd))
     elif args.execute:
         for cmd in cmds:
             subprocess.run(cmd, check=True)
+        got = os.path.getsize(args.out_raw) if os.path.isfile(args.out_raw) else 0
+        if got < min_frame_bytes:
+            raise RuntimeError(f"captured {args.out_raw} too small: {got} < {min_frame_bytes} B")
+        print(f"CAPTURED: {args.out_raw} ({got} B, >= {min_frame_bytes} B/frame)")
     return 0
 
 

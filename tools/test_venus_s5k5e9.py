@@ -126,6 +126,28 @@ class VenusS5k5e9PrepTest(unittest.TestCase):
         )
         self.assertIn("SGRBG10_1X10/1296x972", proc_preview.stdout)
         self.assertIn("width=1296,height=972,pixelformat=pgAA", proc_preview.stdout)
+        self.assertIn("RAW10_MIN_FRAME_BYTES: 1574640", proc_preview.stdout)
+
+    def test_topology_skips_busy_csid_vfe_and_validates_raw10_size(self) -> None:
+        busy_topo = """\
+- entity 1: msm_csiphy3 (2 pads, 1 link)
+            -> "msm_csid1":0 [ENABLED]
+- entity 2: msm_csiphy4 (2 pads, 0 links)
+- entity 3: msm_csid1 (2 pads, 2 links)
+            <- "msm_csiphy3":1 [ENABLED]
+            -> "msm_vfe1_rdi0":0 [ENABLED]
+- entity 4: msm_csid2 (2 pads, 0 links)
+- entity 5: msm_vfe1_rdi0 (1 pad, 1 link)
+            device node name /dev/video1
+            <- "msm_csid1":1 [ENABLED]
+- entity 6: msm_vfe2_rdi0 (1 pad, 0 links)
+            device node name /dev/video2
+- entity 7: s5k5e9 6-002d (1 pad, 0 links)
+"""
+        sensor, csiphy4, csid, vfe, vdev = audit.parse_media_topology(busy_topo)
+        self.assertEqual((sensor, csiphy4, csid, vfe, vdev), ("s5k5e9 6-002d", "msm_csiphy4", "msm_csid2", "msm_vfe2_rdi0", "/dev/video2"))
+        self.assertEqual(audit.expected_raw10_frame_bytes(2592, 1944), 6298560)
+        self.assertEqual(audit.expected_raw10_frame_bytes(640, 480), 384000)
 
 
 if __name__ == "__main__":
