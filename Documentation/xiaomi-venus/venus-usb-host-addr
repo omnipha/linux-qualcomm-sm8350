@@ -10,6 +10,7 @@
 
 set -eu
 
+PATH="${PATH}:/usr/sbin:/sbin"
 DRY_RUN=0
 SYSROOT="${VENUS_USB_SYSROOT:-/sys}"
 LOG_FILE="${VENUS_USB_HOST_LOG:-/run/venus-usb-host-addr.log}"
@@ -18,7 +19,14 @@ STALE_CIDR="192.168.62.2/24"
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 		--dry-run) DRY_RUN=1; shift ;;
-		--sysroot) SYSROOT="$2"; shift 2 ;;
+		--sysroot)
+			[ "$#" -ge 2 ] || {
+				echo "venus-usb-host-addr: --sysroot requires a path" >&2
+				exit 2
+			}
+			SYSROOT="$2"
+			shift 2
+			;;
 		--) shift; break ;;
 		-*)
 			echo "venus-usb-host-addr: unknown option: $1" >&2

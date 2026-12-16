@@ -10,6 +10,7 @@
 
 set -eu
 
+PATH="${PATH}:/usr/sbin:/sbin"
 GADGET_NAME="${GADGET_NAME:-venus}"
 UDC_DEV="${UDC_DEV:-a600000.usb}"
 GADGET_IP="${GADGET_IP:-172.16.42.1/24}"

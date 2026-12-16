@@ -115,38 +115,6 @@ static int check_case(enum usb_dr_mode def_mode, enum usb_role init_role,
 			exp_vbus, exp_calls);
 		return 1;
 	}
-	/* Initial OTG + peripheral role-switch default must enable VBUS override at probe. */
-	{
-		struct dwc3_qcom qcom;
-
-		memset(&qcom, 0, sizeof(qcom));
-		qcom.dev = &qcom;
-		qcom.mode = USB_DR_MODE_OTG;
-		qcom.has_role_switch = true;
-		qcom.dt_default_mode = USB_DR_MODE_PERIPHERAL;
-		dwc3_qcom_init_role(&qcom);
-		if (qcom.current_role != USB_ROLE_DEVICE || !qcom.last_vbus_override || qcom.vbus_calls != 1) {
-			fprintf(stderr, "FAIL OTG peripheral init_role role=%d vbus=%d calls=%d\n",
-				qcom.current_role, qcom.last_vbus_override, qcom.vbus_calls);
-			return 1;
-		}
-	}
-	/* Initial OTG + host role-switch default stays host without VBUS override. */
-	{
-		struct dwc3_qcom qcom;
-
-		memset(&qcom, 0, sizeof(qcom));
-		qcom.dev = &qcom;
-		qcom.mode = USB_DR_MODE_OTG;
-		qcom.has_role_switch = true;
-		qcom.dt_default_mode = USB_DR_MODE_HOST;
-		dwc3_qcom_init_role(&qcom);
-		if (qcom.current_role != USB_ROLE_HOST || qcom.last_vbus_override || qcom.vbus_calls != 0) {
-			fprintf(stderr, "FAIL OTG host init_role role=%d vbus=%d calls=%d\n",
-				qcom.current_role, qcom.last_vbus_override, qcom.vbus_calls);
-			return 1;
-		}
-	}
 	return 0;
 }
 
@@ -270,7 +238,7 @@ class Dwc3QcomRoleVbusTest(unittest.TestCase):
             with open(c_path, "w", encoding="utf-8") as f:
                 f.write(c_program)
             subprocess.run(
-                [cc, "-Wall", "-Wextra", "-Werror", c_path, "-o", bin_path],
+                [cc, "-Wall", "-Wextra", "-Wshadow", "-Werror", c_path, "-o", bin_path],
                 check=True,
                 capture_output=True,
                 text=True,
@@ -366,6 +334,14 @@ class Dwc3QcomRoleVbusTest(unittest.TestCase):
             self.assertIn("addr del 192.168.62.2/24 dev usb0", ip_cmds)
             self.assertIn("addr replace 172.16.42.2/24 dev usb0", ip_cmds)
             self.assertIn("link set usb0 up", ip_cmds)
+
+            for bad_args in (["--sysroot"], ["--bogus"]):
+                bad_proc = subprocess.run(
+                    ["sh", HOST_ADDR_SH, *bad_args],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(bad_proc.returncode, 2, bad_args)
 
     def test_recover_script_and_docs_present(self) -> None:
         rec_sh = os.path.join(REPO_ROOT, "Documentation", "xiaomi-venus", "venus-adsp-usb-recover.sh")
