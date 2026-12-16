@@ -182,6 +182,7 @@ class VenusBtAudioCheckTest(unittest.TestCase):
             os.makedirs(os.path.join(sysroot, "class", "bluetooth", "hci0"), exist_ok=True)
             os.makedirs(devroot, exist_ok=True)
             open(os.path.join(devroot, "uinput"), "wb").close()
+            open(os.path.join(devroot, "uhid"), "wb").close()
             os.makedirs(os.path.join(root, "var", "lib", "systemd", "linger"), exist_ok=True)
             open(os.path.join(root, "var", "lib", "systemd", "linger", "user"), "wb").close()
             for d in ("sockets.target.wants", "default.target.wants"):
@@ -223,6 +224,9 @@ class VenusBtAudioCheckTest(unittest.TestCase):
                 self.assertIn("bluez: no org.bluez.MediaEndpoint1 endpoints registered", rep["gaps"])
 
                 def fake_ok(cmd, env=None):
+                    if cmd[:2] == ["pactl", "list"]:
+                        self.assertEqual(env["XDG_RUNTIME_DIR"], "/run/user/1000")
+                        self.assertEqual(env["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1000/bus")
                     if "is-active" in cmd:
                         return "active"
                     if cmd == ["bluetoothctl", "show"]:
@@ -264,7 +268,14 @@ class VenusBtAudioCheckTest(unittest.TestCase):
             )
             rep = json.loads(proc.stdout)
             self.assertEqual(rep["status"], "GAPS_FOUND")
-            self.assertGreaterEqual(len(rep["gaps"]), 5)
+            self.assertGreaterEqual(len(rep["gaps"]), 6)
+
+            strict_bad = subprocess.run(
+                [sys.executable, CHECK_BIN, "--root", empty, "--sysroot", empty, "--dev-root", empty, "--skip-cmds", "--strict"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(strict_bad.returncode, 1)
 
 
 if __name__ == "__main__":

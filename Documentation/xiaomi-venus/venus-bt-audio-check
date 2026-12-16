@@ -181,6 +181,7 @@ def collect_report(args: argparse.Namespace) -> dict:
 
         user_env = os.environ.copy()
         user_env["XDG_RUNTIME_DIR"] = args.runtime_dir
+        user_env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={args.runtime_dir}/bus")
         user_ctl_prefix = ["systemctl", "--user"]
         if os.geteuid() == 0:
             user_ctl_prefix.append("--machine=user@")
@@ -209,6 +210,8 @@ def collect_report(args: argparse.Namespace) -> dict:
             gaps.append(f"systemd-user: {uname} not enabled")
     if not layout["dev_uinput"]:
         gaps.append("kernel: /dev/uinput absent (CONFIG_INPUT_UINPUT)")
+    if not layout["dev_uhid"]:
+        gaps.append("kernel: /dev/uhid absent (CONFIG_UHID)")
     if not hci_nodes:
         gaps.append("kernel: no /sys/class/bluetooth/hci* adapter")
 
@@ -255,6 +258,7 @@ def main() -> int:
     ap.add_argument("--dev-root", default="/dev")
     ap.add_argument("--runtime-dir", default="/run/user/1000")
     ap.add_argument("--skip-cmds", action="store_true")
+    ap.add_argument("--strict", action="store_true", help="Exit 1 when any gap is detected")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
@@ -270,6 +274,8 @@ def main() -> int:
                 print(f"  {s}")
         for g in rep["gaps"]:
             print(f"gap: {g}")
+    if args.strict and rep["gaps"]:
+        return 1
     return 0
 
 
