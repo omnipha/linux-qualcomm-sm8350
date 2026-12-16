@@ -891,6 +891,11 @@ static int s5khmx_init_controls(struct s5khmx *s5khmx)
 	if (s5khmx->vflip)
 		s5khmx->vflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
 
+	if (ctrl_hdlr->error) {
+		ret = ctrl_hdlr->error;
+		goto error_free_hdlr;
+	}
+
 	ret = v4l2_fwnode_device_parse(s5khmx->dev, &props);
 	if (ret)
 		goto error_free_hdlr;
@@ -944,6 +949,12 @@ static int s5khmx_enable_streams(struct v4l2_subdev *sd,
 	if (ret)
 		goto error;
 
+	/* Hold Bayer flip controls locked while streaming (state_lock holds handler lock). */
+	if (s5khmx->hflip)
+		__v4l2_ctrl_grab(s5khmx->hflip, true);
+	if (s5khmx->vflip)
+		__v4l2_ctrl_grab(s5khmx->vflip, true);
+
 	return 0;
 
 error:
@@ -959,6 +970,11 @@ static int s5khmx_disable_streams(struct v4l2_subdev *sd,
 {
 	struct s5khmx *s5khmx = to_s5khmx(sd);
 	int ret;
+
+	if (s5khmx->hflip)
+		__v4l2_ctrl_grab(s5khmx->hflip, false);
+	if (s5khmx->vflip)
+		__v4l2_ctrl_grab(s5khmx->vflip, false);
 
 	ret = cci_write(s5khmx->regmap, S5KHMX_REG_CTRL_MODE, 0x0, NULL);
 	if (ret)
@@ -1241,8 +1257,10 @@ static int s5khmx_power_on(struct device *dev)
 	}
 
 	if (s5khmx->vddd) {
-		regulator_set_voltage(s5khmx->vddd, S5KHMX_DVDD_MIN_UV,
-				      S5KHMX_DVDD_MAX_UV);
+		ret = regulator_set_voltage(s5khmx->vddd, S5KHMX_DVDD_MIN_UV,
+					    S5KHMX_DVDD_MAX_UV);
+		if (ret)
+			goto disable_vdda;
 		ret = regulator_enable(s5khmx->vddd);
 		if (ret)
 			goto disable_vdda;
