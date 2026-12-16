@@ -172,6 +172,15 @@ class VenusUsbSsCheckTest(unittest.TestCase):
             rep2 = self.run_probe("--mode", "device", "--sysroot", sysroot)
             self.assertEqual(rep2["status"], "HOST_HIGHSPEED_ONLY")
 
+        # Disconnected UDC reporting Linux's "UNKNOWN" speed string must report NO_LINK.
+        with tempfile.TemporaryDirectory() as sysroot:
+            write_file(os.path.join(sysroot, "class", "udc", "a600000.usb", "state"), "not attached\n")
+            write_file(os.path.join(sysroot, "class", "udc", "a600000.usb", "current_speed"), "UNKNOWN\n")
+            write_file(os.path.join(sysroot, "class", "usb_role", "a600000.usb-role-switch", "role"), "device\n")
+            no_link = self.run_probe("--mode", "device", "--sysroot", sysroot)
+            self.assertEqual(no_link["status"], "NO_LINK")
+            self.assertEqual(no_link["negotiated_speed_mbps"], 0)
+
         # Rootfs sync stages /usr/local/bin/venus-usb-ss-check executable, and print_human runs cleanly.
         with tempfile.TemporaryDirectory() as td:
             root_dir = os.path.join(td, "root")
