@@ -658,6 +658,16 @@ def main() -> int:
     args = parser.parse_args()
     if getattr(args, "fps", 1) <= 0:
         parser.error("--fps must be > 0")
+    if getattr(args, "settle_frames", 1) < 1:
+        parser.error("--settle-frames must be >= 1")
+    if getattr(args, "frames", 0) < 0:
+        parser.error("--frames must be >= 0")
+    black_level = getattr(args, "black_level", 64)
+    if black_level < 0 or black_level > 511:
+        parser.error("--black-level must be in 0..511")
+    target_luma = getattr(args, "target_luma", 320.0)
+    if target_luma <= 0.0 or target_luma > 1023.0:
+        parser.error("--target-luma must be in (0, 1023]")
     topo = discover_topology(args.media_ctl_dump)
     if args.cmd == "setup":
         w, h, s = configure_pipeline(

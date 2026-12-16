@@ -228,6 +228,29 @@ class VenusOv13b10CameraTest(unittest.TestCase):
             self.assertTrue(rot_data.startswith(b"\x89PNG\r\n\x1a\n"))
             self.assertEqual(struct.unpack(">II", rot_data[16:24]), (48, 64))
 
+            # Reject non-numeric or out-of-range CLI parameters cleanly.
+            for bad_dec_args in (
+                ["--input", str(raw_path), "--output", str(ppm_path), "--width", "64", "--height", "48", "--black-level", "abc"],
+                ["--input", str(raw_path), "--output", str(ppm_path), "--width", "64", "--height", "48", "--black-level", "600"],
+                ["--input", str(raw_path), "--output", str(ppm_path), "--width", "-1", "--height", "48"],
+            ):
+                bad_res = subprocess.run([str(dec_bin), *bad_dec_args], capture_output=True, text=True)
+                self.assertNotEqual(bad_res.returncode, 0, bad_dec_args)
+
+            for bad_cli_args in (
+                ["photo", "--out", str(png_path), "--settle-frames", "0"],
+                ["photo", "--out", str(png_path), "--black-level", "600"],
+                ["photo", "--out", str(png_path), "--target-luma", "0"],
+                ["preview", "--frames", "-1"],
+                ["preview", "--fps", "0"],
+            ):
+                bad_cli = subprocess.run(
+                    ["python3", str(CLI_SCRIPT), "--media-ctl-dump", str(dump_path), "--dry-run", *bad_cli_args],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(bad_cli.returncode, 2, bad_cli_args)
+
             # Multi-frame --raw-rgb --stats streaming + invalid stride check
             raw_two = tmp_p / "two.raw"
             raw_one = pack_grbg10p(64, 48, 96)

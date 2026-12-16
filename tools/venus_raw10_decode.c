@@ -6,6 +6,7 @@
  */
 
 #include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -296,6 +297,21 @@ static void usage(const char *argv0)
 		argv0);
 }
 
+static int parse_int_arg(const char *s, int *out)
+{
+	char *end = NULL;
+	long val;
+
+	if (!s || !*s)
+		return -1;
+	errno = 0;
+	val = strtol(s, &end, 10);
+	if (errno != 0 || end == s || *end != '\0' || val < INT_MIN || val > INT_MAX)
+		return -1;
+	*out = (int)val;
+	return 0;
+}
+
 static int parse_args(int argc, char **argv, struct decode_opts *opts)
 {
 	int i;
@@ -314,13 +330,25 @@ static int parse_args(int argc, char **argv, struct decode_opts *opts)
 		} else if (strcmp(argv[i], "--output") == 0 && i + 1 < argc) {
 			opts->output_path = argv[++i];
 		} else if (strcmp(argv[i], "--width") == 0 && i + 1 < argc) {
-			opts->width = atoi(argv[++i]);
+			if (parse_int_arg(argv[++i], &opts->width) != 0) {
+				fprintf(stderr, "Invalid --width: %s\n", argv[i]);
+				return -1;
+			}
 		} else if (strcmp(argv[i], "--height") == 0 && i + 1 < argc) {
-			opts->height = atoi(argv[++i]);
+			if (parse_int_arg(argv[++i], &opts->height) != 0) {
+				fprintf(stderr, "Invalid --height: %s\n", argv[i]);
+				return -1;
+			}
 		} else if (strcmp(argv[i], "--stride") == 0 && i + 1 < argc) {
-			opts->stride = atoi(argv[++i]);
+			if (parse_int_arg(argv[++i], &opts->stride) != 0) {
+				fprintf(stderr, "Invalid --stride: %s\n", argv[i]);
+				return -1;
+			}
 		} else if (strcmp(argv[i], "--black-level") == 0 && i + 1 < argc) {
-			opts->black_level = atoi(argv[++i]);
+			if (parse_int_arg(argv[++i], &opts->black_level) != 0) {
+				fprintf(stderr, "Invalid --black-level: %s\n", argv[i]);
+				return -1;
+			}
 		} else {
 			usage(argv[0]);
 			return -1;
