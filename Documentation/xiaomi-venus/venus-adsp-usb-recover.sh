@@ -49,7 +49,9 @@ fi
 if [ -e "${DWC3_DRV}/${UDC_DEV}" ]; then
 	echo "${UDC_DEV}" > "${DWC3_DRV}/unbind"
 fi
-[ "${REBIND_SLEEP_S}" -gt 0 ] && sleep "${REBIND_SLEEP_S}"
+if [ "${REBIND_SLEEP_S}" -gt 0 ]; then
+	sleep "${REBIND_SLEEP_S}"
+fi
 if [ ! -e "${DWC3_DRV}/${UDC_DEV}" ]; then
 	echo "${UDC_DEV}" > "${DWC3_DRV}/bind"
 fi

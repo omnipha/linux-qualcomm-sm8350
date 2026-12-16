@@ -316,7 +316,7 @@ class Dwc3QcomRoleVbusTest(unittest.TestCase):
             )
             self.assertIn("ip addr replace 172.16.42.2/24 dev usb0", dry_usb0.stdout)
 
-            # Exercise non-dry-run with direct interface name (no wait loop) and check ip calls.
+            # Exercise synchronous non-dry-run with both direct iface and renamed DEVPATH.
             env = {
                 **os.environ,
                 "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -324,16 +324,32 @@ class Dwc3QcomRoleVbusTest(unittest.TestCase):
                 "VENUS_USB_HOST_LOG": host_log,
             }
             subprocess.run(["sh", HOST_ADDR_SH, "usb0", "172.16.42.2/24"], env=env, check=True)
-            import time
-            for _ in range(25):
-                if os.path.exists(host_log):
-                    break
-                time.sleep(0.05)
+            enx_dev_net = os.path.join(
+                sysroot, "devices", "pci0000:00", "usb3", "3-2", "3-2:1.0", "net", "enx020000835002"
+            )
+            enx_cls_net = os.path.join(sysroot, "class", "net", "enx020000835002")
+            os.makedirs(enx_dev_net, exist_ok=True)
+            os.makedirs(enx_cls_net, exist_ok=True)
+            subprocess.run(
+                [
+                    "sh",
+                    HOST_ADDR_SH,
+                    "/devices/pci0000:00/usb3/3-2/3-2:1.0/net/enx020000835002",
+                    "172.16.42.2/24",
+                ],
+                env=env,
+                check=True,
+            )
             with open(ip_log, encoding="utf-8") as f:
                 ip_cmds = f.read()
             self.assertIn("addr del 192.168.62.2/24 dev usb0", ip_cmds)
             self.assertIn("addr replace 172.16.42.2/24 dev usb0", ip_cmds)
             self.assertIn("link set usb0 up", ip_cmds)
+            self.assertIn("addr del 192.168.62.2/24 dev enx020000835002", ip_cmds)
+            self.assertIn("addr replace 172.16.42.2/24 dev enx020000835002", ip_cmds)
+            self.assertIn("link set enx020000835002 up", ip_cmds)
+            with open(host_log, encoding="utf-8") as f:
+                self.assertIn("iface=enx020000835002 cidr=172.16.42.2/24", f.read())
 
             for bad_args in (["--sysroot"], ["--bogus"]):
                 bad_proc = subprocess.run(

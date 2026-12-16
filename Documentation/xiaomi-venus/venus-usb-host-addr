@@ -48,27 +48,24 @@ resolve_iface() {
 	case "$1" in
 		/*)
 			netdir="${SYSROOT}${1%/net/*}/net"
-			i=0
-			while [ "$i" -lt 20 ]; do
-				iface=""
-				for p in "$netdir"/*; do
-					[ -e "$p" ] || continue
-					iface="${p##*/}"
-					break
-				done
-				case "$iface" in
-					enx*|enp*|usb*)
-						# Return early once renamed to predictable enx* or after brief wait.
-						case "$iface" in
-							enx*|enp*) printf '%s\n' "$iface"; return 0 ;;
-						esac
+			fallback=""
+			for p in "$netdir"/*; do
+				[ -e "$p" ] || continue
+				cand="${p##*/}"
+				case "$cand" in
+					enx*|enp*)
+						printf '%s\n' "$cand"
+						return 0
+						;;
+					*)
+						[ -n "$fallback" ] || fallback="$cand"
 						;;
 				esac
-				[ "$DRY_RUN" -eq 1 ] && break
-				sleep 0.2
-				i=$((i + 1))
 			done
-			[ -n "${iface:-}" ] && { printf '%s\n' "$iface"; return 0; }
+			if [ -n "$fallback" ]; then
+				printf '%s\n' "$fallback"
+				return 0
+			fi
 			return 1
 			;;
 		*)
@@ -94,16 +91,9 @@ apply_addr() {
 	printf '%s iface=%s cidr=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${iface}" "${CIDR}" >> "${LOG_FILE}" 2>/dev/null || true
 }
 
-if [ "$DRY_RUN" -eq 1 ]; then
-	IFACE="$(resolve_iface "${TARGET}" || true)"
-	[ -n "${IFACE}" ] || exit 0
-	apply_addr "${IFACE}"
-else
-	# Resolve and configure in a detached subshell so udev's netdev rename (usb0 -> enx*)
-	# is never blocked waiting on resolve_iface()'s polling loop.
-	(
-		IFACE="$(resolve_iface "${TARGET}" || true)"
-		[ -n "${IFACE}" ] || exit 0
-		apply_addr "${IFACE}"
-	) >/dev/null 2>&1 &
-fi
+# Execute synchronously (~2 ms, no sleep/daemonize) because systemd-udevd
+# kills backgrounded children when RUN handling finishes, and 95- already
+# fires on both initial add and post-rename move events.
+IFACE="$(resolve_iface "${TARGET}" || true)"
+[ -n "${IFACE}" ] || exit 0
+apply_addr "${IFACE}"
