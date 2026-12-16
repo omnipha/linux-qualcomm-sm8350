@@ -111,6 +111,19 @@ class VenusUsbSsCheckTest(unittest.TestCase):
             rep = self.run_probe("--mode", "host", "--sysroot", sysroot)
             self.assertEqual(rep["status"], "DEVICE_ABSENT")
 
+        # Bootloader fastboot (18d1:d00d) must be classified as FASTBOOT_ONLY, not mainline HIGHSPEED_ONLY.
+        with tempfile.TemporaryDirectory() as sysroot:
+            build_vmware006_sysroot(sysroot, None)
+            fb_dev = os.path.join(sysroot, "bus", "usb", "devices", "3-2")
+            write_file(os.path.join(fb_dev, "idVendor"), "18d1\n")
+            write_file(os.path.join(fb_dev, "idProduct"), "d00d\n")
+            write_file(os.path.join(fb_dev, "speed"), "480\n")
+            write_file(os.path.join(fb_dev, "version"), "2.10\n")
+            write_file(os.path.join(fb_dev, "product"), "Android\n")
+            fb_rep = self.run_probe("--mode", "host", "--sysroot", sysroot)
+            self.assertEqual(fb_rep["status"], "FASTBOOT_ONLY")
+            self.assertEqual(fb_rep["negotiated_speed_mbps"], 480)
+
     def test_device_host_accessory_and_orientation(self) -> None:
         with tempfile.TemporaryDirectory() as sysroot:
             write_file(os.path.join(sysroot, "class", "udc", "a600000.usb", "state"), "not attached\n")
@@ -144,12 +157,17 @@ class VenusUsbSsCheckTest(unittest.TestCase):
                 os.path.join(sysroot, "bus", "platform", "drivers", "qcom-qmp-combo-phy", "88e8000.phy-ml", "uevent"),
                 "DRIVER=qcom-qmp-combo-phy\n",
             )
+            write_file(
+                os.path.join(sysroot, "bus", "i2c", "drivers", "fsa4480", "0-0042", "uevent"),
+                "DRIVER=fsa4480\n",
+            )
             ssp_rep = self.run_probe("--mode", "device", "--sysroot", sysroot)
             self.assertEqual(ssp_rep["status"], "SUPERSPEED_OK")
             self.assertEqual(ssp_rep["negotiated_speed_mbps"], 10000)
             self.assertEqual(ssp_rep["typec"]["port0"]["orientation"], "reverse")
             self.assertTrue(ssp_rep["binds"]["dwc3_bound"])
             self.assertTrue(ssp_rep["binds"]["qmp_phy_bound"])
+            self.assertTrue(ssp_rep["binds"]["fsa4480_bound"])
 
             # Switching to host role without an external accessory must report HOST_NO_ACCESSORY (not DEVICE_HIGHSPEED_ONLY).
             write_file(os.path.join(sysroot, "class", "usb_role", "a600000.usb-role-switch", "role"), "host\n")

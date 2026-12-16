@@ -30,6 +30,11 @@ def parse_udc_speed_mbps(val: str) -> int:
 
 
 def collect_driver_binds(sysroot: str) -> dict[str, bool]:
+    fsa_dir = os.path.join(sysroot, "bus", "i2c", "drivers", "fsa4480")
+    fsa_bound = os.path.isdir(fsa_dir) and any(
+        entry != "bind" and entry != "unbind" and entry != "uevent" and "-0042" in entry
+        for entry in os.listdir(fsa_dir)
+    )
     return {
         "dwc3_bound": os.path.exists(
             os.path.join(sysroot, "bus", "platform", "drivers", "dwc3", "a600000.usb")
@@ -41,6 +46,7 @@ def collect_driver_binds(sysroot: str) -> dict[str, bool]:
             for drv in ("qcom-qmp-combo-phy", "qcom_qmp_combo_phy")
             for dev in ("88e8000.phy-ml", "88e8000.phy")
         ),
+        "fsa4480_bound": fsa_bound,
     }
 
 
@@ -84,6 +90,7 @@ def parse_typec(sysroot: str) -> dict:
                 "supports_usb_power_delivery",
                 "usb_power_delivery_revision",
                 "number_of_alternate_modes",
+                "usb_communication_capable",
             ):
                 val = read_text(os.path.join(partner_dir, attr))
                 if val:
@@ -165,11 +172,28 @@ def run_host_probe(args: argparse.Namespace) -> dict:
         and (d["idVendor"], d["idProduct"]) in {("1d6b", "0104"), ("18d1", "d00d")}
     ]
 
+    gadget_devs = [
+        d
+        for d in target_devs
+        if (d["idVendor"], d["idProduct"]) == ("1d6b", "0104")
+    ]
+    fastboot_devs = [
+        d
+        for d in target_devs
+        if (d["idVendor"], d["idProduct"]) == ("18d1", "d00d")
+    ]
+
     companion_ports = [p for p in ports if p["location"] == args.port_loc]
     max_speed = max((parse_speed_mbps(d["speed"]) for d in target_devs), default=0)
 
     if not target_devs:
         status = "DEVICE_ABSENT"
+    elif gadget_devs:
+        gadget_speed = max((parse_speed_mbps(d["speed"]) for d in gadget_devs), default=0)
+        status = "SUPERSPEED_OK" if gadget_speed >= 5000 else "HIGHSPEED_ONLY"
+        max_speed = gadget_speed
+    elif fastboot_devs:
+        status = "FASTBOOT_ONLY"
     elif max_speed >= 5000:
         status = "SUPERSPEED_OK"
     else:
