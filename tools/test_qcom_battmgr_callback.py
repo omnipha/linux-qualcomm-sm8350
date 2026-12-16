@@ -407,7 +407,7 @@ int main(void)
 		return 1;
 	}
 
-	/* Positive firmware result code maps cleanly to -ENODATA. */
+	/* Positive firmware result code maps cleanly to -ENODATA across BAT/USB/WLS. */
 	memset(&resp, 0, sizeof(resp));
 	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
 	resp.intval.property = 0x14;
@@ -415,7 +415,29 @@ int main(void)
 	qcom_battmgr_sm8350_callback(&battmgr, &resp,
 				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
 	if (battmgr.error != -ENODATA) {
-		fprintf(stderr, "FAIL positive result normalization -> %d\n", battmgr.error);
+		fprintf(stderr, "FAIL positive BAT result normalization -> %d\n", battmgr.error);
+		return 1;
+	}
+
+	memset(&resp, 0, sizeof(resp));
+	resp.hdr.opcode = BATTMGR_USB_PROPERTY_GET;
+	resp.intval.property = USB_ONLINE;
+	resp.intval.result = 1;
+	qcom_battmgr_sm8350_callback(&battmgr, &resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
+	if (battmgr.error != -ENODATA) {
+		fprintf(stderr, "FAIL positive USB result normalization -> %d\n", battmgr.error);
+		return 1;
+	}
+
+	memset(&resp, 0, sizeof(resp));
+	resp.hdr.opcode = BATTMGR_WLS_PROPERTY_GET;
+	resp.intval.property = WLS_ONLINE;
+	resp.intval.result = 1;
+	qcom_battmgr_sm8350_callback(&battmgr, &resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
+	if (battmgr.error != -ENODATA) {
+		fprintf(stderr, "FAIL positive WLS result normalization -> %d\n", battmgr.error);
 		return 1;
 	}
 	return 0;
@@ -457,6 +479,9 @@ class QcomBattmgrCallbackTest(unittest.TestCase):
         from_wire_src = extract_c_function(
             src, r"^static unsigned int\s+qcom_battmgr_sm8350_from_wire_prop\([^\)]*\)\s*\{"
         )
+        parse_res_src = extract_c_function(
+            src, r"^static int qcom_battmgr_parse_result\([^\)]*\)\s*\{"
+        )
         cb_src = extract_c_function(
             src, r"^static void qcom_battmgr_sm8350_callback\([^\)]*\)\s*\{"
         )
@@ -468,8 +493,10 @@ class QcomBattmgrCallbackTest(unittest.TestCase):
         self.assertIn('of_machine_is_compatible("xiaomi,venus")', src)
         self.assertIn("battmgr->status.charge_time == (unsigned int)-1", src)
         self.assertIn("battmgr->status.discharge_time == (unsigned int)-1", src)
+        self.assertIn("battmgr->status.charge_time = (unsigned int)-1;", src)
+        self.assertIn("battmgr->status.discharge_time = (unsigned int)-1;", src)
 
-        c_program = "\n".join([HARNESS_HEADER, to_wire_src, from_wire_src, cb_src, HARNESS_MAIN])
+        c_program = "\n".join([HARNESS_HEADER, to_wire_src, from_wire_src, parse_res_src, cb_src, HARNESS_MAIN])
         with tempfile.TemporaryDirectory() as tmpdir:
             c_path = os.path.join(tmpdir, "test_cb.c")
             bin_path = os.path.join(tmpdir, "test_cb")

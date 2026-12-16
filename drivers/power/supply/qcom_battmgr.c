@@ -1625,6 +1625,13 @@ qcom_battmgr_parse_usb_type(struct qcom_battmgr *battmgr, u32 adap_type)
 	}
 }
 
+static int qcom_battmgr_parse_result(__le32 raw_result)
+{
+	s32 err = (s32)le32_to_cpu(raw_result);
+
+	return err ? (err < 0 ? err : -ENODATA) : 0;
+}
+
 static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
 					 const struct qcom_battmgr_message *resp,
 					 size_t len)
@@ -1659,8 +1666,6 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
 				goto out_complete;
 			}
 		} else {
-			int err;
-
 			if (payload_len != sizeof(resp->intval)) {
 				dev_warn(battmgr->dev,
 					 "invalid payload length for %#x request: %zd\n",
@@ -1669,11 +1674,9 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
 				goto out_complete;
 			}
 
-			err = (s32)le32_to_cpu(resp->intval.result);
-			if (err) {
-				battmgr->error = err < 0 ? err : -ENODATA;
+			battmgr->error = qcom_battmgr_parse_result(resp->intval.result);
+			if (battmgr->error)
 				goto out_complete;
-			}
 		}
 
 		switch (property) {
@@ -1766,7 +1769,7 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
 			goto out_complete;
 		}
 
-		battmgr->error = le32_to_cpu(resp->intval.result);
+		battmgr->error = qcom_battmgr_parse_result(resp->intval.result);
 		if (battmgr->error)
 			goto out_complete;
 
@@ -1809,7 +1812,7 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
 			goto out_complete;
 		}
 
-		battmgr->error = le32_to_cpu(resp->intval.result);
+		battmgr->error = qcom_battmgr_parse_result(resp->intval.result);
 		if (battmgr->error)
 			goto out_complete;
 
@@ -1939,6 +1942,9 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
 		return -ENOMEM;
 
 	battmgr->dev = dev;
+	battmgr->status.percent = (unsigned int)-1;
+	battmgr->status.discharge_time = (unsigned int)-1;
+	battmgr->status.charge_time = (unsigned int)-1;
 
 	psy_cfg.drv_data = battmgr;
 	psy_cfg.fwnode = dev_fwnode(&adev->dev);
