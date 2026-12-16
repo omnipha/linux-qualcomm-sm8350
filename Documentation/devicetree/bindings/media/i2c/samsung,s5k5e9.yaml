@@ -102,7 +102,7 @@ examples:
                 endpoint {
                     bus-type = <4>;
                     data-lanes = <1 2>;
-                    link-frequencies = /bits/ 64 <440000000>;
+                    link-frequencies = /bits/ 64 <436800000>;
                     remote-endpoint = <&csiphy4_ep>;
                 };
             };
