@@ -42,6 +42,13 @@ def _make_fake_flash_sysfs(root: str, fault: int = 0) -> str:
     os.makedirs(subdev_dir, exist_ok=True)
     with open(os.path.join(subdev_dir, "name"), "w", encoding="utf-8") as f:
         f.write("white:flash\n")
+
+    os.makedirs(os.path.join(root, "module", "leds_qcom_flash"), exist_ok=True)
+    drv_dir = os.path.join(root, "bus", "platform", "drivers", "leds-qcom-flash")
+    dev_dir = os.path.join(root, "devices", "platform", "c440000.spmi-pm8350c-flash")
+    os.makedirs(drv_dir, exist_ok=True)
+    os.makedirs(dev_dir, exist_ok=True)
+    os.symlink(dev_dir, os.path.join(drv_dir, "c440000.spmi-pm8350c-flash"))
     return led_dir
 
 
@@ -60,6 +67,14 @@ class VenusCameraFlashTest(unittest.TestCase):
                 info["v4l2_flash_subdevs"],
                 [{"subdev": "v4l-subdev29", "name": "white:flash"}],
             )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = vcf.main(["--sysfs-root", td, "--json", "inspect"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertTrue(payload["driver"]["module_loaded"])
+            self.assertTrue(payload["driver"]["driver_registered"])
+            self.assertEqual(payload["driver"]["bound_devices"], ["c440000.spmi-pm8350c-flash"])
 
     def test_torch_pulse_scales_and_turns_off(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -75,9 +90,13 @@ class VenusCameraFlashTest(unittest.TestCase):
     def test_flash_strobe_aligns_and_turns_off(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             led_dir = _make_fake_flash_sysfs(td)
+            with open(os.path.join(led_dir, "brightness"), "w", encoding="utf-8") as f:
+                f.write("51\n")
             res = vcf.run_flash(led_dir, microamp=305_000, timeout_us=55_000, dry_run=False)
             self.assertEqual(res["flash_brightness_ua"], 300_000)
             self.assertEqual(res["flash_timeout_us"], 50_000)
+            with open(os.path.join(led_dir, "brightness"), "r", encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "0")
             with open(os.path.join(led_dir, "flash_brightness"), "r", encoding="utf-8") as f:
                 self.assertEqual(f.read().strip(), "300000")
             with open(os.path.join(led_dir, "flash_timeout"), "r", encoding="utf-8") as f:
@@ -185,6 +204,68 @@ class VenusCameraFlashTest(unittest.TestCase):
             inst = root_dir / "usr" / "local" / "bin" / "venus-camera-flash"
             self.assertTrue(inst.is_file())
             self.assertTrue(os.access(inst, os.X_OK))
+
+            # Standalone --src staging without repo_root must also install venus-camera-flash.
+            standalone_src = pathlib.Path(td) / "standalone_src"
+            standalone_root = pathlib.Path(td) / "standalone_root"
+            standalone_src.mkdir()
+            standalone_root.mkdir()
+            shutil.copy2(REPO_ROOT / "tools" / "venus_camera_flash.py", standalone_src / "venus-camera-flash")
+            shutil.copy2(REPO_ROOT / "Documentation" / "xiaomi-venus" / "venus-rootfs-sync", standalone_src / "venus-rootfs-sync")
+            (standalone_src / "venus-camera-flash").chmod(0o755)
+            subprocess.run(
+                [
+                    "sh",
+                    str(standalone_src / "venus-rootfs-sync"),
+                    "--root",
+                    str(standalone_root),
+                    "--src",
+                    str(standalone_src),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            standalone_inst = standalone_root / "usr" / "local" / "bin" / "venus-camera-flash"
+            self.assertTrue(standalone_inst.is_file())
+            self.assertTrue(os.access(standalone_inst, os.X_OK))
+
+    def test_v4l2_verify_dry_run_and_mocked_exec(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _make_fake_flash_sysfs(td)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = vcf.main(["--sysfs-root", td, "--dry-run", "v4l2-verify", "--microamp", "100000", "--duration-ms", "10"])
+            self.assertEqual(rc, 0)
+            res = json.loads(buf.getvalue())
+            self.assertEqual(res["subdev"], "v4l-subdev29")
+            self.assertIn("torch_intensity=100000,led_mode=2", " ".join(res["commands"][1]))
+            self.assertIn("led_mode=0", " ".join(res["commands"][2]))
+
+            bin_dir = pathlib.Path(td) / "bin"
+            bin_dir.mkdir()
+            log_path = pathlib.Path(td) / "v4l2.log"
+            shim = bin_dir / "v4l2-ctl"
+            shim.write_text(
+                f"""#!/usr/bin/env python3
+import sys
+with open({str(log_path)!r}, "a", encoding="utf-8") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+if "--list-ctrls" in sys.argv:
+    sys.stdout.write("led_mode 0x009c0901 (menu): min=0 max=2 value=0\\n")
+""",
+                encoding="utf-8",
+            )
+            shim.chmod(0o755)
+            old_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{bin_dir}:{old_path}"
+            try:
+                exec_res = vcf.run_v4l2_verify(td, microamp=100_000, duration_ms=5, dry_run=False)
+            finally:
+                os.environ["PATH"] = old_path
+            self.assertTrue(exec_res["has_led_mode_ctrl"])
+            lines = log_path.read_text(encoding="utf-8").splitlines()
+            self.assertIn("led_mode=2", lines[1])
+            self.assertIn("led_mode=0", lines[2])
 
 
 if __name__ == "__main__":

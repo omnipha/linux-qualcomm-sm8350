@@ -12,7 +12,9 @@ import argparse
 import glob
 import json
 import os
+import shutil
 import signal
+import subprocess
 import sys
 import time
 from typing import Any, Dict, List, Optional
@@ -123,6 +125,23 @@ def discover_v4l2_flash_subdevs(sysfs_root: str = "/sys") -> List[Dict[str, str]
             subdev = os.path.basename(os.path.dirname(name_path))
             found.append({"subdev": subdev, "name": name})
     return found
+
+
+def discover_driver_state(sysfs_root: str = "/sys") -> Dict[str, Any]:
+    """Check leds_qcom_flash module load and SPMI platform driver bind state."""
+    mod_dir = os.path.join(sysfs_root, "module", "leds_qcom_flash")
+    drv_dir = os.path.join(sysfs_root, "bus", "platform", "drivers", "leds-qcom-flash")
+    bound_devices: List[str] = []
+    if os.path.isdir(drv_dir):
+        for entry in sorted(os.listdir(drv_dir)):
+            full = os.path.join(drv_dir, entry)
+            if os.path.islink(full) and "flash" in entry.lower():
+                bound_devices.append(entry)
+    return {
+        "module_loaded": os.path.isdir(mod_dir),
+        "driver_registered": os.path.isdir(drv_dir),
+        "bound_devices": bound_devices,
+    }
 
 
 def read_led_info(led_dir: str, sysfs_root: str = "/sys") -> Dict[str, Any]:
@@ -265,6 +284,9 @@ def run_flash(
     aligned_ua, aligned_us = clamp_flash_params(microamp, timeout_us, sysfs_max_ua, sysfs_max_us)
 
     def _execute() -> None:
+        bright_path = os.path.join(led_dir, "brightness")
+        if os.path.exists(bright_path):
+            _write_value(bright_path, "0", dry_run=dry_run)
         _write_value(os.path.join(led_dir, "flash_brightness"), str(aligned_ua), dry_run=dry_run)
         _write_value(os.path.join(led_dir, "flash_timeout"), str(aligned_us), dry_run=dry_run)
         _write_value(strobe_path, "1", dry_run=dry_run)
@@ -284,11 +306,59 @@ def run_flash(
     }
 
 
+def run_v4l2_verify(
+    sysfs_root: str = "/sys",
+    dev_root: str = "/dev",
+    microamp: int = DEFAULT_TORCH_UA,
+    duration_ms: int = DEFAULT_TORCH_DURATION_MS,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Verify V4L2 flash subdev controls and pulse bounded torch mode via v4l2-ctl."""
+    if microamp <= 0 or microamp > MAX_TORCH_UA:
+        raise ValueError(f"v4l2 torch current {microamp} uA out of range [1, {MAX_TORCH_UA}]")
+    if duration_ms < 1 or duration_ms > MAX_TORCH_DURATION_MS:
+        raise ValueError(f"v4l2 torch duration {duration_ms} ms out of range [1, {MAX_TORCH_DURATION_MS}]")
+    subdevs = discover_v4l2_flash_subdevs(sysfs_root)
+    if not subdevs:
+        raise RuntimeError(
+            f"no v4l2 flash subdev found under {os.path.join(sysfs_root, 'class', 'video4linux')}"
+        )
+    subdev = subdevs[0]["subdev"]
+    dev_node = os.path.join(dev_root, subdev)
+    list_cmd = ["v4l2-ctl", "-d", dev_node, "--list-ctrls"]
+    on_cmd = ["v4l2-ctl", "-d", dev_node, "--set-ctrl", f"torch_intensity={microamp},led_mode=2"]
+    off_cmd = ["v4l2-ctl", "-d", dev_node, "--set-ctrl", "led_mode=0"]
+
+    ctrls_output = ""
+    if not dry_run:
+        if not shutil.which("v4l2-ctl"):
+            raise RuntimeError("v4l2-ctl executable not found in PATH")
+        ctrls_output = subprocess.check_output(list_cmd, text=True)
+        try:
+            subprocess.run(on_cmd, check=True, capture_output=True, text=True)
+            time.sleep(duration_ms / 1000.0)
+        finally:
+            subprocess.run(off_cmd, check=False, capture_output=True, text=True)
+
+    return {
+        "mode": "v4l2-verify",
+        "subdev": subdev,
+        "name": subdevs[0]["name"],
+        "device": dev_node,
+        "requested_ua": microamp,
+        "duration_ms": duration_ms,
+        "dry_run": dry_run,
+        "commands": [list_cmd, on_cmd, off_cmd],
+        "has_led_mode_ctrl": ("led_mode" in ctrls_output) if not dry_run else None,
+    }
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="Safe PM8350C camera flash/torch inspection and verification helper."
     )
     parser.add_argument("--sysfs-root", default="/sys", help="Sysfs root (default: /sys)")
+    parser.add_argument("--dev-root", default="/dev", help="Device node root (default: /dev)")
     parser.add_argument("--led", default=None, help="Explicit LED name or directory")
     parser.add_argument("--dry-run", action="store_true", help="Validate without writing sysfs")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
@@ -304,6 +374,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_flash.add_argument("--microamp", type=int, default=DEFAULT_FLASH_UA)
     p_flash.add_argument("--timeout-us", type=int, default=DEFAULT_FLASH_TIMEOUT_US)
 
+    p_v4l2 = sub.add_parser("v4l2-verify", help="Verify V4L2 flash subdev via bounded torch pulse")
+    p_v4l2.add_argument("--microamp", type=int, default=DEFAULT_TORCH_UA)
+    p_v4l2.add_argument("--duration-ms", type=int, default=DEFAULT_TORCH_DURATION_MS)
+
     sub.add_parser("off", help="Ensure flash strobe and torch brightness are turned off")
 
     args = parser.parse_args(argv)
@@ -317,9 +391,18 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
             result: Dict[str, Any] = {
                 "sysfs_leds_dir_present": os.path.isdir(os.path.join(args.sysfs_root, "class", "leds")),
+                "driver": discover_driver_state(args.sysfs_root),
                 "leds": [read_led_info(d, args.sysfs_root) for d in leds],
                 "v4l2_flash_subdevs": discover_v4l2_flash_subdevs(args.sysfs_root),
             }
+        elif args.cmd == "v4l2-verify":
+            result = run_v4l2_verify(
+                args.sysfs_root,
+                dev_root=args.dev_root,
+                microamp=args.microamp,
+                duration_ms=args.duration_ms,
+                dry_run=args.dry_run,
+            )
         else:
             led_dir = select_flash_led(args.sysfs_root, args.led)
             if args.cmd == "torch":
