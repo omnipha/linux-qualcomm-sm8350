@@ -7,6 +7,7 @@
 #include <linux/auxiliary_bus.h>
 #include <linux/devm-helpers.h>
 #include <linux/iio/consumer.h>
+#include <linux/limits.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/nvmem-consumer.h>
@@ -812,12 +813,12 @@ static int qcom_battmgr_bat_get_property(struct power_supply *psy,
 		val->intval = battmgr->status.soh_percent;
 		break;
 	case POWER_SUPPLY_PROP_TIME_TO_EMPTY_AVG:
-		if (battmgr->status.discharge_time == (unsigned int)-1)
+		if (battmgr->status.discharge_time > INT_MAX)
 			return -ENODATA;
 		val->intval = battmgr->status.discharge_time;
 		break;
 	case POWER_SUPPLY_PROP_TIME_TO_FULL_AVG:
-		if (battmgr->status.charge_time == (unsigned int)-1)
+		if (battmgr->status.charge_time > INT_MAX)
 			return -ENODATA;
 		val->intval = battmgr->status.charge_time;
 		break;

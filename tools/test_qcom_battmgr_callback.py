@@ -338,7 +338,18 @@ int main(void)
 		return 1;
 	}
 
-	/* Remaining shifted Xiaomi properties 0x0f..0x17. */
+	/* Remaining shifted Xiaomi properties 0x0e..0x17 (cycle count, resistance, power_now). */
+	memset(&resp, 0, sizeof(resp));
+	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
+	resp.intval.property = 0x10;
+	resp.intval.value = 42;
+	qcom_battmgr_sm8350_callback(&battmgr, &resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
+	if (battmgr.error != 0 || battmgr.info.cycle_count != 42) {
+		fprintf(stderr, "FAIL Xiaomi 0x10 cycle_count=%d\n", battmgr.info.cycle_count);
+		return 1;
+	}
+
 	memset(&resp, 0, sizeof(resp));
 	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
 	resp.intval.property = 0x11;
@@ -358,6 +369,17 @@ int main(void)
 				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
 	if (battmgr.error != 0 || battmgr.info.last_full_capacity != 4450000) {
 		fprintf(stderr, "FAIL Xiaomi 0x12 last_full_capacity=%d\n", battmgr.info.last_full_capacity);
+		return 1;
+	}
+
+	memset(&resp, 0, sizeof(resp));
+	resp.hdr.opcode = BATTMGR_BAT_PROPERTY_GET;
+	resp.intval.property = 0x16;
+	resp.intval.value = 123456;
+	qcom_battmgr_sm8350_callback(&battmgr, &resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(resp.intval));
+	if (battmgr.error != 0 || battmgr.status.resistance != 123456) {
+		fprintf(stderr, "FAIL Xiaomi 0x16 resistance=%d\n", battmgr.status.resistance);
 		return 1;
 	}
 
@@ -491,8 +513,8 @@ class QcomBattmgrCallbackTest(unittest.TestCase):
         self.assertIn("goto out_complete;", switch_body)
         self.assertNotIn("return;", switch_body)
         self.assertIn('of_machine_is_compatible("xiaomi,venus")', src)
-        self.assertIn("battmgr->status.charge_time == (unsigned int)-1", src)
-        self.assertIn("battmgr->status.discharge_time == (unsigned int)-1", src)
+        self.assertIn("battmgr->status.charge_time > INT_MAX", src)
+        self.assertIn("battmgr->status.discharge_time > INT_MAX", src)
         self.assertIn("battmgr->status.charge_time = (unsigned int)-1;", src)
         self.assertIn("battmgr->status.discharge_time = (unsigned int)-1;", src)
 
