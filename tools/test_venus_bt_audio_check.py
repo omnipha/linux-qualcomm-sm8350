@@ -147,6 +147,102 @@ class VenusBtAudioCheckTest(unittest.TestCase):
         self.assertFalse(bad_res["ok"])
         self.assertEqual(len(bad_res["reasons"]), 2)
 
+        # Missing sink state column must report state unavailable rather than vacuous SUSPENDED.
+        sinks_no_state = "54\tbluez_output.AA_BB_CC_DD_EE_FF.1\tPipeWire\tfloat32le 2ch 48000Hz\n"
+        no_state_res = mod.validate_a2dp_routing(bt_info_ok, cards_ok, sinks_no_state)
+        self.assertFalse(no_state_res["ok"])
+        self.assertIn("pipewire: bluez audio sink state unavailable", no_state_res["reasons"])
+
+        # Verbose sink parsing must extract codec/profile and scrub MAC addresses.
+        sinks_verbose = (
+            "Sink #54\n"
+            "\tState: IDLE\n"
+            "\tName: bluez_output.AA_BB_CC_DD_EE_FF.1\n"
+            '\t\tapi.bluez5.codec = "aac"\n'
+            '\t\tapi.bluez5.profile = "a2dp-sink"\n'
+        )
+        parsed = mod.parse_pactl_a2dp_sinks(sinks_verbose)
+        self.assertEqual(
+            parsed,
+            [
+                {
+                    "name": "bluez_output.<BT_MAC>.1",
+                    "state": "IDLE",
+                    "codec": "aac",
+                    "profile": "a2dp-sink",
+                }
+            ],
+        )
+
+    def test_live_collect_report_flags_inactive_units_unpairable_and_missing_endpoints(self) -> None:
+        mod = load_check_module()
+        with tempfile.TemporaryDirectory() as root:
+            sysroot = os.path.join(root, "sys")
+            devroot = os.path.join(root, "dev")
+            os.makedirs(os.path.join(sysroot, "class", "bluetooth", "hci0"), exist_ok=True)
+            os.makedirs(devroot, exist_ok=True)
+            open(os.path.join(devroot, "uinput"), "wb").close()
+            os.makedirs(os.path.join(root, "var", "lib", "systemd", "linger"), exist_ok=True)
+            open(os.path.join(root, "var", "lib", "systemd", "linger", "user"), "wb").close()
+            for d in ("sockets.target.wants", "default.target.wants"):
+                os.makedirs(os.path.join(root, "etc", "systemd", "user", d), exist_ok=True)
+            for u in ("pipewire.socket", "pipewire-pulse.socket"):
+                open(os.path.join(root, "etc", "systemd", "user", "sockets.target.wants", u), "wb").close()
+            for u in ("pipewire.service", "pipewire-pulse.service", "wireplumber.service"):
+                open(os.path.join(root, "etc", "systemd", "user", "default.target.wants", u), "wb").close()
+            spa_dir = os.path.join(root, "usr", "lib", "aarch64-linux-gnu", "spa-0.2", "bluez5")
+            os.makedirs(spa_dir, exist_ok=True)
+            open(os.path.join(spa_dir, "libspa-bluez5.so"), "wb").close()
+
+            orig_run = mod.run_cmd
+            try:
+                def fake_bad(cmd, env=None):
+                    if cmd[:2] == ["systemctl", "is-active"]:
+                        return "active" if cmd[2] != "bluetooth" else "inactive"
+                    if "is-active" in cmd:
+                        return "inactive" if cmd[-1] == "wireplumber" else "active"
+                    if cmd == ["bluetoothctl", "show"]:
+                        return "Controller 02:01:00:00:00:01\n\tPowered: yes\n\tPairable: no\n"
+                    if cmd == ["busctl", "--system", "tree", "org.bluez"]:
+                        return "/org/bluez/hci0\n"
+                    return ""
+
+                mod.run_cmd = fake_bad
+                args = type("Args", (), {
+                    "root": root,
+                    "sysroot": sysroot,
+                    "dev_root": devroot,
+                    "runtime_dir": "/run/user/1000",
+                    "skip_cmds": False,
+                })()
+                rep = mod.collect_report(args)
+                self.assertEqual(rep["status"], "GAPS_FOUND")
+                self.assertIn("systemd: bluetooth.service state=inactive", rep["gaps"])
+                self.assertIn("systemd-user: wireplumber state=inactive", rep["gaps"])
+                self.assertIn("bluetooth: controller Pairable!=yes", rep["gaps"])
+                self.assertIn("bluez: no org.bluez.MediaEndpoint1 endpoints registered", rep["gaps"])
+
+                def fake_ok(cmd, env=None):
+                    if "is-active" in cmd:
+                        return "active"
+                    if cmd == ["bluetoothctl", "show"]:
+                        return "Controller 02:01:00:00:00:01\n\tName: venus\n\tPowered: yes\n\tPairable: yes\n"
+                    if cmd == ["pactl", "list", "sinks", "short"]:
+                        return "54\tbluez_output.AA_BB_CC_DD_EE_FF.1\tPipeWire\ts16le 2ch 48000Hz\tIDLE\n"
+                    if cmd == ["pactl", "list", "sinks"]:
+                        return 'Sink #54\n\tState: IDLE\n\tName: bluez_output.AA_BB_CC_DD_EE_FF.1\n\t\tapi.bluez5.codec = "sbc"\n\t\tapi.bluez5.profile = "a2dp-sink"\n'
+                    if cmd == ["busctl", "--system", "tree", "org.bluez"]:
+                        return "/org/bluez/hci0/sep1\n"
+                    return ""
+
+                mod.run_cmd = fake_ok
+                rep_ok = mod.collect_report(args)
+                self.assertEqual(rep_ok["status"], "READY")
+                self.assertTrue(rep_ok["bt_controller"]["pairable"])
+                self.assertEqual(rep_ok["a2dp_sink_details"][0]["codec"], "sbc")
+            finally:
+                mod.run_cmd = orig_run
+
     def test_missing_uinput_hci_or_spa_reports_gaps(self) -> None:
         with tempfile.TemporaryDirectory() as empty:
             proc = subprocess.run(

@@ -51,6 +51,46 @@ def redact_macs(text: str) -> str:
     return re.sub(r"([0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}", "<BT_MAC>", redacted)
 
 
+def parse_bt_show(bt_show_text: str) -> dict:
+    """Parse redacted bluetoothctl show output for adapter power/pairable state."""
+    powered = bool(re.search(r"^\s*Powered:\s*yes\b", bt_show_text, re.M))
+    pairable = bool(re.search(r"^\s*Pairable:\s*yes\b", bt_show_text, re.M))
+    discoverable = bool(re.search(r"^\s*Discoverable:\s*yes\b", bt_show_text, re.M))
+    name_m = re.search(r"^\s*Name:\s*(.+)$", bt_show_text, re.M)
+    return {
+        "present": bool(bt_show_text.strip()),
+        "name": name_m.group(1).strip() if name_m else "",
+        "powered": powered,
+        "pairable": pairable,
+        "discoverable": discoverable,
+    }
+
+
+def parse_pactl_a2dp_sinks(sinks_verbose: str) -> list[dict[str, str]]:
+    """Extract redacted bluez A2DP sink names, states, codecs, and profiles."""
+    blocks = re.split(r"(?=^Sink #\d+)", redact_macs(sinks_verbose), flags=re.M)
+    results: list[dict[str, str]] = []
+    for blk in blocks:
+        name_m = re.search(r"^\s*Name:\s*(.+)$", blk, re.M)
+        if not name_m:
+            continue
+        name = name_m.group(1).strip()
+        if "bluez_output." not in name and "bluez_sink." not in name:
+            continue
+        state_m = re.search(r"^\s*State:\s*(.+)$", blk, re.M)
+        codec_m = re.search(r'api\.bluez5\.codec\s*=\s*"([^"]+)"', blk)
+        prof_m = re.search(r'api\.bluez5\.profile\s*=\s*"([^"]+)"', blk)
+        results.append(
+            {
+                "name": name,
+                "state": state_m.group(1).strip() if state_m else "",
+                "codec": codec_m.group(1).strip() if codec_m else "",
+                "profile": prof_m.group(1).strip() if prof_m else "",
+            }
+        )
+    return results
+
+
 def parse_bluetooth_pairing_state(info_text: str) -> dict:
     """Parse redacted bluetoothctl info <DEV> text for pairing/A2DP Sink readiness."""
     paired = bool(re.search(r"^\s*Paired:\s*yes\b", info_text, re.M))
@@ -103,8 +143,12 @@ def validate_a2dp_routing(bt_info: str, cards_short: str, sinks_short: str) -> d
         reasons.append("pipewire: no bluez_card.* card registered")
     if not sinks:
         reasons.append("pipewire: no bluez_output.*/bluez_sink.* sink available")
-    elif all(s["state"].upper() == "SUSPENDED" for s in sinks if s["state"]):
-        reasons.append("pipewire: bluez audio sink is SUSPENDED (profile inactive)")
+    else:
+        states = [s["state"].upper() for s in sinks if s["state"]]
+        if not states:
+            reasons.append("pipewire: bluez audio sink state unavailable")
+        elif all(st == "SUSPENDED" for st in states):
+            reasons.append("pipewire: bluez audio sink is SUSPENDED (profile inactive)")
     return {
         "ok": not reasons,
         "bluetooth": bt,
@@ -124,8 +168,10 @@ def collect_report(args: argparse.Namespace) -> dict:
     services: dict[str, str] = {}
     user_services: dict[str, str] = {}
     bt_show = ""
+    bt_controller = parse_bt_show("")
     sinks_short = ""
     cards_short = ""
+    a2dp_sink_details: list[dict[str, str]] = []
     bluez_sinks: list[str] = []
     media_endpoints = 0
 
@@ -135,15 +181,17 @@ def collect_report(args: argparse.Namespace) -> dict:
 
         user_env = os.environ.copy()
         user_env["XDG_RUNTIME_DIR"] = args.runtime_dir
+        user_ctl_prefix = ["systemctl", "--user"]
+        if os.geteuid() == 0:
+            user_ctl_prefix.append("--machine=user@")
         for usvc in ("pipewire.socket", "pipewire-pulse.socket", "pipewire", "pipewire-pulse", "wireplumber"):
-            user_services[usvc] = (
-                run_cmd(["systemctl", "--user", "--machine=user@", "is-active", usvc], env=user_env)
-                or "unknown"
-            )
+            user_services[usvc] = run_cmd([*user_ctl_prefix, "is-active", usvc], env=user_env) or "unknown"
 
         bt_show = redact_macs(run_cmd(["bluetoothctl", "show"]))
+        bt_controller = parse_bt_show(bt_show)
         cards_short = redact_macs(run_cmd(["pactl", "list", "cards", "short"], env=user_env))
         sinks_short = redact_macs(run_cmd(["pactl", "list", "sinks", "short"], env=user_env))
+        a2dp_sink_details = parse_pactl_a2dp_sinks(run_cmd(["pactl", "list", "sinks"], env=user_env))
         for line in sinks_short.splitlines():
             if "bluez_output." in line or "bluez_sink." in line:
                 bluez_sinks.append(line.strip())
@@ -165,6 +213,21 @@ def collect_report(args: argparse.Namespace) -> dict:
         gaps.append("kernel: no /sys/class/bluetooth/hci* adapter")
 
     if not args.skip_cmds:
+        for svc, state in services.items():
+            if state != "active":
+                gaps.append(f"systemd: {svc}.service state={state}")
+        for usvc, state in user_services.items():
+            if state != "active":
+                gaps.append(f"systemd-user: {usvc} state={state}")
+        if not bt_controller["present"]:
+            gaps.append("bluetooth: bluetoothctl show unavailable")
+        else:
+            if not bt_controller["powered"]:
+                gaps.append("bluetooth: controller Powered!=yes")
+            if not bt_controller["pairable"]:
+                gaps.append("bluetooth: controller Pairable!=yes")
+        if media_endpoints == 0:
+            gaps.append("bluez: no org.bluez.MediaEndpoint1 endpoints registered")
         if not bluez_sinks:
             gaps.append("audio: no bluez_output A2DP sink enumerated in pactl")
 
@@ -174,7 +237,9 @@ def collect_report(args: argparse.Namespace) -> dict:
         "layout": layout,
         "services": services,
         "user_services": user_services,
+        "bt_controller": bt_controller,
         "bluez_sinks": bluez_sinks,
+        "a2dp_sink_details": a2dp_sink_details,
         "media_endpoints_found": media_endpoints,
         "bt_show": bt_show,
         "cards_short": cards_short,
