@@ -437,19 +437,20 @@ mmcli -L
 
 ---
 
-### 3.9 `#73` (PR `#84`) — GPS / GNSS (`QMI LOC` over `QRTR`)
+### 3.9 `#73` (PR `#84` / `#113`) — GPS / GNSS (`QMI LOC` over `QRTR`)
 
-Verify `QMI_LOC` (`svc=0x10`) over `QRTR`, `gnss-share`, and live NMEA / satellite telemetry (move near window/outdoors for 3D fix; scrub exact coordinates if sensitive):
+Verify `QMI_LOC` (`svc=0x10`) over `QRTR`, `gnss-share` (`ModemManager` driver, `/var/run/gnss-share.sock`), `mmcli -m 0 --location-get`, and single-client `/usr/local/bin/venus-gnss-probe --duration 90 --inject-utc` telemetry (move outdoors with clear sky view for 3D fix; strip exact coordinates and device IDs before posting):
 
 ```sh
 uname -r
 dmesg | grep -iE 'gnss|qrtr|mpss'
 qrtr-lookup | grep -iE 'loc|0x00000010| 16 '
-systemctl status gnss-share --no-pager || true
-ls -la /dev/gnss* 2>/dev/null || true
+systemctl status ModemManager gnss-share --no-pager || true
 qmicli -p -d qrtr://0 --loc-get-operation-mode
-qmicli -p -d qrtr://0 --loc-get-engine-lock
-timeout 15 qmicli -p -d qrtr://0 --loc-follow-nmea --loc-follow-gnss-sv-info --loc-follow-position-report
+/usr/local/bin/venus-gnss-probe --duration 90 --inject-utc
+mmcli -m 0 --location-enable-gps-nmea --location-enable-gps-raw || true
+mmcli -m 0 --location-get || true
+timeout 10 socat - UNIX-CONNECT:/var/run/gnss-share.sock || true
 ```
 
 ---
