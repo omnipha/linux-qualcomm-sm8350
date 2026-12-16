@@ -302,7 +302,7 @@ Pre-`#130` PRs (`#110`, `#111`, `#112`, `#113`, `#114`, `#117`) conflicted exclu
 | W2-7 | [#113](https://github.com/omnipha/linux-qualcomm-sm8350/pull/113) | [#73](https://github.com/omnipha/linux-qualcomm-sm8350/issues/73) | `fix/venus-gnss` | `e28026a3d` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY outdoor-sky-view`** (`#73` `sv=0 nmea=0` indoors). Rebase onto Wave 1 after W1 lands (`build-venus-rootfs.sh`, `venus-rootfs-sync`, `status-details.md`). |
 | W2-8 | [#84](https://github.com/omnipha/linux-qualcomm-sm8350/pull/84) | [#73](https://github.com/omnipha/linux-qualcomm-sm8350/issues/73) | `issue-73-xiaomi-venus-gnss` | `00229bd51` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY outdoor-sky-view`** (`#73`). Baseline notes only; Case B close after `#113`. |
 | W2-9 | [#83](https://github.com/omnipha/linux-qualcomm-sm8350/pull/83) | [#72](https://github.com/omnipha/linux-qualcomm-sm8350/issues/72) | `issue-72-xiaomi-venus-modem` | `adae7e2aa` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY physical-SIM`** (`#72` `no-atr-received`; QMAP/diag verification staged). |
-| W3-10 | [#131](https://github.com/omnipha/linux-qualcomm-sm8350/pull/131) | [#118](https://github.com/omnipha/linux-qualcomm-sm8350/issues/118) | `feat/venus-s5khmx-main-camera` | `616d78f38` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY post-reboot-device-unreachable`** — physical `USB-RECOVERY.md` recovery + capture test needed. |
+| W3-10 | [#131](https://github.com/omnipha/linux-qualcomm-sm8350/pull/131) | [#118](https://github.com/omnipha/linux-qualcomm-sm8350/issues/118) | `feat/venus-s5khmx-main-camera` | `c11037d79` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY post-reboot-device-unreachable`** — physical `USB-RECOVERY.md` recovery + capture test + verbatim merge checklist in `status-details.md`. |
 | W3-11 | [#132](https://github.com/omnipha/linux-qualcomm-sm8350/pull/132) | [#119](https://github.com/omnipha/linux-qualcomm-sm8350/issues/119) | `feat/venus-s5k5e9-macro-camera` | `4254f24f7` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — host DT/binding staged; merge after `#131`. |
 | W3-12 | [#133](https://github.com/omnipha/linux-qualcomm-sm8350/pull/133) | [#120](https://github.com/omnipha/linux-qualcomm-sm8350/issues/120) | `feat/venus-s5k3t2-front-camera` | `f72b561c3` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — shares `sm8350-xiaomi-venus.dts`, `omnipha_sm8350_defconfig`, `test_venus_hybrid_dtb.py` with `#131`/`#132`. |
 | W3-13 | [#134](https://github.com/omnipha/linux-qualcomm-sm8350/pull/134) | [#121](https://github.com/omnipha/linux-qualcomm-sm8350/issues/121) | `feat/venus-ov13b10-camera-pipeline` | `8fe6f839e` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — `venus-raw10-decode` + pipeline staged; sequential rootfs rebase after Wave 1/2. |
@@ -315,13 +315,41 @@ Pre-`#130` PRs (`#110`, `#111`, `#112`, `#113`, `#114`, `#117`) conflicted exclu
 | W3-20 | [#141](https://github.com/omnipha/linux-qualcomm-sm8350/pull/141) | [#128](https://github.com/omnipha/linux-qualcomm-sm8350/issues/128) | `feat/venus-auto-rotate-brightness` | `6d6c360d3` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — **must follow `#111` + `#117` + `#140`** (`00-venus-unlocked` dconf + `MEASURE.md`). |
 | W3-21 | [#142](https://github.com/omnipha/linux-qualcomm-sm8350/pull/142) | [#129](https://github.com/omnipha/linux-qualcomm-sm8350/issues/129) | `feat/venus-bt-audio-playback` | `748ff5130` | `MERGEABLE` (`CLEAN`, `2/2 SUCCESS`) | **`BLOCKED-BY device-unreachable`** — PipeWire/WirePlumber A2DP + `uinput`; overlaps rootfs scripts, `omnipha_sm8350_defconfig`, and `STATUS.md` Bluetooth `Open` cell. |
 
-### 8.3 Exact `git` / `gh` Merge Execution Commands (Wave 1 First, Then Wave 2/3 as Gates Clear)
+### 8.3 Shared-File Matrix & Exact `git` / `gh` Merge Execution Commands
 
-Because multiple PRs append to [`status-details.md`](status-details.md), [`build-venus-rootfs.sh`](build-venus-rootfs.sh), [`venus-rootfs-sync`](venus-rootfs-sync), [`MEASURE.md`](MEASURE.md), and camera DTS/Kconfig files, merge Wave 1 sequentially (rebasing each branch after the preceding PR squash-merges onto `main`):
+Across all `21` open PRs (`8ac16a979`), every branch probes `git merge-tree --write-tree origin/main <head>` cleanly (`rc=0`), and multi-PR file overlaps are confined to `15` shared paths:
+
+- `Documentation/xiaomi-venus/status-details.md`: all `21` PRs (`#83`, `#84`, `#109`–`#114`, `#117`, `#131`–`#142`)
+- `Documentation/xiaomi-venus/build-venus-rootfs.sh` & `Documentation/xiaomi-venus/venus-rootfs-sync`: `#110`, `#111`, `#113`, `#117`, `#134`, `#135`, `#136`, `#137`, `#140`, `#141`, `#142`
+- `Documentation/xiaomi-venus/MEASURE.md`: `#117`, `#140`, `#141`, `#142`
+- `Documentation/xiaomi-venus/ROOTFS.md`: `#110`, `#111`, `#142`
+- `Documentation/xiaomi-venus/STATUS.md`: `#109` (no delta vs `8ac16a979`), `#142` (Bluetooth `Open` column refinement only)
+- `Documentation/xiaomi-venus/USB-RECOVERY.md`: `#112`, `#139`
+- `Documentation/xiaomi-venus/venus-remoteproc-init`: `#83`, `#113`, `#135`
+- `arch/arm64/boot/dts/qcom/sm8350-xiaomi-venus.dts` & `tools/venus_hybrid_dtb.py`: `#131`, `#132`, `#133`
+- `tools/test_venus_hybrid_dtb.py`: `#131`, `#132`, `#133`, `#135`
+- `arch/arm64/configs/omnipha_sm8350_defconfig`: `#83`, `#131`, `#133`, `#135`, `#142`
+- `drivers/media/i2c/{Kconfig,Makefile}`: `#131`, `#133`
+- `tools/venus_ssc_probe.c`: `#117`, `#136` (`#136` is a strict superset)
+
+Because of those sequential overlaps, merge each wave strictly in order, rebasing onto `origin/main` whenever the preceding squash-merge shifts a shared file:
 
 ```sh
-# Wave 1 immediate execution order (all 6 Wave-1 PRs are MERGEABLE/CLEAN, 2/2 SUCCESS):
-# 114 -> 110 -> 111 -> 112 -> 117 -> 109
+# Helper: rebase-if-conflicting + wait for CI + squash-merge
+merge_venus_pr() {
+  local pr="$1" branch="$2"
+  git fetch origin --prune
+  if [ "$(gh pr view "${pr}" --repo omnipha/linux-qualcomm-sm8350 --json mergeable -q .mergeable)" != "MERGEABLE" ]; then
+    git checkout "${branch}"
+    git rebase origin/main
+    # Resolve additive overlaps carefully (see Section 8.4 loop/fi invariants).
+    git push --force-with-lease origin "${branch}"
+  fi
+  gh pr checks "${pr}" --repo omnipha/linux-qualcomm-sm8350 --watch
+  gh pr merge "${pr}" --repo omnipha/linux-qualcomm-sm8350 --squash --delete-branch
+}
+
+# Wave 1 (ready now — all 6 PRs are MERGEABLE/CLEAN, 2/2 SUCCESS):
 for entry in \
   "114:docs/venus-merge-plan-update" \
   "110:fix/venus-boot-success" \
@@ -331,21 +359,32 @@ for entry in \
   "109:docs/venus-status-2026-12-14"
 do
   IFS=: read -r pr branch <<< "${entry}"
-  git fetch origin --prune
-  if [ "$(gh pr view "${pr}" --repo omnipha/linux-qualcomm-sm8350 --json mergeable -q .mergeable)" != "MERGEABLE" ]; then
-    git checkout "${branch}"
-    git rebase origin/main
-    # Keep both PRs' appended sections in status-details.md and both package/contract entries in build-venus-rootfs.sh
-    git push --force-with-lease origin "${branch}"
-  fi
-  gh pr checks "${pr}" --repo omnipha/linux-qualcomm-sm8350 --watch
-  gh pr merge "${pr}" --repo omnipha/linux-qualcomm-sm8350 --squash --delete-branch
+  merge_venus_pr "${pr}" "${branch}"
 done
 
-# Wave 2 (after outdoor GNSS fix / SIM card measurement succeeds) and Wave 3
-# (after physical USB-RECOVERY.md recovery and per-issue on-device verification):
-#   Wave 2: #113 -> close #84 (Case B) -> #83
-#   Wave 3: #131 -> #132 -> #133 -> #134 -> #135 -> #136 -> #137 -> #138 -> #139 -> #140 -> #141 -> #142
+# Wave 2 (after outdoor GNSS fix / SIM card measurement succeeds):
+#   merge_venus_pr 113 fix/venus-gnss
+#   gh pr close 84 --repo omnipha/linux-qualcomm-sm8350 --comment "Superseded by #113 on main (Case B)." --delete-branch
+#   merge_venus_pr 83 issue-72-xiaomi-venus-modem
+
+# Wave 3 (after physical USB-RECOVERY.md recovery and per-issue on-device verification):
+for entry in \
+  "131:feat/venus-s5khmx-main-camera" \
+  "132:feat/venus-s5k5e9-macro-camera" \
+  "133:feat/venus-s5k3t2-front-camera" \
+  "134:feat/venus-ov13b10-camera-pipeline" \
+  "135:feat/venus-camera-flash-torch" \
+  "136:feat/venus-proximity-sensor" \
+  "137:feat/venus-fingerprint-auth" \
+  "138:fix/venus-battmgr-temp-and-time" \
+  "139:fix/venus-usb-gadget-disconnects" \
+  "140:feat/venus-usb-superspeed-host" \
+  "141:feat/venus-auto-rotate-brightness" \
+  "142:feat/venus-bt-audio-playback"
+do
+  IFS=: read -r pr branch <<< "${entry}"
+  merge_venus_pr "${pr}" "${branch}"
+done
 ```
 
 ### 8.4 Observed Scratch Integration Validation (`8ac16a979` + Wave 1 & Refreshed Full `21`-PR Composition)
