@@ -90,7 +90,10 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 			chmod 0755 "${ROOT}/usr/local/bin/venus-ssc-probe"
 		fi
 	fi
-	if [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_proximity_audit.py" ]; then
+	if [ -x "${SRC}/venus-proximity-audit" ]; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		install -m 0755 "${SRC}/venus-proximity-audit" "${ROOT}/usr/local/bin/venus-proximity-audit"
+	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_proximity_audit.py" ]; then
 		install -d -m 0755 "${ROOT}/usr/local/bin"
 		install -m 0755 "${repo_root}/tools/venus_proximity_audit.py" "${ROOT}/usr/local/bin/venus-proximity-audit"
 	fi

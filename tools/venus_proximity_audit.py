@@ -75,6 +75,20 @@ def audit_sensor_blobs(sensors_dir: str) -> Dict[str, Any]:
     prox_cfg_matches = [f for f in cfg_files if any(k in f.lower() for k in PROX_KEYWORDS)]
     prox_reg_matches = [f for f in reg_files if any(k in f.lower() for k in PROX_KEYWORDS)]
 
+    prox_content_matches: List[str] = []
+    for base, rels, prefix in (
+        (cfg_dir, cfg_files, "config/"),
+        (reg_dir, reg_files, "registry/"),
+    ):
+        for rel in rels:
+            try:
+                with open(os.path.join(base, rel), "r", encoding="utf-8", errors="replace") as f:
+                    snippet = f.read(65536).lower()
+            except OSError:
+                continue
+            if any(k in snippet for k in PROX_KEYWORDS):
+                prox_content_matches.append(prefix + rel)
+
     sns_reg_prox_lines: List[str] = []
     if sns_reg_text and not is_placeholder:
         for line in sns_reg_text.splitlines():
@@ -93,6 +107,7 @@ def audit_sensor_blobs(sensors_dir: str) -> Dict[str, Any]:
         "registry_count": len(reg_files),
         "proximity_config_files": prox_cfg_matches,
         "proximity_registry_files": prox_reg_matches,
+        "proximity_content_matches": sorted(prox_content_matches),
         "sns_reg_proximity_refs": sorted(set(sns_reg_prox_lines)),
     }
 
@@ -196,6 +211,9 @@ def run_live_checks() -> Dict[str, Any]:
     if os.path.exists("/usr/local/bin/venus-ssc-probe"):
         out["venus_ssc_probe_proximity"] = _run_cmd(
             ["/usr/local/bin/venus-ssc-probe", "--probe-proximity", "--all"], timeout=15
+        )
+        out["venus_ssc_probe_wildcard"] = _run_cmd(
+            ["/usr/local/bin/venus-ssc-probe", "--type", "", "--all"], timeout=15
         )
     if os.path.exists("/usr/bin/ssccli"):
         out["ssccli_proximity"] = _run_cmd(["/usr/bin/ssccli", "-s", "proximity"], timeout=8)

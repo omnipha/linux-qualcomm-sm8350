@@ -43,12 +43,15 @@ class VenusProximityAuditTest(unittest.TestCase):
                 f.write("{}\n")
             with open(os.path.join(sdir, "registry", "tmd3719_0.als_prox"), "w", encoding="utf-8") as f:
                 f.write("{}\n")
+            with open(os.path.join(sdir, "registry", "platform_custom.json"), "w", encoding="utf-8") as f:
+                f.write('{"driver": "elliptic", "mode": "ultrasonic"}\n')
             res = vpa.audit_sensor_blobs(sdir)
             self.assertFalse(res["placeholder"])
             self.assertEqual(res["config_count"], 1)
-            self.assertEqual(res["registry_count"], 1)
+            self.assertEqual(res["registry_count"], 2)
             self.assertEqual(res["proximity_config_files"], ["tmd3719_0.json"])
             self.assertEqual(res["proximity_registry_files"], ["tmd3719_0.als_prox"])
+            self.assertEqual(res["proximity_content_matches"], ["registry/platform_custom.json"])
             self.assertEqual(res["sns_reg_proximity_refs"], ["tmd3719_0.json"])
 
     def test_userspace_udev_and_systemd_wiring(self) -> None:
@@ -177,6 +180,29 @@ class VenusProximityAuditTest(unittest.TestCase):
             self.assertTrue(parsed["blobs"]["placeholder"])
             self.assertTrue(parsed["userspace"]["has_ssc_proximity_udev"])
             self.assertTrue(parsed["userspace"]["binaries"]["/usr/local/bin/venus-proximity-audit"])
+
+            # Standalone --src staging without repo_root must also install venus-proximity-audit.
+            standalone_src = pathlib.Path(td) / "standalone_src"
+            standalone_root = pathlib.Path(td) / "standalone_root"
+            standalone_src.mkdir()
+            standalone_root.mkdir()
+            shutil.copy2(REPO_ROOT / "tools" / "venus_proximity_audit.py", standalone_src / "venus-proximity-audit")
+            shutil.copy2(REPO_ROOT / "Documentation" / "xiaomi-venus" / "venus-rootfs-sync", standalone_src / "venus-rootfs-sync")
+            (standalone_src / "venus-proximity-audit").chmod(0o755)
+            subprocess.run(
+                [
+                    "sh",
+                    str(standalone_src / "venus-rootfs-sync"),
+                    "--root",
+                    str(standalone_root),
+                    "--src",
+                    str(standalone_src),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            standalone_audit = standalone_root / "usr" / "local" / "bin" / "venus-proximity-audit"
+            self.assertTrue(standalone_audit.is_file() and os.access(standalone_audit, os.X_OK))
 
 
 if __name__ == "__main__":

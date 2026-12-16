@@ -738,7 +738,7 @@ static size_t lookup_data_type_suids(int sock, uint32_t node, uint32_t port,
 	struct suid src = { 0 };
 	uint32_t mid = 0;
 	uint64_t ts = 0;
-	uint8_t payload[512];
+	uint8_t payload[2048];
 	size_t plen = 0;
 	if (!recv_ssc_ind_event(sock, 1000, &src, &mid, &ts, payload, &plen, sizeof(payload)))
 		return 0;
@@ -815,6 +815,14 @@ static int run_self_test(void)
 	size_t all_len = build_suid_req_pb(all_suid_req, sizeof(all_suid_req), "proximity", false, false);
 	if (all_len == 0 || all_suid_req[all_len - 1] != 0) {
 		fprintf(stderr, "self-test: non-default SUID request encoding failed\n");
+		return 1;
+	}
+
+	/* Verify wildcard ("") non-default SUID request encoding */
+	uint8_t wild_req[64];
+	size_t wild_len = build_suid_req_pb(wild_req, sizeof(wild_req), "", false, false);
+	if (wild_len == 0 || wild_req[0] != 0x0a || wild_req[1] != 0x00) {
+		fprintf(stderr, "self-test: wildcard SUID request encoding failed\n");
 		return 1;
 	}
 
@@ -983,9 +991,9 @@ int main(int argc, char **argv)
 		};
 		static const char *const prox_types[] = {
 			"proximity", "proximity_2", "front_proximity", "back_proximity",
-			"ultra_proximity", "ultrasonic_proximity", "ultrasonic",
-			"elliptic_proximity", "elus_proximity", "mi_us_prox",
-			"als_prox", "sar", "hall", "hall_effect",
+			"prox", "tmd3719_prox", "ultra_proximity", "ultrasonic_proximity",
+			"ultrasonic", "elliptic_proximity", "elus_proximity", "mi_us_prox",
+			"mius", "als_prox", "sar", "sx932x", "hall", "hall_effect",
 			"tmd3719", "flicker", "thermopile", "ambient_light"
 		};
 		size_t total_found = 0;
