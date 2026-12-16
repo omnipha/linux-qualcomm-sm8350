@@ -131,6 +131,8 @@ class VenusS5k3t2PrepTest(unittest.TestCase):
         self.assertEqual(audit.expected_raw10_frame_bytes(2592, 1940), 6285600)
         self.assertEqual(audit.expected_raw10_frame_bytes(5184, 3880), 25142400)
         self.assertEqual(audit.expected_raw10_frame_bytes(1280, 720), 1152000)
+        with self.assertRaises(ValueError):
+            audit.expected_raw10_frame_bytes(0, 720)
 
     def test_cli_execute_fails_cleanly_without_device(self) -> None:
         proc = subprocess.run(
@@ -142,6 +144,31 @@ class VenusS5k3t2PrepTest(unittest.TestCase):
         )
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("ERROR: missing expected regulators", proc.stderr)
+
+    def test_execute_pipeline_validates_raw10_bytes_and_truncation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bin_dir = os.path.join(td, "bin")
+            os.makedirs(bin_dir)
+            for name in ("media-ctl", "v4l2-ctl"):
+                p = os.path.join(bin_dir, name)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("#!/bin/sh\nexit 0\n")
+                os.chmod(p, 0o755)
+            old_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{bin_dir}:{old_path}"
+            try:
+                raw_path = os.path.join(td, "s5k3t2.raw")
+                with open(os.path.join(bin_dir, "v4l2-ctl"), "w", encoding="utf-8") as f:
+                    f.write(f'#!/bin/sh\ntruncate -s 1152000 "{raw_path}"\n')
+                os.chmod(os.path.join(bin_dir, "v4l2-ctl"), 0o755)
+                cmds = audit.build_pipeline_commands(
+                    "/dev/media0", "s5k3t2 4-0010", mode="1280x720", out_raw=raw_path, frame_count=1
+                )
+                self.assertEqual(audit.execute_pipeline(cmds, raw_path, min_frame_bytes=1152000), 1152000)
+                with self.assertRaises(RuntimeError):
+                    audit.execute_pipeline(cmds, raw_path, min_frame_bytes=6285600)
+            finally:
+                os.environ["PATH"] = old_path
 
 
 if __name__ == "__main__":
