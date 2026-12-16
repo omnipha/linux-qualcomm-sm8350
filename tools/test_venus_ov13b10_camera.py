@@ -143,6 +143,33 @@ class VenusOv13b10CameraTest(unittest.TestCase):
             )
             ppm_data = ppm_path.read_bytes()
             self.assertTrue(ppm_data.startswith(b"P6\n64 48\n255\n"))
+            # Default --black-level 64 removes pedestal so G/B channels inside the red bar are 0.
+            ppm_body = ppm_data.split(b"\n255\n", 1)[1]
+            r_px = (4 * 64 + 16) * 3
+            self.assertEqual(ppm_body[r_px + 1], 0)
+            self.assertEqual(ppm_body[r_px + 2], 0)
+
+            ppm_no_bl = tmp_p / "sample-bl0.ppm"
+            subprocess.run(
+                [
+                    str(dec_bin),
+                    "--input",
+                    str(raw_path),
+                    "--output",
+                    str(ppm_no_bl),
+                    "--width",
+                    "64",
+                    "--height",
+                    "48",
+                    "--stride",
+                    "96",
+                    "--black-level",
+                    "0",
+                ],
+                check=True,
+            )
+            bl0_body = ppm_no_bl.read_bytes().split(b"\n255\n", 1)[1]
+            self.assertGreater(bl0_body[r_px + 2], 40)
 
             import importlib.machinery
             import importlib.util
@@ -162,7 +189,7 @@ class VenusOv13b10CameraTest(unittest.TestCase):
             dump_path.write_text(SAMPLE_MEDIA_CTL, encoding="utf-8")
             for subcmd, extra in (
                 ("setup", ["--mode", "photo", "--test-pattern", "1"]),
-                ("photo", ["--out", str(png_path), "--rotate", "90"]),
+                ("photo", ["--out", str(png_path), "--rotate", "90", "--auto-exposure"]),
                 ("preview", ["--frames", "5", "--fps", "30", "--rotate", "90"]),
             ):
                 out = subprocess.check_output(
@@ -175,8 +202,24 @@ class VenusOv13b10CameraTest(unittest.TestCase):
                     self.assertIn("field:none", out)
                     self.assertIn("test_pattern=1", out)
                     self.assertIn('"/dev/video0"', out)
+                elif subcmd == "photo":
+                    self.assertIn("auto-exposure meter", out)
                 elif subcmd == "preview":
                     self.assertIn("2104x1560@30fps", out)
+
+            bounds = mod.parse_ctrl_bounds(
+                "exposure 0x00980911 (int)    : min=4 max=3280 step=1 default=1600 value=400\n"
+                "analogue_gain 0x009e0903 (int)    : min=16 max=248 step=1 default=16 value=16\n"
+            )
+            self.assertEqual(bounds["exposure"], (4, 3280, 400))
+            self.assertEqual(bounds["analogue_gain"], (16, 248, 16))
+            self.assertAlmostEqual(mod.parse_decode_mean_luma("frame=0 width=64 height=48 mean_luma=128.5 min=64 max=900\n"), 128.5)
+            nx_e, nx_g, done = mod.compute_ae_step(400, 4, 3280, 16, 16, 248, 128.5, target_luma=320.0)
+            self.assertFalse(done)
+            self.assertGreater(nx_e, 400)
+            self.assertEqual(nx_g, 16)
+            _, _, done_ok = mod.compute_ae_step(1600, 4, 3280, 16, 16, 248, 315.0, target_luma=320.0)
+            self.assertTrue(done_ok)
 
             # Rotate 64x48 PPM by 90 deg -> 48x64 PNG
             rot_png = tmp_p / "sample-rot90.png"
@@ -272,7 +315,12 @@ if os.environ.get("FAIL_STREAM") == "1" and any(a.startswith("--stream-mmap") fo
     sys.stderr.write("VIDIOC_STREAMON returned -1 (Broken pipe)\\n")
     sys.exit(1)
 fmt = next((a for a in sys.argv if a.startswith("width=")), "")
-if "--get-fmt-video" in sys.argv:
+if "--list-ctrls" in sys.argv:
+    sys.stdout.write(
+        "exposure 0x00980911 (int)    : min=4 max=3280 step=1 default=1600 value=200\\n"
+        "analogue_gain 0x009e0903 (int)    : min=16 max=248 step=1 default=16 value=16\\n"
+    )
+elif "--get-fmt-video" in sys.argv:
     sys.stdout.write("\\tWidth/Height      : 4208/3120\\n\\tPixel Format      : 'pgAA'\\n\\tBytes per Line    : 5264\\n")
 elif any(a.startswith("--stream-to=") for a in sys.argv):
     out_arg = next(a for a in sys.argv if a.startswith("--stream-to=")).split("=", 1)[1]
@@ -324,6 +372,30 @@ elif any(a.startswith("--stream-to=") for a in sys.argv):
             png_bytes = photo_png.read_bytes()
             self.assertTrue(png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
             self.assertEqual(struct.unpack(">II", png_bytes[16:24]), (4208, 3120))
+
+            ae_png = tmp_p / "ae-photo.png"
+            res_ae = subprocess.run(
+                [
+                    "python3",
+                    str(CLI_SCRIPT),
+                    "--decoder",
+                    str(dec_bin),
+                    "photo",
+                    "--auto-exposure",
+                    "--target-luma",
+                    "420",
+                    "--settle-frames",
+                    "1",
+                    "--out",
+                    str(ae_png),
+                ],
+                env=photo_env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Auto-exposure settled exposure=", res_ae.stdout)
+            self.assertIn("exposure=", log_path.read_text(encoding="utf-8"))
 
             prev_env = {**env, "FAKE_MODE": "preview"}
             # Replace v4l2-ctl --get-fmt-video response width/stride for preview (2640) via wrapper behavior

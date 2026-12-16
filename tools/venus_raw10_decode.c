@@ -12,12 +12,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define DEFAULT_BLACK_LEVEL 64
+#define MAX_BLACK_LEVEL 511
+
 struct decode_opts {
 	const char *input_path;
 	const char *output_path;
 	int width;
 	int height;
 	int stride;
+	int black_level;
 	int raw_rgb;
 	int print_stats;
 	int self_test;
@@ -65,22 +69,29 @@ static void build_gamma_lut(uint8_t lut[1024])
 	}
 }
 
+static int sub_black(int v, int black_level)
+{
+	return (v > black_level) ? (v - black_level) : 0;
+}
+
 /*
- * Bilinear demosaic for GRBG Bayer layout:
+ * Bilinear demosaic for GRBG Bayer layout with OB black-level subtraction:
  *   even y, even x -> G
  *   even y, odd  x -> R
  *   odd  y, even x -> B
  *   odd  y, odd  x -> G
  */
 static void demosaic_grbg_frame(const uint16_t *bayer, uint8_t *rgb,
-				int width, int height, const uint8_t lut[1024],
-				double *out_mean_luma, uint16_t *out_min,
-				uint16_t *out_max)
+				int width, int height, int black_level,
+				const uint8_t lut[1024], double *out_mean_luma,
+				uint16_t *out_min, uint16_t *out_max)
 {
 	double sum_r = 0.0, sum_g = 0.0, sum_b = 0.0, sum_luma = 0.0;
 	long cnt_r = 0, cnt_g = 0, cnt_b = 0;
 	uint16_t vmin = 1023, vmax = 0;
 	double gain_r = 1.0, gain_b = 1.0, gain_scale = 1.0;
+	double norm_scale = (black_level > 0) ? (1023.0 / (double)(1023 - black_level)) : 1.0;
+	int vmax_net;
 	int y, x;
 
 	for (y = 0; y < height; y++) {
@@ -88,6 +99,7 @@ static void demosaic_grbg_frame(const uint16_t *bayer, uint8_t *rgb,
 
 		for (x = 0; x < width; x++) {
 			uint16_t v = row[x];
+			int net = sub_black((int)v, black_level);
 
 			if (v < vmin)
 				vmin = v;
@@ -96,18 +108,18 @@ static void demosaic_grbg_frame(const uint16_t *bayer, uint8_t *rgb,
 			sum_luma += (double)v;
 			if ((y & 1) == 0) {
 				if ((x & 1) == 0) {
-					sum_g += (double)v;
+					sum_g += (double)net;
 					cnt_g++;
 				} else {
-					sum_r += (double)v;
+					sum_r += (double)net;
 					cnt_r++;
 				}
 			} else {
 				if ((x & 1) == 0) {
-					sum_b += (double)v;
+					sum_b += (double)net;
 					cnt_b++;
 				} else {
-					sum_g += (double)v;
+					sum_g += (double)net;
 					cnt_g++;
 				}
 			}
@@ -133,8 +145,9 @@ static void demosaic_grbg_frame(const uint16_t *bayer, uint8_t *rgb,
 			gain_b = 3.5;
 	}
 
-	if (vmax > 32 && vmax < 900) {
-		gain_scale = 960.0 / (double)vmax;
+	vmax_net = sub_black((int)vmax, black_level);
+	if (vmax_net > 32 && vmax_net < 900) {
+		gain_scale = 960.0 / ((double)vmax_net * norm_scale);
 		if (gain_scale > 4.0)
 			gain_scale = 4.0;
 	}
@@ -149,7 +162,7 @@ static void demosaic_grbg_frame(const uint16_t *bayer, uint8_t *rgb,
 			int r, g, b;
 			size_t idx = ((size_t)y * (size_t)width + (size_t)x) * 3U;
 
-#define P(yy, xx) ((int)bayer[(size_t)(yy) * (size_t)width + (size_t)(xx)])
+#define P(yy, xx) sub_black((int)bayer[(size_t)(yy) * (size_t)width + (size_t)(xx)], black_level)
 			if ((y & 1) == 0) {
 				if ((x & 1) == 0) {
 					g = P(y, x);
@@ -172,9 +185,9 @@ static void demosaic_grbg_frame(const uint16_t *bayer, uint8_t *rgb,
 				}
 			}
 #undef P
-			r = clamp_int((int)((double)r * gain_r * gain_scale + 0.5), 0, 1023);
-			g = clamp_int((int)((double)g * gain_scale + 0.5), 0, 1023);
-			b = clamp_int((int)((double)b * gain_b * gain_scale + 0.5), 0, 1023);
+			r = clamp_int((int)(((double)r * norm_scale) * gain_r * gain_scale + 0.5), 0, 1023);
+			g = clamp_int((int)(((double)g * norm_scale) * gain_scale + 0.5), 0, 1023);
+			b = clamp_int((int)(((double)b * norm_scale) * gain_b * gain_scale + 0.5), 0, 1023);
 
 			rgb[idx + 0] = lut[r];
 			rgb[idx + 1] = lut[g];
@@ -245,14 +258,16 @@ static int run_self_test(void)
 		unpack_grbg10p_row(packed + (size_t)y * (size_t)stride,
 				   bayer + (size_t)y * (size_t)w, w);
 
-	demosaic_grbg_frame(bayer, rgb, w, h, lut, &mean_luma, &vmin, &vmax);
+	demosaic_grbg_frame(bayer, rgb, w, h, DEFAULT_BLACK_LEVEL, lut,
+			    &mean_luma, &vmin, &vmax);
 
 	{
 		size_t r_idx = (4U * (size_t)w + 16U) * 3U;
 		size_t g_idx = (12U * (size_t)w + 16U) * 3U;
 		size_t b_idx = (20U * (size_t)w + 16U) * 3U;
 
-		if (!(rgb[r_idx + 0] > rgb[r_idx + 1] && rgb[r_idx + 0] > rgb[r_idx + 2])) {
+		if (!(rgb[r_idx + 0] > rgb[r_idx + 1] && rgb[r_idx + 0] > rgb[r_idx + 2] &&
+		      rgb[r_idx + 1] == 0 && rgb[r_idx + 2] == 0)) {
 			fprintf(stderr, "self-test: red patch mismatch (%u,%u,%u)\n",
 				rgb[r_idx + 0], rgb[r_idx + 1], rgb[r_idx + 2]);
 			return 1;
@@ -277,7 +292,7 @@ static int run_self_test(void)
 static void usage(const char *argv0)
 {
 	fprintf(stderr,
-		"Usage: %s --self-test | --input <raw|-> --output <ppm|-> --width W --height H [--stride S] [--raw-rgb] [--stats]\n",
+		"Usage: %s --self-test | --input <raw|-> --output <ppm|-> --width W --height H [--stride S] [--black-level N] [--raw-rgb] [--stats]\n",
 		argv0);
 }
 
@@ -286,6 +301,7 @@ static int parse_args(int argc, char **argv, struct decode_opts *opts)
 	int i;
 
 	memset(opts, 0, sizeof(*opts));
+	opts->black_level = DEFAULT_BLACK_LEVEL;
 	for (i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--self-test") == 0) {
 			opts->self_test = 1;
@@ -303,10 +319,18 @@ static int parse_args(int argc, char **argv, struct decode_opts *opts)
 			opts->height = atoi(argv[++i]);
 		} else if (strcmp(argv[i], "--stride") == 0 && i + 1 < argc) {
 			opts->stride = atoi(argv[++i]);
+		} else if (strcmp(argv[i], "--black-level") == 0 && i + 1 < argc) {
+			opts->black_level = atoi(argv[++i]);
 		} else {
 			usage(argv[0]);
 			return -1;
 		}
+	}
+
+	if (opts->black_level < 0 || opts->black_level > MAX_BLACK_LEVEL) {
+		fprintf(stderr, "black-level %d out of range 0..%d\n",
+			opts->black_level, MAX_BLACK_LEVEL);
+		return -1;
 	}
 
 	if (opts->self_test)
@@ -388,7 +412,8 @@ int main(int argc, char **argv)
 					   opts.width);
 
 		demosaic_grbg_frame(bayer_buf, rgb_buf, opts.width, opts.height,
-				    lut, &mean_luma, &vmin, &vmax);
+				    opts.black_level, lut, &mean_luma, &vmin,
+				    &vmax);
 
 		if (opts.print_stats)
 			fprintf(stderr, "frame=%d width=%d height=%d mean_luma=%.1f min=%u max=%u\n",

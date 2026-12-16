@@ -275,6 +275,145 @@ def resolve_decoder(explicit: str | None) -> str:
     raise RuntimeError("venus-raw10-decode executable not found")
 
 
+def parse_ctrl_bounds(list_ctrls_text: str) -> dict[str, tuple[int, int, int]]:
+    """Parse V4L2 min/max/value bounds from `v4l2-ctl --list-ctrls` output."""
+    bounds: dict[str, tuple[int, int, int]] = {}
+    for line in list_ctrls_text.splitlines():
+        m = re.match(
+            r"^\s*([a-z0-9_]+)\s+0x[0-9a-f]+\s+\(int\)\s*:\s*min=(-?\d+)\s+max=(-?\d+)\s+step=\d+\s+default=-?\d+\s+value=(-?\d+)",
+            line,
+        )
+        if m:
+            bounds[m.group(1)] = (int(m.group(2)), int(m.group(3)), int(m.group(4)))
+    return bounds
+
+
+def parse_decode_mean_luma(stats_stderr: str) -> float:
+    """Extract frame mean_luma from `venus-raw10-decode --stats` stderr."""
+    matches = re.findall(r"\bmean_luma=([0-9]+(?:\.[0-9]+)?)", stats_stderr)
+    if not matches:
+        raise RuntimeError("Missing mean_luma in venus-raw10-decode --stats output")
+    return float(matches[-1])
+
+
+def compute_ae_step(
+    cur_exp: int,
+    min_exp: int,
+    max_exp: int,
+    cur_gain: int,
+    min_gain: int,
+    max_gain: int,
+    mean_luma: float,
+    target_luma: float = 320.0,
+    black_level: int = 64,
+) -> tuple[int, int, bool]:
+    """Return (next_exp, next_gain, converged) for closed-loop software AE."""
+    net_cur = max(mean_luma - black_level, 4.0)
+    net_target = max(target_luma - black_level, 16.0)
+    ratio = net_target / net_cur
+    if 0.85 <= ratio <= 1.18:
+        return cur_exp, cur_gain, True
+
+    cur_ev = max(cur_exp, 1) * max(cur_gain, 1)
+    desired_ev = cur_ev * max(min(ratio, 4.0), 0.25)
+
+    # Prefer keeping analogue gain near minimum and modulating exposure first.
+    next_exp = max(min_exp, min(max_exp, int(round(desired_ev / max(min_gain, 1)))))
+    next_gain = max(min_gain, min(max_gain, int(round(desired_ev / max(next_exp, 1)))))
+    return next_exp, next_gain, (next_exp == cur_exp and next_gain == cur_gain)
+
+
+def auto_meter_exposure(
+    topo: Ov13b10Topology,
+    decoder: str,
+    width: int,
+    height: int,
+    stride: int,
+    black_level: int,
+    target_luma: float,
+    dry_run: bool,
+    iterations: int = 3,
+) -> tuple[int, int] | None:
+    """Tune sensor exposure and analogue_gain via bounded single-frame metering."""
+    if dry_run:
+        print(f"DRY-RUN: auto-exposure meter ({iterations}x1 frame target_luma={target_luma})")
+        return None
+
+    ctrls_txt = subprocess.check_output(["v4l2-ctl", "-d", topo.sensor_subdev, "--list-ctrls"], text=True)
+    bounds = parse_ctrl_bounds(ctrls_txt)
+    if "exposure" not in bounds or "analogue_gain" not in bounds:
+        raise RuntimeError("OV13B10 subdev lacks exposure or analogue_gain control for --auto-exposure")
+
+    min_exp, max_exp, cur_exp = bounds["exposure"]
+    min_gain, max_gain, cur_gain = bounds["analogue_gain"]
+    frame_bytes = stride * height
+
+    with tempfile.TemporaryDirectory(prefix="venus-ae-") as tmpdir:
+        meter_raw = os.path.join(tmpdir, "meter.raw")
+        meter_ppm = os.path.join(tmpdir, "meter.ppm")
+        for _ in range(iterations):
+            subprocess.run(
+                [
+                    "v4l2-ctl",
+                    "-d",
+                    topo.video_dev,
+                    "--stream-mmap=4",
+                    "--stream-count=1",
+                    f"--stream-to={meter_raw}",
+                ],
+                check=True,
+            )
+            if os.path.getsize(meter_raw) < frame_bytes:
+                raise RuntimeError("Short raw frame during --auto-exposure metering")
+            dec = subprocess.run(
+                [
+                    decoder,
+                    "--input",
+                    meter_raw,
+                    "--output",
+                    meter_ppm,
+                    "--width",
+                    str(width),
+                    "--height",
+                    str(height),
+                    "--stride",
+                    str(stride),
+                    "--black-level",
+                    str(black_level),
+                    "--stats",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            luma = parse_decode_mean_luma(dec.stderr)
+            next_exp, next_gain, done = compute_ae_step(
+                cur_exp,
+                min_exp,
+                max_exp,
+                cur_gain,
+                min_gain,
+                max_gain,
+                luma,
+                target_luma=target_luma,
+                black_level=black_level,
+            )
+            if done:
+                break
+            cur_exp, cur_gain = next_exp, next_gain
+            subprocess.run(
+                [
+                    "v4l2-ctl",
+                    "-d",
+                    topo.sensor_subdev,
+                    "--set-ctrl",
+                    f"exposure={cur_exp},analogue_gain={cur_gain}",
+                ],
+                check=True,
+            )
+    return cur_exp, cur_gain
+
+
 def do_photo(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
     width, height, stride = configure_pipeline(
         topo,
@@ -287,12 +426,26 @@ def do_photo(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
         args.test_pattern,
     )
     if args.dry_run:
+        if args.auto_exposure:
+            auto_meter_exposure(topo, "", width, height, stride, args.black_level, args.target_luma, True)
         print(
-            f"DRY-RUN: capture {args.settle_frames} {width}x{height} ({PIXFMT}, stride={stride}, rotate={args.rotate}) frames -> {args.out}"
+            f"DRY-RUN: capture {args.settle_frames} {width}x{height} ({PIXFMT}, stride={stride}, rotate={args.rotate}, black_level={args.black_level}) frames -> {args.out}"
         )
         return 0
 
     decoder = resolve_decoder(args.decoder)
+    if args.auto_exposure:
+        ae_exp, ae_gain = auto_meter_exposure(
+            topo,
+            decoder,
+            width,
+            height,
+            stride,
+            args.black_level,
+            args.target_luma,
+            False,
+        ) or (0, 0)
+        print(f"Auto-exposure settled exposure={ae_exp} analogue_gain={ae_gain}")
     frame_bytes = stride * height
     with tempfile.TemporaryDirectory(prefix="venus-cam-") as tmpdir:
         multi_raw = os.path.join(tmpdir, "burst.raw")
@@ -330,6 +483,8 @@ def do_photo(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
                 str(height),
                 "--stride",
                 str(stride),
+                "--black-level",
+                str(args.black_level),
                 "--stats",
             ],
             check=True,
@@ -402,6 +557,8 @@ def do_preview(args: argparse.Namespace, topo: Ov13b10Topology) -> int:
         str(height),
         "--stride",
         str(stride),
+        "--black-level",
+        str(args.black_level),
         "--raw-rgb",
         "--stats",
     ]
@@ -485,6 +642,9 @@ def main() -> int:
     p_photo.add_argument("--raw", help="Optional path to keep raw pgAA Bayer frame")
     p_photo.add_argument("--settle-frames", type=int, default=5)
     p_photo.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=0)
+    p_photo.add_argument("--black-level", type=int, default=64)
+    p_photo.add_argument("--auto-exposure", action="store_true", help="Meter single frames via v4l2-ctl before capture")
+    p_photo.add_argument("--target-luma", type=float, default=320.0, help="Target 10-bit mean luma for --auto-exposure")
     add_sensor_ctrl_args(p_photo)
 
     p_prev = sub.add_parser("preview", help="Run live 2104x1560 viewfinder preview")
@@ -492,6 +652,7 @@ def main() -> int:
     p_prev.add_argument("--wayland", action="store_true", help="Force GStreamer waylandsink even with --frames")
     p_prev.add_argument("--fps", type=int, default=15, help="GStreamer caps framerate numerator")
     p_prev.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=0)
+    p_prev.add_argument("--black-level", type=int, default=64)
     add_sensor_ctrl_args(p_prev)
 
     args = parser.parse_args()
