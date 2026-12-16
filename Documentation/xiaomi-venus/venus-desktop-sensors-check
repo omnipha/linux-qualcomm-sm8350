@@ -112,8 +112,8 @@ def inspect_udev_mount_matrix(root: str = "/") -> dict:
                 s = line.strip()
                 if not s or s.startswith("#") or "ACCEL_MOUNT_MATRIX" not in s:
                     continue
-                m = re.search(r'ACCEL_MOUNT_MATRIX\}?="?([^"]+)"?', s)
-                raw_mat = m.group(1).strip() if m else ""
+                m = re.search(r"ACCEL_MOUNT_MATRIX\}?\s*=\s*(['\"]?)([^'\"]+)\1", s)
+                raw_mat = m.group(2).strip() if m else ""
                 parsed = parse_accel_mount_matrix(raw_mat)
                 matches.append(
                     {
@@ -220,7 +220,13 @@ def probe_wayland_transform(wayland_dir: str) -> str:
     env = os.environ.copy()
     if wayland_dir:
         env["XDG_RUNTIME_DIR"] = wayland_dir
-        env.setdefault("WAYLAND_DISPLAY", "wayland-0")
+        if "WAYLAND_DISPLAY" not in env:
+            sockets = sorted(
+                os.path.basename(p)
+                for p in glob.glob(os.path.join(wayland_dir, "wayland-[0-9]*"))
+                if not p.endswith(".lock")
+            )
+            env["WAYLAND_DISPLAY"] = sockets[0] if sockets else "wayland-0"
     raw = run_cmd(["wlr-randr"], env=env)
     return parse_wlr_randr_transform(raw, "DSI-1")
 
@@ -271,6 +277,9 @@ def collect_status(args: argparse.Namespace) -> dict:
 
     orient_match: bool | None = None
     if not args.skip_cmds:
+        for svc in ("hexagonrpcd", "iio-sensor-proxy", "deck"):
+            if services.get(svc) != "active":
+                gaps.append(f"systemd: {svc} is {services.get(svc, 'unknown')}")
         if sensor_props.get("HasAccelerometer") != "true":
             gaps.append("dbus: SensorProxy HasAccelerometer!=true")
         if sensor_props.get("HasAmbientLight") != "true":
@@ -314,6 +323,7 @@ def main() -> int:
     ap.add_argument("--dconf-file", default="/etc/dconf/db/local.d/00-venus-unlocked")
     ap.add_argument("--runtime-dir", default="/run/user/1000")
     ap.add_argument("--skip-cmds", action="store_true")
+    ap.add_argument("--strict", action="store_true", help="Exit 1 when any gap is detected")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
@@ -332,6 +342,8 @@ def main() -> int:
             print(f"wayland_transform={res['wayland_transform']}")
         for g in res["gaps"]:
             print(f"gap: {g}")
+    if args.strict and res["gaps"]:
+        return 1
     return 0
 
 

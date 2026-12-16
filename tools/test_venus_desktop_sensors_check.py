@@ -113,12 +113,16 @@ class VenusDesktopSensorsCheckTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as root:
             udev_rules = os.path.join(root, "etc", "udev", "rules.d", "81-venus-accel.rules")
+            hwdb_file = os.path.join(root, "etc", "udev", "hwdb.d", "61-venus-sensor.hwdb")
             os.makedirs(os.path.dirname(udev_rules), exist_ok=True)
+            os.makedirs(os.path.dirname(hwdb_file), exist_ok=True)
             with open(udev_rules, "w", encoding="utf-8") as f:
                 f.write('KERNEL=="fastrpc-sdsp*", ENV{ACCEL_MOUNT_MATRIX}="0, 1, 0; -1, 0, 0; 0, 0, 1"\n')
+            with open(hwdb_file, "w", encoding="utf-8") as f:
+                f.write("sensor:modalias:*\n ACCEL_MOUNT_MATRIX=0, -1, 0; 1, 0, 0; 0, 0, 1\n")
             scan = mod.inspect_udev_mount_matrix(root)
-            self.assertEqual(scan["count"], 1)
-            self.assertEqual(scan["entries"][0]["valid"], "yes")
+            self.assertEqual(scan["count"], 2)
+            self.assertEqual([e["valid"] for e in scan["entries"]], ["yes", "yes"])
 
             bad_rules = os.path.join(root, "etc", "udev", "rules.d", "89-bad-accel.rules")
             with open(bad_rules, "w", encoding="utf-8") as f:
@@ -200,6 +204,83 @@ class VenusDesktopSensorsCheckTest(unittest.TestCase):
         self.assertTrue(mod.verify_als_brightness_response(5.0, dark_target, 500.0, bright_target, 2047))
         self.assertFalse(mod.verify_als_brightness_response(500.0, 1200, 100.0, 400, 2047))
         self.assertFalse(mod.verify_als_brightness_response(5.0, 400, 500.0, 2500, 2047))
+
+    def test_mocked_live_probe_wayland_socket_and_strict_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = os.path.join(td, "root")
+            sysroot = os.path.join(td, "sys")
+            runtime_dir = os.path.join(td, "runtime")
+            bin_dir = os.path.join(td, "bin")
+            os.makedirs(runtime_dir, exist_ok=True)
+            os.makedirs(bin_dir, exist_ok=True)
+            with open(os.path.join(runtime_dir, "wayland-1"), "w", encoding="utf-8") as f:
+                f.write("")
+            bl_dir = os.path.join(sysroot, "class", "backlight", "ae94000.dsi.0")
+            os.makedirs(bl_dir, exist_ok=True)
+            with open(os.path.join(bl_dir, "max_brightness"), "w", encoding="utf-8") as f:
+                f.write("2047\n")
+            dconf_file = os.path.join(td, "00-ok")
+            with open(dconf_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "[org/gnome/settings-daemon/plugins/power]\nambient-enabled=true\n"
+                    "[org/gnome/settings-daemon/peripherals/touchscreen]\norientation-lock=false\n"
+                )
+            for tool, script in (
+                ("systemctl", "#!/bin/sh\necho active\n"),
+                ("loginctl", "#!/bin/sh\necho '1 1000 user seat0 wayland'\n"),
+                ("wlr-randr", "#!/bin/sh\necho \"DISPLAY=$WAYLAND_DISPLAY\"\necho 'DSI-1 \"Xiaomi\"'\necho '  Transform: 90'\n"),
+                (
+                    "gdbus",
+                    "#!/bin/sh\ncat <<'DBUS'\n"
+                    "  interface net.hadess.SensorProxy {\n"
+                    "    properties:\n"
+                    "      readonly b HasAccelerometer = true;\n"
+                    "      readonly s AccelerometerOrientation = 'right-up';\n"
+                    "      readonly b HasAmbientLight = true;\n"
+                    "      readonly d LightLevel = 120.0;\n"
+                    "      readonly s LightLevelUnit = 'lux';\n"
+                    "  };\n"
+                    "DBUS\n",
+                ),
+            ):
+                p = os.path.join(bin_dir, tool)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(script)
+                os.chmod(p, 0o755)
+
+            env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"}
+            env["PATH"] = f"{bin_dir}:{os.environ['PATH']}"
+            ok = subprocess.run(
+                [
+                    sys.executable,
+                    CHECK_SCRIPT,
+                    "--sysroot",
+                    sysroot,
+                    "--root",
+                    root,
+                    "--dconf-file",
+                    dconf_file,
+                    "--runtime-dir",
+                    runtime_dir,
+                    "--strict",
+                    "--json",
+                ],
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            rep = json.loads(ok.stdout)
+            self.assertEqual(rep["status"], "READY")
+            self.assertEqual(rep["wayland_transform"], "90")
+            self.assertTrue(rep["orientation_matches_transform"])
+
+            bad = subprocess.run(
+                [sys.executable, CHECK_SCRIPT, "--sysroot", os.path.join(td, "no_sys"), "--root", root, "--dconf-file", dconf_file, "--skip-cmds", "--strict"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(bad.returncode, 1)
 
 
 if __name__ == "__main__":
