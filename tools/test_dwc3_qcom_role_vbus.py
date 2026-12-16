@@ -43,7 +43,10 @@ struct dwc3 {
 struct dwc3_qcom {
 	void *dev;
 	struct dwc3 dwc;
+	enum usb_dr_mode mode;
 	enum usb_role current_role;
+	bool has_role_switch;
+	enum usb_dr_mode dt_default_mode;
 	bool last_vbus_override;
 	int vbus_calls;
 };
@@ -51,6 +54,17 @@ struct dwc3_qcom {
 #define to_dwc3_qcom(d) ((struct dwc3_qcom *)((char *)(d) - __builtin_offsetof(struct dwc3_qcom, dwc)))
 #define dev_dbg(dev, fmt, ...) ((void)(dev))
 #define dev_info(dev, fmt, ...) ((void)(dev))
+
+static inline bool device_property_read_bool(void *dev, const char *name)
+{
+	(void)name;
+	return ((struct dwc3_qcom *)dev)->has_role_switch;
+}
+
+static inline enum usb_dr_mode usb_get_role_switch_default_mode(void *dev)
+{
+	return ((struct dwc3_qcom *)dev)->dt_default_mode;
+}
 
 static int g_resume_err = 0;
 
@@ -101,6 +115,38 @@ static int check_case(enum usb_dr_mode def_mode, enum usb_role init_role,
 			exp_vbus, exp_calls);
 		return 1;
 	}
+	/* Initial OTG + peripheral role-switch default must enable VBUS override at probe. */
+	{
+		struct dwc3_qcom qcom;
+
+		memset(&qcom, 0, sizeof(qcom));
+		qcom.dev = &qcom;
+		qcom.mode = USB_DR_MODE_OTG;
+		qcom.has_role_switch = true;
+		qcom.dt_default_mode = USB_DR_MODE_PERIPHERAL;
+		dwc3_qcom_init_role(&qcom);
+		if (qcom.current_role != USB_ROLE_DEVICE || !qcom.last_vbus_override || qcom.vbus_calls != 1) {
+			fprintf(stderr, "FAIL OTG peripheral init_role role=%d vbus=%d calls=%d\n",
+				qcom.current_role, qcom.last_vbus_override, qcom.vbus_calls);
+			return 1;
+		}
+	}
+	/* Initial OTG + host role-switch default stays host without VBUS override. */
+	{
+		struct dwc3_qcom qcom;
+
+		memset(&qcom, 0, sizeof(qcom));
+		qcom.dev = &qcom;
+		qcom.mode = USB_DR_MODE_OTG;
+		qcom.has_role_switch = true;
+		qcom.dt_default_mode = USB_DR_MODE_HOST;
+		dwc3_qcom_init_role(&qcom);
+		if (qcom.current_role != USB_ROLE_HOST || qcom.last_vbus_override || qcom.vbus_calls != 0) {
+			fprintf(stderr, "FAIL OTG host init_role role=%d vbus=%d calls=%d\n",
+				qcom.current_role, qcom.last_vbus_override, qcom.vbus_calls);
+			return 1;
+		}
+	}
 	return 0;
 }
 
@@ -142,6 +188,38 @@ int main(void)
 			return 1;
 		}
 	}
+	/* Initial OTG + peripheral role-switch default must enable VBUS override at probe. */
+	{
+		struct dwc3_qcom qcom;
+
+		memset(&qcom, 0, sizeof(qcom));
+		qcom.dev = &qcom;
+		qcom.mode = USB_DR_MODE_OTG;
+		qcom.has_role_switch = true;
+		qcom.dt_default_mode = USB_DR_MODE_PERIPHERAL;
+		dwc3_qcom_init_role(&qcom);
+		if (qcom.current_role != USB_ROLE_DEVICE || !qcom.last_vbus_override || qcom.vbus_calls != 1) {
+			fprintf(stderr, "FAIL OTG peripheral init_role role=%d vbus=%d calls=%d\n",
+				qcom.current_role, qcom.last_vbus_override, qcom.vbus_calls);
+			return 1;
+		}
+	}
+	/* Initial OTG + host role-switch default stays host without VBUS override. */
+	{
+		struct dwc3_qcom qcom;
+
+		memset(&qcom, 0, sizeof(qcom));
+		qcom.dev = &qcom;
+		qcom.mode = USB_DR_MODE_OTG;
+		qcom.has_role_switch = true;
+		qcom.dt_default_mode = USB_DR_MODE_HOST;
+		dwc3_qcom_init_role(&qcom);
+		if (qcom.current_role != USB_ROLE_HOST || qcom.last_vbus_override || qcom.vbus_calls != 0) {
+			fprintf(stderr, "FAIL OTG host init_role role=%d vbus=%d calls=%d\n",
+				qcom.current_role, qcom.last_vbus_override, qcom.vbus_calls);
+			return 1;
+		}
+	}
 	return 0;
 }
 """
@@ -175,6 +253,9 @@ class Dwc3QcomRoleVbusTest(unittest.TestCase):
         with open(DWC3_QCOM_SRC, encoding="utf-8") as f:
             src = f.read()
 
+        init_src = extract_c_function(
+            src, r"^static void dwc3_qcom_init_role\([^\)]*\)\s*\{"
+        )
         helper_src = extract_c_function(
             src, r"^static bool dwc3_qcom_target_needs_vbus_override\([^\)]*\)\s*\{"
         )
@@ -182,7 +263,7 @@ class Dwc3QcomRoleVbusTest(unittest.TestCase):
             src, r"^static void dwc3_qcom_set_role_notifier\([^\)]*\)\s*\{"
         )
 
-        c_program = "\n".join([HARNESS_HEADER, helper_src, notifier_src, HARNESS_MAIN])
+        c_program = "\n".join([HARNESS_HEADER, init_src, helper_src, notifier_src, HARNESS_MAIN])
         with tempfile.TemporaryDirectory() as tmpdir:
             c_path = os.path.join(tmpdir, "test_dwc3_role.c")
             bin_path = os.path.join(tmpdir, "test_dwc3_role")
@@ -294,6 +375,50 @@ class Dwc3QcomRoleVbusTest(unittest.TestCase):
         self.assertIn("venus-adsp-usb-recover: start", rec_text)
         self.assertIn("venus-adsp-usb-recover: done", rec_text)
         subprocess.run(["sh", "-n", rec_sh], check=True)
+
+        with tempfile.TemporaryDirectory() as td:
+            sysroot = os.path.join(td, "root")
+            bin_dir = os.path.join(td, "bin")
+            ip_log = os.path.join(td, "ip.log")
+            drv_dir = os.path.join(sysroot, "sys", "bus", "platform", "drivers", "dwc3")
+            udc_dir = os.path.join(sysroot, "sys", "class", "udc", "a600000.usb")
+            fn_dir = os.path.join(sysroot, "sys", "kernel", "config", "usb_gadget", "venus", "functions", "rndis.usb0")
+            net_dir = os.path.join(sysroot, "sys", "class", "net", "usb0")
+            os.makedirs(drv_dir, exist_ok=True)
+            os.makedirs(udc_dir, exist_ok=True)
+            os.makedirs(fn_dir, exist_ok=True)
+            os.makedirs(net_dir, exist_ok=True)
+            os.makedirs(bin_dir, exist_ok=True)
+            with open(os.path.join(udc_dir, "state"), "w", encoding="utf-8") as f:
+                f.write("configured\n")
+            with open(os.path.join(sysroot, "sys", "kernel", "config", "usb_gadget", "venus", "UDC"), "w", encoding="utf-8") as f:
+                f.write("")
+            with open(os.path.join(fn_dir, "ifname"), "w", encoding="utf-8") as f:
+                f.write("usb0\n")
+            with open(os.path.join(drv_dir, "unbind"), "w", encoding="utf-8") as f:
+                f.write("")
+            with open(os.path.join(drv_dir, "bind"), "w", encoding="utf-8") as f:
+                f.write("")
+            ip_shim = os.path.join(bin_dir, "ip")
+            with open(ip_shim, "w", encoding="utf-8") as f:
+                f.write(f"#!/bin/sh\necho \"$*\" >> {ip_log!r}\nexit 0\n")
+            os.chmod(ip_shim, 0o755)
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "VENUS_SYSROOT": sysroot,
+                "VENUS_REBIND_SLEEP_S": "0",
+            }
+            proc = subprocess.run(["sh", rec_sh, "--now"], env=env, check=True, capture_output=True, text=True)
+            self.assertIn("a600000.usb state=configured", proc.stdout)
+            with open(os.path.join(drv_dir, "bind"), encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "a600000.usb")
+            with open(os.path.join(sysroot, "sys", "kernel", "config", "usb_gadget", "venus", "UDC"), encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "a600000.usb")
+            with open(ip_log, encoding="utf-8") as f:
+                ip_cmds = f.read()
+            self.assertIn("addr replace 172.16.42.1/24 dev usb0", ip_cmds)
+            self.assertIn("link set usb0 up", ip_cmds)
 
 
 if __name__ == "__main__":
