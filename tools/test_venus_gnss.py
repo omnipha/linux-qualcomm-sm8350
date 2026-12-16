@@ -75,6 +75,15 @@ class VenusGnssPrepTests(unittest.TestCase):
         self.assertIn("--loc-set-operation-mode=standalone", txt)
         self.assertIn("--loc-set-nmea-types=all", txt)
 
+    def test_measure_doc_and_probe_scrub_options(self) -> None:
+        measure = (DOC_DIR / "MEASURE.md").read_text(encoding="utf-8")
+        self.assertIn("/usr/local/bin/venus-gnss-probe --duration 90 --inject-utc", measure)
+        self.assertIn("/var/run/gnss-share.sock", measure)
+        self.assertIn("mmcli -m 0 --location-get", measure)
+        src = PROBE_SRC.read_text(encoding="utf-8")
+        self.assertIn("redact_nmea_coords", src)
+        self.assertIn("--raw-nmea", src)
+
 
 if __name__ == "__main__":
     unittest.main()
