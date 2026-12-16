@@ -134,6 +134,52 @@ def build_pipeline_commands(
     ]
 
 
+def build_preview_command(
+    video_dev: str = "/dev/video1",
+    mode: str = "2592x1940",
+    num_buffers: int = 30,
+) -> list[str]:
+    """Return a non-blocking GStreamer preview command for raw SGRBG10 capture."""
+    if mode not in SUPPORTED_MODES:
+        raise ValueError(f"Unsupported mode {mode!r}; expected one of {sorted(SUPPORTED_MODES)}")
+    w_s, h_s = mode.split("x", 1)
+    return [
+        "gst-launch-1.0",
+        "-e",
+        "v4l2src",
+        f"device={video_dev}",
+        f"num-buffers={num_buffers}",
+        "!",
+        f"video/x-bayer,format=grbg,width={w_s},height={h_s}",
+        "!",
+        "bayer2rgb",
+        "!",
+        "videoconvert",
+        "!",
+        "waylandsink",
+    ]
+
+
+def execute_pipeline(cmds: list[list[str]], out_raw: str) -> int:
+    """Execute media-ctl/v4l2-ctl commands and return captured byte count."""
+    for tool_name in ("media-ctl", "v4l2-ctl"):
+        if not shutil.which(tool_name):
+            raise RuntimeError(f"Required tool {tool_name!r} not found in PATH")
+    if os.path.exists(out_raw):
+        os.remove(out_raw)
+    for cmd in cmds:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()
+            raise RuntimeError(f"Command {' '.join(cmd)} failed ({proc.returncode}): {detail}")
+    if not os.path.isfile(out_raw):
+        raise RuntimeError(f"Capture completed without creating {out_raw}")
+    size = os.path.getsize(out_raw)
+    if size <= 0:
+        raise RuntimeError(f"Captured raw output {out_raw} is empty ({size} bytes)")
+    return size
+
+
 def run_audit(sys_root: str = "/sys", media_text: str | None = None, media_dev: str = DEFAULT_MEDIA_DEV) -> AuditResult:
     regs, missing = scan_regulators(sys_root)
     adapters = scan_i2c_adapters(sys_root)
@@ -153,8 +199,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sys-root", default="/sys", help="Sysfs root (for testing/audit)")
     ap.add_argument("--media-dev", default=DEFAULT_MEDIA_DEV, help="CAMSS media device path")
     ap.add_argument("--sensor-entity", default="s5k3t2 4-0010", help="Expected S5K3T2 subdev entity name")
+    ap.add_argument("--csid", default=None, help="Override CSID entity name")
+    ap.add_argument("--vfe", default=None, help="Override VFE entity name")
+    ap.add_argument("--video-dev", default=None, help="Override V4L2 capture node")
     ap.add_argument("--mode", default="2592x1940", choices=sorted(SUPPORTED_MODES), help="Capture mode resolution")
-    ap.add_argument("--dry-run", action="store_true", help="Print planned media-ctl/v4l2-ctl capture commands")
+    ap.add_argument("--frames", type=int, default=5, help="Number of raw frames to capture")
+    ap.add_argument("--raw-out", default="/tmp/s5k3t2.raw", help="Raw capture output file path")
+    ap.add_argument("--dry-run", action="store_true", help="Print planned media-ctl/v4l2-ctl/GStreamer commands")
+    ap.add_argument("--execute", action="store_true", help="Run media-ctl/v4l2-ctl pipeline on device")
     args = ap.parse_args(argv)
 
     res = run_audit(sys_root=args.sys_root, media_dev=args.media_dev)
@@ -165,18 +217,38 @@ def main(argv: list[str] | None = None) -> int:
         f"csid={res.csid_entity} vfe={res.vfe_entity} video={res.vfe_video_node}"
     )
 
+    video_dev = args.video_dev or res.vfe_video_node or "/dev/video1"
+    cmds = build_pipeline_commands(
+        media_dev=args.media_dev,
+        sensor_entity=res.sensor_entity or args.sensor_entity,
+        csiphy=res.csiphy5_entity or "msm_csiphy5",
+        csid=args.csid or res.csid_entity or "msm_csid1",
+        vfe=args.vfe or res.vfe_entity or "msm_vfe1_rdi0",
+        video_dev=video_dev,
+        mode=args.mode,
+        out_raw=args.raw_out,
+        frame_count=args.frames,
+    )
+    preview_cmd = build_preview_command(video_dev=video_dev, mode=args.mode)
+
     if args.dry_run:
-        cmds = build_pipeline_commands(
-            media_dev=args.media_dev,
-            sensor_entity=res.sensor_entity or args.sensor_entity,
-            csiphy=res.csiphy5_entity or "msm_csiphy5",
-            csid=res.csid_entity or "msm_csid1",
-            vfe=res.vfe_entity or "msm_vfe1_rdi0",
-            video_dev=res.vfe_video_node or "/dev/video1",
-            mode=args.mode,
-        )
         for cmd in cmds:
             print("CMD:", " ".join(cmd))
+        print("PREVIEW_CMD:", " ".join(preview_cmd))
+
+    if args.execute:
+        if res.missing_regulators:
+            print(f"ERROR: missing expected regulators: {res.missing_regulators}", file=sys.stderr)
+            return 1
+        if not res.sensor_entity or not res.csiphy5_entity:
+            print("ERROR: S5K3T2/CSIPHY5 media topology not detected; cannot execute", file=sys.stderr)
+            return 1
+        try:
+            captured = execute_pipeline(cmds, args.raw_out)
+        except RuntimeError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        print(f"CAPTURE_OK bytes={captured} path={args.raw_out}")
     return 0
 
 
