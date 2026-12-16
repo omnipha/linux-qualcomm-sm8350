@@ -35,7 +35,17 @@ class VenusFpProbeTest(unittest.TestCase):
                 text=True,
                 check=True,
             )
-            self.assertIn("venus-fp-probe self-test OK", host_res.stdout)
+            self.assertIn("open_session+listener verified", host_res.stdout)
+
+            inspect_res = subprocess.run(
+                [host_bin, "--inspect"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=True,
+            )
+            for token in ("mod goodix_fp_spi", "mod qcom_qseecom", "/lib/firmware/gfenu.mdt", "fprintd daemon"):
+                self.assertIn(token, inspect_res.stdout)
 
             cc = shutil.which("aarch64-linux-gnu-gcc")
             qemu = shutil.which("qemu-aarch64")
@@ -51,7 +61,7 @@ class VenusFpProbeTest(unittest.TestCase):
                     text=True,
                     check=True,
                 )
-                self.assertIn("venus-fp-probe self-test OK", res.stdout)
+                self.assertIn("open_session+listener verified", res.stdout)
 
     def test_kernel_defconfig_and_dts_contract(self) -> None:
         defconfig = _read("arch/arm64/configs/omnipha_sm8350_defconfig")

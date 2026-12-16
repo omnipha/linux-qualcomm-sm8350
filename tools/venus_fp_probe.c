@@ -104,6 +104,29 @@ static size_t build_qseecom_open_session_buf(uint8_t *buf, size_t cap,
 	return need;
 }
 
+static size_t build_qseecom_listener_buf(uint8_t *buf, size_t cap,
+					 uint32_t listener_id, uint32_t shm_id,
+					 size_t shm_size)
+{
+	size_t need = sizeof(struct tee_ioctl_open_session_arg) +
+		      2U * sizeof(struct tee_ioctl_param);
+
+	if (cap < need)
+		return 0;
+	memset(buf, 0, need);
+	struct tee_ioctl_open_session_arg *arg =
+		(struct tee_ioctl_open_session_arg *)buf;
+	arg->clnt_login = TEE_IOCTL_LOGIN_PUBLIC;
+	arg->num_params = 2;
+	arg->params[0].attr = TEE_IOCTL_PARAM_ATTR_TYPE_VALUE_INPUT;
+	arg->params[0].a = (uint64_t)listener_id;
+	arg->params[1].attr = TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INOUT;
+	arg->params[1].a = 0;
+	arg->params[1].b = (uint64_t)shm_size;
+	arg->params[1].c = (uint64_t)shm_id;
+	return need;
+}
+
 static void find_goodix_input_event(char *out, size_t cap)
 {
 	DIR *d = opendir("/sys/class/input");
@@ -135,6 +158,10 @@ static int run_inspect(void)
 	find_goodix_input_event(ev_name, sizeof(ev_name));
 	printf("sysfs firmware_name : %s (%s)\n",
 	       have_fw_sysfs ? fw_name : "<missing>", FP_FW_SYSFS);
+	printf("mod goodix_fp_spi   : %s\n",
+	       access("/sys/module/goodix_fp_spi", F_OK) == 0 ? "loaded" : "not-loaded");
+	printf("mod qcom_qseecom    : %s\n",
+	       access("/sys/module/qcom_qseecom", F_OK) == 0 ? "loaded" : "not-loaded");
 	printf("/dev/goodix_fp      : %s\n",
 	       access("/dev/goodix_fp", F_OK) == 0 ? "present" : "missing");
 	printf("/dev/tee0           : %s\n",
@@ -147,10 +174,18 @@ static int run_inspect(void)
 	       access("/lib/firmware/goodixfp.mdt", F_OK) == 0 ? "present" : "missing");
 	printf("/lib/firmware/goodixfp.b00 : %s\n",
 	       access("/lib/firmware/goodixfp.b00", F_OK) == 0 ? "present" : "missing");
+	printf("/lib/firmware/goodixfp.b01 : %s\n",
+	       access("/lib/firmware/goodixfp.b01", F_OK) == 0 ? "present" : "missing");
 	printf("/lib/firmware/goodixfp.mbn : %s\n",
 	       access("/lib/firmware/goodixfp.mbn", F_OK) == 0 ? "present" : "missing");
+	printf("/lib/firmware/gfenu.mdt    : %s\n",
+	       access("/lib/firmware/gfenu.mdt", F_OK) == 0 ? "present" : "missing");
+	printf("/lib/firmware/gfenu.mbn    : %s\n",
+	       access("/lib/firmware/gfenu.mbn", F_OK) == 0 ? "present" : "missing");
 	printf("fprintd-list        : %s\n",
 	       access("/usr/bin/fprintd-list", X_OK) == 0 ? "installed" : "missing");
+	printf("fprintd daemon      : %s\n",
+	       access("/usr/libexec/fprintd", X_OK) == 0 ? "installed" : "missing");
 	return 0;
 }
 
@@ -300,8 +335,9 @@ static int run_probe_tee(const char *tee_dev, const char *app_name)
 
 	int rc = 0;
 	if (ioctl(fd, TEE_IOC_OPEN_SESSION, &bd) < 0) {
-		printf("TEE_IOC_OPEN_SESSION('%s') failed: errno=%d (%s)\n",
-		       app_name, errno, strerror(errno));
+		printf("TEE_IOC_OPEN_SESSION('%s') failed: errno=%d (%s)%s\n",
+		       app_name, errno, strerror(errno),
+		       errno == ENOENT ? " [stage .mdt+.b* or .mbn under /lib/firmware/]" : "");
 		rc = 1;
 	} else {
 		struct tee_ioctl_open_session_arg *arg =
@@ -351,13 +387,31 @@ static int run_self_test(void)
 		return 1;
 	}
 
+	uint8_t lst_buf[sizeof(struct tee_ioctl_open_session_arg) +
+			2U * sizeof(struct tee_ioctl_param)];
+	size_t lst_len = build_qseecom_listener_buf(lst_buf, sizeof(lst_buf), 2U, 9U, 8192U);
+	const struct tee_ioctl_open_session_arg *larg =
+		(const struct tee_ioctl_open_session_arg *)lst_buf;
+
+	if (lst_len != sizeof(lst_buf) ||
+	    memcmp(larg->uuid, zero_uuid, TEE_IOCTL_UUID_LEN) != 0 ||
+	    larg->num_params != 2 ||
+	    larg->params[0].attr != TEE_IOCTL_PARAM_ATTR_TYPE_VALUE_INPUT ||
+	    larg->params[0].a != 2U ||
+	    larg->params[1].attr != TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INOUT ||
+	    larg->params[1].b != 8192U ||
+	    larg->params[1].c != 9U) {
+		fprintf(stderr, "self-test: QSEECOM listener registration marshaling invalid\n");
+		return 1;
+	}
+
 	if (_IOC_TYPE(GF_IOC_INIT) != GF_IOC_MAGIC || _IOC_NR(GF_IOC_INIT) != 0 ||
 	    _IOC_NR(GF_IOC_ENABLE_POWER) != 7 || _IOC_NR(GF_IOC_RESET) != 2) {
 		fprintf(stderr, "self-test: Goodix ioctl encoding mismatch\n");
 		return 1;
 	}
 
-	puts("venus-fp-probe self-test OK (Goodix ioctl/Netlink + QSEECOM open_session verified)");
+	puts("venus-fp-probe self-test OK (Goodix ioctl/Netlink + QSEECOM open_session+listener verified)");
 	return 0;
 }
 
