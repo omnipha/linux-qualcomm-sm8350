@@ -6,10 +6,13 @@ import os
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+import venus_modem_check as vmc  # noqa: E402
 DEFCONFIG = os.path.join(REPO_ROOT, "arch", "arm64", "configs", "omnipha_sm8350_defconfig")
 DTS_FILE = os.path.join(REPO_ROOT, "arch", "arm64", "boot", "dts", "qcom", "sm8350-xiaomi-venus.dts")
 REMOTEPROC_INIT = os.path.join(REPO_ROOT, "Documentation", "xiaomi-venus", "venus-remoteproc-init")
@@ -99,6 +102,64 @@ class VenusModemPrepTest(unittest.TestCase):
             for mod in ("qcom_rmtfs_mem", "qrtr_smd", "qrtr_tun", "ipa", "rmnet", "qcom_q6v5_mss"):
                 self.assertIn(f"modprobe {mod}", calls)
             self.assertLess(calls.index("modprobe rmnet"), calls.index("modprobe qcom_q6v5_mss"))
+
+    def test_modem_check_redaction_qrtr_uim_mm_and_qmap(self) -> None:
+        raw_mm = (
+            "  ----------------------------------\n"
+            "  Hardware | manufacturer: QUALCOMM INCORPORATED\n"
+            "           | equipment id: 861234567890123\n"
+            "  Status   |        state: failed\n"
+            "           | failed reason: sim-missing\n"
+            "           |  power state: off\n"
+            "  System   | primary port: qrtr0\n"
+            "           |        ports: qrtr0 (qmi), rmnet_ipa0 (net)\n"
+        )
+        scrubbed = vmc.redact_modem_identifiers(raw_mm)
+        self.assertNotIn("861234567890123", scrubbed)
+        self.assertIn("equipment id: <REDACTED>", scrubbed)
+
+        qrtr_sample = (
+            "1 1 0 3 10\n"
+            "2 1 0 3 11\n"
+            "3 1 0 3 12\n"
+            "11 1 0 3 13\n"
+            "16 2 0 3 14\n"
+            "49 1 0 3 15\n"
+        )
+        uim_no_sim = (
+            "Slot [1]:\n"
+            "\tCard state: 'error: no-atr-received (3)'\n"
+            "\tUPIN state: 'not-initialized'\n"
+            "Slot [2]: (active)\n"
+            "\tCard state: 'error: no-atr-received (3)'\n"
+            "\tUPIN state: 'not-initialized'\n"
+        )
+        ip_sample = "lo UNKNOWN\nrmnet_ipa0 UP\n"
+        rep_nosim = vmc.evaluate_modem_readiness(
+            {"adsp": "running", "modem": "running"},
+            qrtr_sample,
+            uim_no_sim,
+            raw_mm,
+            ip_sample,
+            rmnet_loaded=True,
+        )
+        self.assertTrue(rep_nosim["transport_ready"])
+        self.assertEqual(rep_nosim["status"], "TRANSPORT_READY_BLOCKED_ON_SIM (NO_SIM_BOTH_SLOTS)")
+        self.assertEqual(rep_nosim["uim"]["active_slot"], 2)
+
+        uim_pin = "Slot [1]: (active)\n\tCard state: 'present'\n\tUPIN state: 'enabled-not-verified'\n"
+        self.assertEqual(vmc.parse_uim_card_status(uim_pin)["sim_state"], "SIM_PIN_REQUIRED")
+        uim_ok = "Slot [1]: (active)\n\tCard state: 'present'\n\tUPIN state: 'verified'\n"
+        self.assertEqual(vmc.parse_uim_card_status(uim_ok)["sim_state"], "SIM_PRESENT_READY")
+
+        cmds = vmc.qmap_mux_probe_commands()
+        self.assertEqual(cmds[0], ["ip", "link", "add", "link", "rmnet_ipa0", "name", "rmnet_data0", "type", "rmnet", "mux_id", "1"])
+        self.assertEqual(cmds[-1], ["ip", "link", "del", "dev", "rmnet_data0"])
+
+        rep_gap = vmc.evaluate_modem_readiness({"modem": "offline"}, "", "", "", "rmnet_ipa0 DOWN\n", rmnet_loaded=False)
+        self.assertFalse(rep_gap["transport_ready"])
+        self.assertEqual(rep_gap["status"], "TRANSPORT_GAPS")
+        self.assertGreaterEqual(len(rep_gap["transport_gaps"]), 4)
 
 
 if __name__ == "__main__":
