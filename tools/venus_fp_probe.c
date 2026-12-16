@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <limits.h>
 #include <linux/netlink.h>
 #include <linux/tee.h>
 #include <poll.h>
@@ -197,9 +198,20 @@ static int run_probe_dev(int wait_irq_ms)
 		return 1;
 	}
 
+	/*
+	 * goodix_fp_spi.c rejects every ioctl except GF_IOC_ENABLE_POWER and
+	 * GF_IOC_DISABLE_POWER with -ENODEV while device_available is false.
+	 */
+	if (ioctl(fd, GF_IOC_ENABLE_POWER) < 0) {
+		perror("ioctl(GF_IOC_ENABLE_POWER)");
+		close(fd);
+		return 1;
+	}
+
 	uint8_t nl_proto = 0;
 	if (ioctl(fd, GF_IOC_INIT, &nl_proto) < 0) {
 		perror("ioctl(GF_IOC_INIT)");
+		ioctl(fd, GF_IOC_DISABLE_POWER);
 		close(fd);
 		return 1;
 	}
@@ -209,6 +221,7 @@ static int run_probe_dev(int wait_irq_ms)
 	int nlsock = socket(AF_NETLINK, SOCK_RAW, nl_proto);
 	if (nlsock < 0) {
 		perror("socket(AF_NETLINK)");
+		ioctl(fd, GF_IOC_DISABLE_POWER);
 		close(fd);
 		return 1;
 	}
@@ -220,6 +233,7 @@ static int run_probe_dev(int wait_irq_ms)
 	if (bind(nlsock, (struct sockaddr *)&src, sizeof(src)) < 0) {
 		perror("bind(AF_NETLINK)");
 		close(nlsock);
+		ioctl(fd, GF_IOC_DISABLE_POWER);
 		close(fd);
 		return 1;
 	}
@@ -227,30 +241,24 @@ static int run_probe_dev(int wait_irq_ms)
 	uint8_t reg_pkt[64];
 	size_t reg_len = build_nl_reg_msg(reg_pkt, sizeof(reg_pkt), (uint32_t)getpid());
 	struct sockaddr_nl dst = { .nl_family = AF_NETLINK, .nl_pid = 0 };
+	int rc = 0;
 	if (sendto(nlsock, reg_pkt, reg_len, 0, (struct sockaddr *)&dst, sizeof(dst)) < 0) {
 		perror("sendto(AF_NETLINK register)");
-		close(nlsock);
-		close(fd);
-		return 1;
-	}
-
-	int rc = 0;
-	if (ioctl(fd, GF_IOC_ENABLE_POWER) < 0) {
-		perror("ioctl(GF_IOC_ENABLE_POWER)");
 		rc = 1;
 		goto out_nl;
 	}
+
 	if (ioctl(fd, GF_IOC_RESET) < 0) {
 		perror("ioctl(GF_IOC_RESET)");
 		rc = 1;
-		goto out_power;
+		goto out_nl;
 	}
 	if (ioctl(fd, GF_IOC_ENABLE_IRQ) < 0) {
 		perror("ioctl(GF_IOC_ENABLE_IRQ)");
 		rc = 1;
-		goto out_power;
+		goto out_nl;
 	}
-	printf("GF_IOC_ENABLE_POWER + GF_IOC_RESET + GF_IOC_ENABLE_IRQ: OK\n");
+	printf("GF_IOC_ENABLE_POWER + GF_IOC_INIT + GF_IOC_RESET + GF_IOC_ENABLE_IRQ: OK\n");
 
 	if (wait_irq_ms > 0) {
 		struct pollfd pfd = { .fd = nlsock, .events = POLLIN };
@@ -273,9 +281,8 @@ static int run_probe_dev(int wait_irq_ms)
 	}
 
 	ioctl(fd, GF_IOC_DISABLE_IRQ);
-out_power:
-	ioctl(fd, GF_IOC_DISABLE_POWER);
 out_nl:
+	ioctl(fd, GF_IOC_DISABLE_POWER);
 	close(nlsock);
 	close(fd);
 	return rc;
@@ -415,6 +422,21 @@ static int run_self_test(void)
 	return 0;
 }
 
+static bool parse_nonneg_int(const char *s, int *out)
+{
+	char *end = NULL;
+	long val;
+
+	if (!s || !*s || s[0] == '-')
+		return false;
+	errno = 0;
+	val = strtol(s, &end, 10);
+	if (errno != 0 || end == s || *end != '\0' || val < 0 || val > INT_MAX)
+		return false;
+	*out = (int)val;
+	return true;
+}
+
 static void usage(const char *prog)
 {
 	fprintf(stderr,
@@ -457,9 +479,8 @@ int main(int argc, char **argv)
 		case 'i': do_inspect = true; break;
 		case 'd': do_dev = true; do_inspect = false; break;
 		case 'w':
-			wait_irq_ms = atoi(optarg);
-			if (wait_irq_ms < 0) {
-				fprintf(stderr, "--wait-irq-ms must be >= 0\n");
+			if (!parse_nonneg_int(optarg, &wait_irq_ms)) {
+				fprintf(stderr, "Invalid --wait-irq-ms: %s\n", optarg);
 				return 2;
 			}
 			break;

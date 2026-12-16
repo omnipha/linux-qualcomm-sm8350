@@ -47,6 +47,16 @@ class VenusFpProbeTest(unittest.TestCase):
             for token in ("mod goodix_fp_spi", "mod qcom_qseecom", "/lib/firmware/gfenu.mdt", "fprintd daemon"):
                 self.assertIn(token, inspect_res.stdout)
 
+            for bad_args in (["--wait-irq-ms", "abc"], ["--wait-irq-ms", "-1"]):
+                bad_res = subprocess.run([host_bin, *bad_args], capture_output=True, text=True)
+                self.assertEqual(bad_res.returncode, 2, bad_args)
+
+            fp_src = _read("tools/venus_fp_probe.c")
+            self.assertLess(
+                fp_src.index("ioctl(fd, GF_IOC_ENABLE_POWER)"),
+                fp_src.index("ioctl(fd, GF_IOC_INIT, &nl_proto)"),
+            )
+
             cc = shutil.which("aarch64-linux-gnu-gcc")
             qemu = shutil.which("qemu-aarch64")
             if cc and qemu:
@@ -81,7 +91,7 @@ class VenusFpProbeTest(unittest.TestCase):
         sync_text = _read("Documentation/xiaomi-venus/venus-rootfs-sync")
         self.assertIn("venus_fp_probe.c", sync_text)
         self.assertIn("/usr/local/bin/venus-fp-probe", sync_text)
-        self.assertIn("goodixfp.*", sync_text)
+        self.assertIn("for ta in goodixfp gfenu;", sync_text)
 
         rootfs_sh = _read("Documentation/xiaomi-venus/build-venus-rootfs.sh")
         self.assertIn("venus_fp_probe.c", rootfs_sh)
