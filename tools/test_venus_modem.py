@@ -108,14 +108,17 @@ class VenusModemPrepTest(unittest.TestCase):
             "  ----------------------------------\n"
             "  Hardware | manufacturer: QUALCOMM INCORPORATED\n"
             "           | equipment id: 861234567890123\n"
-            "  Status   |        state: failed\n"
-            "           | failed reason: sim-missing\n"
+            "  Status   |        state: \x1b[31mfailed\x1b[0m\n"
+            "           | failed reason: \x1b[31msim-missing\x1b[0m\n"
             "           |  power state: off\n"
             "  System   | primary port: qrtr0\n"
             "           |        ports: qrtr0 (qmi), rmnet_ipa0 (net)\n"
+            "  SIM      | sim slot paths: slot 1: none\n"
+            "           |                 slot 2: none (active)\n"
         )
         scrubbed = vmc.redact_modem_identifiers(raw_mm)
         self.assertNotIn("861234567890123", scrubbed)
+        self.assertNotIn("\x1b", scrubbed)
         self.assertIn("equipment id: <REDACTED>", scrubbed)
 
         qrtr_sample = (
@@ -130,7 +133,7 @@ class VenusModemPrepTest(unittest.TestCase):
             "Slot [1]:\n"
             "\tCard state: 'error: no-atr-received (3)'\n"
             "\tUPIN state: 'not-initialized'\n"
-            "Slot [2]: (active)\n"
+            "Slot [2]:\n"
             "\tCard state: 'error: no-atr-received (3)'\n"
             "\tUPIN state: 'not-initialized'\n"
         )
@@ -146,6 +149,9 @@ class VenusModemPrepTest(unittest.TestCase):
         self.assertTrue(rep_nosim["transport_ready"])
         self.assertEqual(rep_nosim["status"], "TRANSPORT_READY_BLOCKED_ON_SIM (NO_SIM_BOTH_SLOTS)")
         self.assertEqual(rep_nosim["uim"]["active_slot"], 2)
+        self.assertTrue(rep_nosim["uim"]["slots"][2]["active"])
+        self.assertEqual(rep_nosim["modemmanager"]["state"], "failed")
+        self.assertEqual(rep_nosim["modemmanager"]["failed_reason"], "sim-missing")
 
         uim_pin = "Slot [1]: (active)\n\tCard state: 'present'\n\tUPIN state: 'enabled-not-verified'\n"
         self.assertEqual(vmc.parse_uim_card_status(uim_pin)["sim_state"], "SIM_PIN_REQUIRED")

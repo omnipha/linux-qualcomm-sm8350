@@ -27,11 +27,12 @@ def run_cmd(cmd: list[str]) -> str:
 
 
 def redact_modem_identifiers(text: str) -> str:
-    """Scrub IMEI/Equipment ID, IMSI, ICCID, MDN/MSISDN, and MACs from command output."""
+    """Strip ANSI color escapes and scrub IMEI/Equipment ID, IMSI, ICCID, MDN/MSISDN, and MACs."""
+    scrubbed = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
     scrubbed = re.sub(
-        r"(?im)^(\s*(?:\|\s*)?(?:equipment id|imei|imeisv|imsi|iccid|mdn|min|msisdn|own numbers?)\s*:\s*)(.+)$",
+        r"(?im)^(\s*(?:[^|\n]*\|\s*)?(?:equipment id|imei|imeisv|imsi|iccid|mdn|min|msisdn|own numbers?)\s*:\s*)(.+)$",
         r"\1<REDACTED>",
-        text,
+        scrubbed,
     )
     scrubbed = re.sub(r"\b([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b", "<MAC>", scrubbed)
     scrubbed = re.sub(r"\b\d{14,22}\b", "<NUM_ID>", scrubbed)
@@ -112,11 +113,13 @@ def parse_uim_card_status(raw: str) -> dict:
 def parse_mmcli_status(raw: str) -> dict:
     """Parse redacted `mmcli -m <idx>` output for transport/SIM/registration status."""
     scrubbed = redact_modem_identifiers(raw)
-    m_state = re.search(r"^\s*(?:\|\s*)?state:\s*(.+)$", scrubbed, re.M)
-    m_reason = re.search(r"^\s*(?:\|\s*)?failed reason:\s*(.+)$", scrubbed, re.M)
-    m_power = re.search(r"^\s*(?:\|\s*)?power state:\s*(.+)$", scrubbed, re.M)
-    m_primary = re.search(r"^\s*(?:\|\s*)?primary port:\s*(.+)$", scrubbed, re.M)
-    m_ports = re.search(r"^\s*(?:\|\s*)?ports:\s*(.+)$", scrubbed, re.M)
+    field = r"^\s*(?:[^|\n]*\|\s*)?"
+    m_state = re.search(rf"(?im){field}state:\s*(.+)$", scrubbed)
+    m_reason = re.search(rf"(?im){field}failed reason:\s*(.+)$", scrubbed)
+    m_power = re.search(rf"(?im){field}power state:\s*(.+)$", scrubbed)
+    m_primary = re.search(rf"(?im){field}primary port:\s*(.+)$", scrubbed)
+    m_ports = re.search(rf"(?im){field}ports:\s*(.+)$", scrubbed)
+    m_active_slot = re.search(r"(?im)\bslot\s+(\d+)\s*:[^\n]*\(active\)", scrubbed)
     ports = m_ports.group(1).strip() if m_ports else ""
     has_qrtr = "qrtr0" in ports or (m_primary is not None and "qrtr0" in m_primary.group(1))
     has_ipa_net = "rmnet_ipa0" in ports
@@ -128,6 +131,7 @@ def parse_mmcli_status(raw: str) -> dict:
         "primary_port": m_primary.group(1).strip() if m_primary else "",
         "ports": ports,
         "has_qrtr_and_ipa": has_qrtr and has_ipa_net,
+        "active_slot": int(m_active_slot.group(1)) if m_active_slot else None,
     }
 
 
@@ -170,6 +174,10 @@ def evaluate_modem_readiness(
     qrtr = parse_qrtr_lookup(qrtr_raw)
     uim = parse_uim_card_status(uim_raw)
     mm = parse_mmcli_status(mmcli_raw)
+    if uim["active_slot"] is None and mm["active_slot"] is not None:
+        uim["active_slot"] = mm["active_slot"]
+        if mm["active_slot"] in uim["slots"]:
+            uim["slots"][mm["active_slot"]]["active"] = True
     links = parse_ipa_rmnet_links(ip_br_raw)
 
     transport_gaps: list[str] = []
