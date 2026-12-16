@@ -500,6 +500,22 @@ elif any(a.startswith("--stream-to=") for a in sys.argv):
                 self.assertTrue(inst.is_file(), f"missing {rel}")
                 self.assertTrue(os.access(inst, os.X_OK), f"not executable: {rel}")
 
+    def test_cli_argument_validation_errors(self) -> None:
+        bad_invocations = (
+            ["photo", "--black-level", "512"],
+            ["photo", "--target-luma", "0"],
+            ["photo", "--settle-frames", "0"],
+            ["preview", "--fps", "0"],
+        )
+        for sub_args in bad_invocations:
+            res = subprocess.run(
+                ["python3", str(CLI_SCRIPT), *sub_args],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0, f"expected failure for {sub_args}")
+
 
 if __name__ == "__main__":
     unittest.main()
