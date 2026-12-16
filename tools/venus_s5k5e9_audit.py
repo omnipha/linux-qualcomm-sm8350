@@ -17,6 +17,11 @@ EXPECTED_REGULATORS = ("pm8008i_l5", "pm8008i_l2", "camera_macro_vana_ldo")
 DEFAULT_MEDIA_DEV = "/dev/media0"
 DEFAULT_SUBDEV_PREFIX = "s5k5e9"
 DEFAULT_FMT = "SGRBG10_1X10/2592x1944"
+SUPPORTED_MODES = {
+    "2592x1944": "SGRBG10_1X10/2592x1944",
+    "1296x972": "SGRBG10_1X10/1296x972",
+    "640x480": "SGRBG10_1X10/640x480",
+}
 
 
 @dataclass(frozen=True)
@@ -140,6 +145,30 @@ def build_pipeline_commands(
     ]
 
 
+def build_preview_command(
+    video_dev: str = "/dev/video1",
+    fmt: str = SUPPORTED_MODES["1296x972"],
+    frame_count: int = 30,
+) -> list[str]:
+    res = fmt.split("/", 1)[1] if "/" in fmt else "1296x972"
+    w_s, h_s = res.split("x", 1)
+    return [
+        "gst-launch-1.0",
+        "-e",
+        "v4l2src",
+        f"device={video_dev}",
+        f"num-buffers={frame_count}",
+        "!",
+        f"video/x-bayer,format=grbg10le,width={w_s},height={h_s}",
+        "!",
+        "bayer2rgb",
+        "!",
+        "videoconvert",
+        "!",
+        "waylandsink",
+    ]
+
+
 def run_audit(sys_root: str = "/sys", media_text: str | None = None, media_dev: str = DEFAULT_MEDIA_DEV) -> AuditResult:
     regs, missing = scan_regulators(sys_root)
     adapters = scan_i2c_adapters(sys_root)
@@ -160,7 +189,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sys-root", default="/sys", help="Sysfs root (for testing/audit)")
     ap.add_argument("--media-dev", default=DEFAULT_MEDIA_DEV, help="CAMSS media device path")
     ap.add_argument("--sensor-entity", default="s5k5e9 6-002d", help="Expected S5K5E9 subdev entity name")
+    ap.add_argument("--mode", choices=sorted(SUPPORTED_MODES), default="2592x1944", help="Capture mode resolution")
+    ap.add_argument("--out-raw", default="/tmp/s5k5e9.raw", help="Output raw capture file path")
+    ap.add_argument("--frame-count", type=int, default=5, help="Frames to capture with v4l2-ctl")
     ap.add_argument("--dry-run", action="store_true", help="Print planned media-ctl/v4l2-ctl capture commands")
+    ap.add_argument("--execute", action="store_true", help="Run media-ctl/v4l2-ctl capture commands on device")
     args = ap.parse_args(argv)
 
     res = run_audit(sys_root=args.sys_root, media_dev=args.media_dev)
@@ -172,17 +205,29 @@ def main(argv: list[str] | None = None) -> int:
         f"csid={res.csid_entity} vfe={res.vfe_entity} video={res.vfe_video_node}"
     )
 
+    fmt = SUPPORTED_MODES[args.mode]
+    cmds = build_pipeline_commands(
+        media_dev=args.media_dev,
+        sensor_entity=res.sensor_entity or args.sensor_entity,
+        csiphy=res.csiphy4_entity or "msm_csiphy4",
+        csid=res.csid_entity or "msm_csid1",
+        vfe=res.vfe_entity or "msm_vfe1_rdi0",
+        video_dev=res.vfe_video_node or "/dev/video1",
+        fmt=fmt,
+        out_raw=args.out_raw,
+        frame_count=args.frame_count,
+    )
     if args.dry_run:
-        cmds = build_pipeline_commands(
-            media_dev=args.media_dev,
-            sensor_entity=res.sensor_entity or args.sensor_entity,
-            csiphy=res.csiphy4_entity or "msm_csiphy4",
-            csid=res.csid_entity or "msm_csid1",
-            vfe=res.vfe_entity or "msm_vfe1_rdi0",
-            video_dev=res.vfe_video_node or "/dev/video1",
-        )
         for cmd in cmds:
             print("CMD:", " ".join(cmd))
+        preview_cmd = build_preview_command(
+            video_dev=res.vfe_video_node or "/dev/video1",
+            fmt=SUPPORTED_MODES["1296x972"],
+        )
+        print("PREVIEW_CMD:", " ".join(preview_cmd))
+    elif args.execute:
+        for cmd in cmds:
+            subprocess.run(cmd, check=True)
     return 0
 
 

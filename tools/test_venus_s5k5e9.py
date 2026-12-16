@@ -13,6 +13,10 @@ from tools import venus_s5k5e9_audit as audit
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 BINDING = os.path.join(REPO_ROOT, "Documentation", "devicetree", "bindings", "media", "i2c", "samsung,s5k5e9.yaml")
 DTS_FILE = os.path.join(REPO_ROOT, "arch", "arm64", "boot", "dts", "qcom", "sm8350-xiaomi-venus.dts")
+DRIVER_FILE = os.path.join(REPO_ROOT, "drivers", "media", "i2c", "s5k5e9.c")
+KCONFIG_FILE = os.path.join(REPO_ROOT, "drivers", "media", "i2c", "Kconfig")
+MAKEFILE_FILE = os.path.join(REPO_ROOT, "drivers", "media", "i2c", "Makefile")
+DEFCONFIG_FILE = os.path.join(REPO_ROOT, "arch", "arm64", "configs", "omnipha_sm8350_defconfig")
 
 MOCK_MEDIA_TOPOLOGY = """\
 - entity 1: msm_csiphy4 (2 pads, 0 links)
@@ -26,11 +30,12 @@ MOCK_MEDIA_TOPOLOGY = """\
 
 
 class VenusS5k5e9PrepTest(unittest.TestCase):
-    def test_binding_and_dts_staging_preserve_ov13b10(self) -> None:
+    def test_binding_dts_and_driver_wiring_preserve_ov13b10(self) -> None:
         with open(BINDING, encoding="utf-8") as f:
             binding = f.read()
         self.assertIn("const: samsung,s5k5e9", binding)
         self.assertIn("const: 4 # MEDIA_BUS_TYPE_CSI2_DPHY", binding)
+        self.assertIn("436800000", binding)
         for req in ("dovdd-supply", "avdd-supply", "dvdd-supply"):
             self.assertIn(req, binding)
 
@@ -44,10 +49,26 @@ class VenusS5k5e9PrepTest(unittest.TestCase):
             dts,
             r'cam_vana_macro:\s*camera-macro-vana-regulator\s*\{[^}]*regulator-name = "camera_macro_vana_ldo";[^}]*gpio = <&tlmm 34 GPIO_ACTIVE_HIGH>;',
         )
-        # port@4 must stay deferred until CCI probe confirms S5K5E9 address/driver (#119),
-        # keeping existing ov13b10 v4l2_async_nf_complete() intact.
-        self.assertNotIn("csiphy4_ep:", dts)
+        self.assertIn('compatible = "samsung,s5k5e9";', dts)
+        self.assertIn("reg = <0x2d>;", dts)
+        self.assertIn("CAM_CC_MCLK4_CLK", dts)
+        self.assertIn("reset-gpios = <&tlmm 106 GPIO_ACTIVE_LOW>;", dts)
+        self.assertIn("s5k5e9_ep: endpoint", dts)
+        self.assertIn("csiphy4_ep: endpoint", dts)
         self.assertIn("ov13b10_ep:", dts)
+        self.assertIn("csiphy3_ep:", dts)
+
+        with open(DRIVER_FILE, encoding="utf-8") as f:
+            drv = f.read()
+        for token in ("0x559b", "19200000UL", "436800000ULL", "2592", "1944", "1296", "972", "640", "480"):
+            self.assertIn(token, drv)
+
+        with open(KCONFIG_FILE, encoding="utf-8") as f:
+            self.assertIn("config VIDEO_S5K5E9", f.read())
+        with open(MAKEFILE_FILE, encoding="utf-8") as f:
+            self.assertIn("obj-$(CONFIG_VIDEO_S5K5E9) += s5k5e9.o", f.read())
+        with open(DEFCONFIG_FILE, encoding="utf-8") as f:
+            self.assertIn("CONFIG_VIDEO_S5K5E9=m", f.read())
 
     def test_audit_sysfs_and_media_pipeline_generation(self) -> None:
         with tempfile.TemporaryDirectory() as sys_root:
@@ -94,6 +115,17 @@ class VenusS5k5e9PrepTest(unittest.TestCase):
         )
         self.assertIn("SGRBG10_1X10/2592x1944", proc.stdout)
         self.assertIn("CMD: media-ctl -d /dev/media0 -l", proc.stdout)
+        self.assertIn("PREVIEW_CMD: gst-launch-1.0", proc.stdout)
+
+        proc_preview = subprocess.run(
+            ["python3", "-m", "tools.venus_s5k5e9_audit", "--sys-root", "/nonexistent", "--mode", "1296x972", "--dry-run"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("SGRBG10_1X10/1296x972", proc_preview.stdout)
+        self.assertIn("width=1296,height=972,pixelformat=pgAA", proc_preview.stdout)
 
 
 if __name__ == "__main__":
