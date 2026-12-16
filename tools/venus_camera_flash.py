@@ -135,7 +135,7 @@ def discover_driver_state(sysfs_root: str = "/sys") -> Dict[str, Any]:
     if os.path.isdir(drv_dir):
         for entry in sorted(os.listdir(drv_dir)):
             full = os.path.join(drv_dir, entry)
-            if os.path.islink(full) and "flash" in entry.lower():
+            if os.path.islink(full) and entry != "module":
                 bound_devices.append(entry)
     return {
         "module_loaded": os.path.isdir(mod_dir),
@@ -211,13 +211,13 @@ def turn_off(led_dir: str, dry_run: bool = False) -> None:
         _write_value(bright_path, "0", dry_run=dry_run)
 
 
-def _with_emergency_off(led_dir: str, dry_run: bool, fn: Any) -> Any:
-    """Run ``fn()`` with SIGINT/SIGTERM protection and guaranteed LED turn-off."""
+def _run_with_sigcleanup(cleanup_fn: Any, fn: Any) -> Any:
+    """Run ``fn()`` with SIGINT/SIGTERM protection and guaranteed cleanup."""
     prev_int = signal.getsignal(signal.SIGINT)
     prev_term = signal.getsignal(signal.SIGTERM)
 
     def _abort(signum: int, _frame: Any) -> None:
-        turn_off(led_dir, dry_run=dry_run)
+        cleanup_fn()
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGINT, _abort)
@@ -226,10 +226,15 @@ def _with_emergency_off(led_dir: str, dry_run: bool, fn: Any) -> Any:
         return fn()
     finally:
         try:
-            turn_off(led_dir, dry_run=dry_run)
+            cleanup_fn()
         finally:
             signal.signal(signal.SIGINT, prev_int)
             signal.signal(signal.SIGTERM, prev_term)
+
+
+def _with_emergency_off(led_dir: str, dry_run: bool, fn: Any) -> Any:
+    """Run ``fn()`` with SIGINT/SIGTERM protection and guaranteed LED turn-off."""
+    return _run_with_sigcleanup(lambda: turn_off(led_dir, dry_run=dry_run), fn)
 
 
 def run_torch(
@@ -306,6 +311,24 @@ def run_flash(
     }
 
 
+def _resolve_v4l2_ctrl_name(
+    ctrls_output: str,
+    cid_hex: str,
+    candidates: tuple[str, ...],
+) -> Optional[str]:
+    """Find a control's CLI name in ``v4l2-ctl --list-ctrls`` output by CID or name."""
+    for line in ctrls_output.splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[1].lower() == cid_hex.lower():
+            return parts[0]
+    for cand in candidates:
+        for line in ctrls_output.splitlines():
+            parts = line.strip().split()
+            if parts and parts[0] == cand:
+                return cand
+    return None
+
+
 def run_v4l2_verify(
     sysfs_root: str = "/sys",
     dev_root: str = "/dev",
@@ -326,20 +349,38 @@ def run_v4l2_verify(
     subdev = subdevs[0]["subdev"]
     dev_node = os.path.join(dev_root, subdev)
     list_cmd = ["v4l2-ctl", "-d", dev_node, "--list-ctrls"]
-    on_cmd = ["v4l2-ctl", "-d", dev_node, "--set-ctrl", f"torch_intensity={microamp},led_mode=2"]
-    off_cmd = ["v4l2-ctl", "-d", dev_node, "--set-ctrl", "led_mode=0"]
 
     ctrls_output = ""
+    led_mode_ctrl: Optional[str] = None
+    torch_ctrl: Optional[str] = None
     if not dry_run:
         if not shutil.which("v4l2-ctl"):
             raise RuntimeError("v4l2-ctl executable not found in PATH")
         ctrls_output = subprocess.check_output(list_cmd, text=True)
-        try:
+        led_mode_ctrl = _resolve_v4l2_ctrl_name(
+            ctrls_output, "0x009c0901", ("led_mode", "flash_led_mode")
+        )
+        torch_ctrl = _resolve_v4l2_ctrl_name(
+            ctrls_output, "0x009c0908", ("intensity_torch_mode", "torch_intensity")
+        )
+
+    set_led_mode = led_mode_ctrl or "led_mode"
+    set_torch = torch_ctrl or "intensity_torch_mode"
+    on_cmd = ["v4l2-ctl", "-d", dev_node, "--set-ctrl", f"{set_torch}={microamp},{set_led_mode}=2"]
+    off_cmd = ["v4l2-ctl", "-d", dev_node, "--set-ctrl", f"{set_led_mode}=0"]
+
+    if not dry_run:
+        def _pulse() -> None:
             subprocess.run(on_cmd, check=True, capture_output=True, text=True)
             time.sleep(duration_ms / 1000.0)
-        finally:
+
+        def _cleanup() -> None:
             subprocess.run(off_cmd, check=False, capture_output=True, text=True)
 
+        _run_with_sigcleanup(_cleanup, _pulse)
+
+    flash_leds = discover_flash_leds(sysfs_root)
+    fault = _read_int(os.path.join(flash_leds[0], "flash_fault")) if flash_leds else None
     return {
         "mode": "v4l2-verify",
         "subdev": subdev,
@@ -349,7 +390,10 @@ def run_v4l2_verify(
         "duration_ms": duration_ms,
         "dry_run": dry_run,
         "commands": [list_cmd, on_cmd, off_cmd],
-        "has_led_mode_ctrl": ("led_mode" in ctrls_output) if not dry_run else None,
+        "has_led_mode_ctrl": (led_mode_ctrl is not None) if not dry_run else None,
+        "has_torch_intensity_ctrl": (torch_ctrl is not None) if not dry_run else None,
+        "flash_fault": fault,
+        "flash_fault_names": decode_flash_fault(fault),
     }
 
 
@@ -414,7 +458,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 result = {"mode": "off", "led": os.path.basename(led_dir), "dry_run": args.dry_run}
             else:
                 raise RuntimeError(f"unsupported command: {args.cmd}")
-    except (OSError, RuntimeError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 

@@ -45,10 +45,14 @@ def _make_fake_flash_sysfs(root: str, fault: int = 0) -> str:
 
     os.makedirs(os.path.join(root, "module", "leds_qcom_flash"), exist_ok=True)
     drv_dir = os.path.join(root, "bus", "platform", "drivers", "leds-qcom-flash")
-    dev_dir = os.path.join(root, "devices", "platform", "c440000.spmi-pm8350c-flash")
+    dev_dir = os.path.join(root, "devices", "platform", "c440000.spmi:pmic@2:led-controller-ml@ee00")
     os.makedirs(drv_dir, exist_ok=True)
     os.makedirs(dev_dir, exist_ok=True)
-    os.symlink(dev_dir, os.path.join(drv_dir, "c440000.spmi-pm8350c-flash"))
+    os.symlink(dev_dir, os.path.join(drv_dir, "c440000.spmi:pmic@2:led-controller-ml@ee00"))
+    os.symlink(
+        os.path.join(root, "module", "leds_qcom_flash"),
+        os.path.join(drv_dir, "module"),
+    )
     return led_dir
 
 
@@ -74,7 +78,10 @@ class VenusCameraFlashTest(unittest.TestCase):
             payload = json.loads(buf.getvalue())
             self.assertTrue(payload["driver"]["module_loaded"])
             self.assertTrue(payload["driver"]["driver_registered"])
-            self.assertEqual(payload["driver"]["bound_devices"], ["c440000.spmi-pm8350c-flash"])
+            self.assertEqual(
+                payload["driver"]["bound_devices"],
+                ["c440000.spmi:pmic@2:led-controller-ml@ee00"],
+            )
 
     def test_torch_pulse_scales_and_turns_off(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -238,7 +245,7 @@ class VenusCameraFlashTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             res = json.loads(buf.getvalue())
             self.assertEqual(res["subdev"], "v4l-subdev29")
-            self.assertIn("torch_intensity=100000,led_mode=2", " ".join(res["commands"][1]))
+            self.assertIn("intensity_torch_mode=100000,led_mode=2", " ".join(res["commands"][1]))
             self.assertIn("led_mode=0", " ".join(res["commands"][2]))
 
             bin_dir = pathlib.Path(td) / "bin"
@@ -247,11 +254,16 @@ class VenusCameraFlashTest(unittest.TestCase):
             shim = bin_dir / "v4l2-ctl"
             shim.write_text(
                 f"""#!/usr/bin/env python3
-import sys
+import os, sys
 with open({str(log_path)!r}, "a", encoding="utf-8") as f:
     f.write(" ".join(sys.argv[1:]) + "\\n")
 if "--list-ctrls" in sys.argv:
-    sys.stdout.write("led_mode 0x009c0901 (menu): min=0 max=2 value=0\\n")
+    sys.stdout.write(
+        "led_mode 0x009c0901 (menu): min=0 max=2 value=0\\n"
+        "intensity_torch_mode 0x009c0908 (int): min=10000 max=500000 step=10000 value=100000\\n"
+    )
+elif os.environ.get("FAIL_SET") == "1" and "--set-ctrl" in sys.argv:
+    sys.exit(3)
 """,
                 encoding="utf-8",
             )
@@ -260,12 +272,22 @@ if "--list-ctrls" in sys.argv:
             os.environ["PATH"] = f"{bin_dir}:{old_path}"
             try:
                 exec_res = vcf.run_v4l2_verify(td, microamp=100_000, duration_ms=5, dry_run=False)
+                self.assertTrue(exec_res["has_led_mode_ctrl"])
+                self.assertTrue(exec_res["has_torch_intensity_ctrl"])
+                self.assertEqual(exec_res["flash_fault"], 0)
+                lines = log_path.read_text(encoding="utf-8").splitlines()
+                self.assertIn("intensity_torch_mode=100000,led_mode=2", lines[1])
+                self.assertIn("led_mode=0", lines[2])
+
+                os.environ["FAIL_SET"] = "1"
+                try:
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        rc_fail = vcf.main(["--sysfs-root", td, "v4l2-verify", "--microamp", "100000", "--duration-ms", "5"])
+                    self.assertEqual(rc_fail, 1)
+                finally:
+                    os.environ.pop("FAIL_SET", None)
             finally:
                 os.environ["PATH"] = old_path
-            self.assertTrue(exec_res["has_led_mode_ctrl"])
-            lines = log_path.read_text(encoding="utf-8").splitlines()
-            self.assertIn("led_mode=2", lines[1])
-            self.assertIn("led_mode=0", lines[2])
 
 
 if __name__ == "__main__":
