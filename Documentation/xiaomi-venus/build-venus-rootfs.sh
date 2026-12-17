@@ -249,7 +249,7 @@ verify_rootfs_contract() {
 	done
 	for required in \
 		keel deck deck-common deck-mobile-tweaks deck-plugins rudder rudder-common \
-		openssh-server systemd seatd sudo kbd \
+		openssh-server systemd seatd sudo kbd qbootctl \
 		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy; do
 		grep -q "^${required}	" "${PKG_LIST}" || die "required package missing: ${required}"
 	done
@@ -265,6 +265,7 @@ verify_rootfs_contract() {
 		usr/libexec/hexagonrpc/hexagonrpcd \
 		usr/bin/monitor-sensor \
 		usr/libexec/iio-sensor-proxy \
+		usr/bin/qbootctl \
 		sbin/init \
 		sbin/reboot-bootloader \
 		usr/local/sbin/venus-early-setup \
@@ -285,6 +286,10 @@ verify_rootfs_contract() {
 	sudo -n test -s "${root}/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so" || die "missing freedreno Vulkan ICD library"
 	sudo -n test -f "${root}/usr/lib/systemd/system/hexagonrpcd.service" || die "missing hexagonrpcd.service"
 	sudo -n test -f "${root}/usr/lib/systemd/system/iio-sensor-proxy.service" || die "missing iio-sensor-proxy.service"
+	sudo -n test -f "${root}/usr/lib/systemd/system/qbootctl.service" || die "missing qbootctl.service"
+	sudo -n test -f "${root}/etc/systemd/system/qbootctl.service.d/10-venus-boot-ok.conf" || die "missing qbootctl.service.d/10-venus-boot-ok.conf"
+	sudo -n test -L "${root}/etc/systemd/system/multi-user.target.wants/venus-boot-ok.service" || die "venus-boot-ok.service not enabled in multi-user.target.wants"
+	sudo -n test -L "${root}/etc/systemd/system/multi-user.target.wants/qbootctl.service" || die "qbootctl.service not enabled in multi-user.target.wants"
 	sudo -n test -f "${root}/etc/systemd/system/hexagonrpcd.service.d/override.conf" || die "missing hexagonrpcd.service.d/override.conf"
 	sudo -n test -L "${root}/etc/systemd/system/default.target.wants/hexagonrpcd.service" || die "hexagonrpcd.service not enabled in default.target.wants"
 	sudo -n test -d "${root}/var/lib/venus/sensors" || die "missing /var/lib/venus/sensors"
@@ -330,7 +335,7 @@ main() {
 		libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gsettings-desktop-schemas mutter-common feedbackd
 		gnome-console libgl1-mesa-dri libegl-mesa0 libgbm1 libgles2 mesa-utils-bin mesa-vulkan-drivers vulkan-tools libinput-bin libinput-tools evtest grim slurp wlr-randr
 		network-manager wpasupplicant iw wireless-regdb bluez rfkill systemd-timesyncd
-		rmtfs tqftpserv qrtr-tools libqmi-utils modemmanager gnss-share hexagonrpcd iio-sensor-proxy
+		rmtfs tqftpserv qrtr-tools qbootctl libqmi-utils modemmanager gnss-share hexagonrpcd iio-sensor-proxy
 		alsa-utils alsa-ucm-conf i2c-tools v4l-utils
 		fonts-dejavu-core fonts-lato fonts-noto-core adwaita-icon-theme hunspell-en-us
 	)

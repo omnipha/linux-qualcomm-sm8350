@@ -37,8 +37,15 @@ stat -c "%a %U:%G %n" /usr/lib /usr/lib/modules 2>/dev/null || true
 
 echo "=== systemd / services ==="
 if command -v systemctl >/dev/null 2>&1; then
-	systemctl is-active systemd-journald systemd-journal-flush deck.service seatd.service ssh.service venus-early-setup.service venus-boot-ok.service 2>&1 || true
+	systemctl is-active systemd-journald systemd-journal-flush deck.service seatd.service ssh.service venus-early-setup.service venus-boot-ok.service qbootctl.service 2>&1 || true
 	systemctl --failed --no-pager 2>&1 || true
+fi
+
+echo "=== boot slot (qbootctl) ==="
+if command -v qbootctl >/dev/null 2>&1; then
+	qbootctl 2>&1 || true
+else
+	echo "qbootctl not installed"
 fi
 if command -v journalctl >/dev/null 2>&1; then
 	journalctl --list-boots --no-pager 2>&1 || true
