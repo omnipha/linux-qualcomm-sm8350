@@ -1291,13 +1291,33 @@
 };
 
 &cci1_i2c0 {
-	/*
-	 * Rear telemacro 5MP (cam-sensor3, CSIPHY4, MCLK4 19.2 MHz, reset TLMM 106):
-	 *   - Sensor (Samsung S5K5E9), VCM (actuator1: vdd=pm8008i_l4, vio=pm8008i_l5),
-	 *     EEPROM (eeprom3): CCI addresses/IDs and mainline drivers pending on-device
-	 *     CCI readback.
-	 *   - Supplies: vio=pm8008i_l5, vdig=pm8008i_l2 (1.2 V), vana=cam_vana_macro.
-	 */
+	/* Rear telemacro 5MP (cam-sensor3, CSIPHY4, MCLK4 19.2 MHz, 2-lane D-PHY, flash-free) */
+	camera@2d {
+		compatible = "samsung,s5k5e9";
+		reg = <0x2d>;
+		clocks = <&camcc CAM_CC_MCLK4_CLK>;
+		assigned-clocks = <&camcc CAM_CC_MCLK4_CLK>;
+		assigned-clock-rates = <19200000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_mclk4_default>;
+		reset-gpios = <&tlmm 106 GPIO_ACTIVE_LOW>;
+		dovdd-supply = <&pm8008i_l5>;
+		avdd-supply = <&cam_vana_macro>;
+		dvdd-supply = <&pm8008i_l2>;
+		orientation = <1>;
+		rotation = <90>;
+
+		port {
+			s5k5e9_ep: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <436800000>;
+				remote-endpoint = <&csiphy4_ep>;
+			};
+		};
+	};
+
+	/* VCM (actuator1: vdd=pm8008i_l4, vio=pm8008i_l5) and EEPROM (eeprom3) remain deferred. */
 };
 
 &cci1_i2c1 {
@@ -1337,10 +1357,9 @@
 
 	ports {
 		/*
-		 * port@2 (CSIPHY2: rear wide S5KHMX), port@4 (CSIPHY4: rear macro S5K5E9),
-		 * and port@5 (CSIPHY5: front selfie S5K3T2) are deferred until their
-		 * sensor drivers and CCI chip IDs are verified on M2011K2G so they do
-		 * not block v4l2_async_nf_complete() for CSIPHY3.
+		 * port@2 (CSIPHY2: rear wide S5KHMX) and port@5 (CSIPHY5: front selfie S5K3T2)
+		 * remain deferred until their sensor drivers and CCI chip IDs are verified
+		 * on M2011K2G so they do not block v4l2_async_nf_complete() for CSIPHY3/CSIPHY4.
 		 */
 		port@3 {
 			csiphy3_ep: endpoint {
@@ -1348,6 +1367,15 @@
 				clock-lanes = <7>;
 				data-lanes = <0 1 2 3>;
 				remote-endpoint = <&ov13b10_ep>;
+			};
+		};
+
+		port@4 {
+			csiphy4_ep: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				clock-lanes = <7>;
+				data-lanes = <0 1>;
+				remote-endpoint = <&s5k5e9_ep>;
 			};
 		};
 	};
@@ -1546,6 +1574,13 @@
 		pins = "gpio8", "gpio9", "gpio10", "gpio11";
 		function = "qup1";
 		drive-strength = <6>;
+		bias-disable;
+	};
+
+	cam_mclk4_default: cam-mclk4-default-state {
+		pins = "gpio104";
+		function = "cam_mclk";
+		drive-strength = <2>;
 		bias-disable;
 	};
 
