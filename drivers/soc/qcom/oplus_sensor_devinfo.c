@@ -2,7 +2,7 @@
 /*
  * Populate Qualcomm SMEM item 130 (0x82) from the /soc/oplus_sensor DT node
  * provided by the bootloader DTBO overlay so the stock Oplus SM8350/SM8450 SLPI SSC
- * sensor drivers (alsps/tcs3701, cct_rear/tcs3408) can probe hardware.
+ * sensor drivers (alsps/tcs3701, cct_rear/tcs3408, mag/mmc56x3x) can probe hardware.
  */
 
 #include <linux/build_bug.h>
@@ -38,6 +38,12 @@ struct oplus_sensor_hw {
 		struct {
 			u32 raw[45];
 		};
+		struct {
+			u32 parameter_number;
+			u32 rsv[9];
+			u32 soft_mag_parameter[18];
+			u32 pad[17];
+		} __packed mag;
 		struct {
 			u32 is_als_initialed_rsv[35];
 			u32 is_als_initialed;
@@ -130,6 +136,19 @@ static u32 of_read_u32_or(const struct device_node *np, const char *prop, u32 de
 	return val;
 }
 
+static void parse_mag_hw(const struct device_node *np, struct oplus_sensor_hw *hw)
+{
+	int count;
+
+	hw->mag.parameter_number = of_read_u32_or(np, "parameter-number", 0);
+	count = of_property_count_u32_elems(np, "soft-mag-parameter");
+	if (count > 0)
+		of_property_read_u32_array(np, "soft-mag-parameter",
+					   hw->mag.soft_mag_parameter,
+					   min_t(int, count,
+						 ARRAY_SIZE(hw->mag.soft_mag_parameter)));
+}
+
 static void parse_als_hw(const struct device_node *parent,
 			 const struct device_node *np,
 			 struct oplus_sensor_hw *hw)
@@ -200,6 +219,9 @@ static void parse_phys_sensor(const struct device_node *parent,
 	hw->irq_number = (u8)of_read_u32_or(np, "irq-number", 0);
 
 	switch (type) {
+	case OPLUS_SENSOR_TYPE_MAG:
+		parse_mag_hw(np, hw);
+		break;
 	case OPLUS_SENSOR_TYPE_ALS:
 		parse_als_hw(parent, np, hw);
 		break;
@@ -240,6 +262,7 @@ static int oplus_sensor_devinfo_probe(struct platform_device *pdev)
 	int ret, i;
 
 	static_assert(sizeof(struct oplus_sensor_hw) == 0xb8);
+	static_assert(offsetof(struct oplus_sensor_hw, mag.soft_mag_parameter) == 0x2c);
 	static_assert(offsetof(struct oplus_sensor_hw, cct.para_matrix) == 0x2c);
 	static_assert(offsetof(struct oplus_sensor_hw, cct.decoupled_driver) == 0x90);
 	static_assert(offsetof(struct oplus_sensor_hw, cct.publish_sensors) == 0x94);
@@ -295,8 +318,10 @@ static int oplus_sensor_devinfo_probe(struct platform_device *pdev)
 	wmb();
 
 	dev_info(dev,
-		 "populated SMEM %d (%zu bytes): als(name=%u bus=%u irq=%u) ps(name=%u bus=%u irq=%u) cct_rear(name=%u bus=%u pub=%u)\n",
+		 "populated SMEM %d (%zu bytes): mag(name=%u p0=%u) als(name=%u bus=%u irq=%u) ps(name=%u bus=%u irq=%u) cct_rear(name=%u bus=%u pub=%u)\n",
 		 SMEM_OPLUS_SENSOR_INFO, sizeof(*info),
+		 info->phys[OPLUS_SENSOR_TYPE_MAG].hw[1].sensor_name,
+		 info->phys[OPLUS_SENSOR_TYPE_MAG].hw[1].mag.soft_mag_parameter[0],
 		 info->phys[OPLUS_SENSOR_TYPE_ALS].hw[0].sensor_name,
 		 info->phys[OPLUS_SENSOR_TYPE_ALS].hw[0].bus_number,
 		 info->phys[OPLUS_SENSOR_TYPE_ALS].hw[0].irq_number,
