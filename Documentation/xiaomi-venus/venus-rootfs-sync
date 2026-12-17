@@ -64,6 +64,7 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 		venus-wifi-init; do
 		install_if_present "${SRC}" "${sbin_helper}" "${ROOT}/usr/local/sbin" 0755
 	done
+	install_if_present "${SRC}" "venus-desktop-sensors-check" "${ROOT}/usr/local/bin" 0755
 	repo_root="$(cd "${SRC}/../.." 2>/dev/null && pwd || true)"
 	if [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/sm8350-reboot-fastboot" ]; then
 		install -d -m 0755 "${ROOT}/usr/local/sbin"
@@ -217,11 +218,15 @@ screen-keyboard-enabled=true
 
 [org/gnome/settings-daemon/plugins/power]
 idle-dim=false
+ambient-enabled=true
 power-button-action='nothing'
 sleep-inactive-ac-type='nothing'
 sleep-inactive-ac-timeout=0
 sleep-inactive-battery-type='nothing'
 sleep-inactive-battery-timeout=0
+
+[org/gnome/settings-daemon/peripherals/touchscreen]
+orientation-lock=false
 EOF
 chmod 0644 "${ROOT}/etc/dconf/db/local.d/00-venus-unlocked"
 
@@ -626,6 +631,11 @@ EOF
 	fi
 fi
 
-if [ -z "${ROOT}" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
-	systemctl daemon-reload >/dev/null 2>&1 || true
+if [ -z "${ROOT}" ]; then
+	if command -v dconf >/dev/null 2>&1; then
+		dconf update >/dev/null 2>&1 || true
+	fi
+	if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+		systemctl daemon-reload >/dev/null 2>&1 || true
+	fi
 fi

@@ -548,6 +548,38 @@ cat /sys/class/devfreq/3d00000.gpu/trans_stat
 
 ---
 
+### 3.12 `#128` — Automatic Screen Rotation & Auto-Brightness End-to-End (`deck` + `keel` + `iio-sensor-proxy`)
+
+Verify that `iio-sensor-proxy` orientation and lux changes drive live `keel` `DSI-1` output transforms and `ae94000.dsi.0` backlight writes via `deck` and `systemd-logind`:
+
+```sh
+# 1. Confirm dconf defaults, SensorProxy D-Bus properties, ae94000.dsi.0 backlight sysfs, and Wayland transform:
+python3 /usr/local/bin/venus-desktop-sensors-check
+su - user -c 'gsettings get org.gnome.settings-daemon.plugins.power ambient-enabled'
+su - user -c 'gsettings get org.gnome.settings-daemon.peripherals.touchscreen orientation-lock'
+loginctl list-sessions --no-legend
+
+# 2. Automatic rotation test: rotate phone 90 deg while sampling SensorProxy + wlr-randr DSI-1 Transform (note any ACCEL_MOUNT_MATRIX quirk if mirrored/rotated):
+timeout 20 monitor-sensor &
+for i in 1 2 3 4; do
+  sleep 2
+  XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 wlr-randr | grep -E '^(DSI-|  Transform)'
+done
+
+# 3. Automatic brightness test: vary light over top ALS sensor while sampling lux + /sys/class/backlight/ae94000.dsi.0/actual_brightness:
+for i in 1 2 3 4 5; do
+  lux="$(gdbus call --system --dest net.hadess.SensorProxy --object-path /net/hadess/SensorProxy \
+    --method org.freedesktop.DBus.Properties.Get net.hadess.SensorProxy LightLevel 2>/dev/null || echo -)"
+  bl="$(cat /sys/class/backlight/ae94000.dsi.0/actual_brightness 2>/dev/null || echo -)"
+  printf 't=%ds lux=%s actual_brightness=%s\n' "$((i * 2))" "$lux" "$bl"
+  sleep 2
+done
+```
+
+Expected: `ambient-enabled=true`, `orientation-lock=false`, `wlr-randr` `DSI-1` `Transform:` transitions cleanly (`normal` <-> `90`/`270`) when rotating the device 90°, `/sys/class/backlight/ae94000.dsi.0/actual_brightness` follows ambient `LightLevel` (`lux`) changes smoothly, and `journalctl -u deck -b 0` shows zero `SetBrightness` or `login1` errors. If physical rotation maps to an inverted/swapped axis, add an `ACCEL_MOUNT_MATRIX` udev quirk rule for `fastrpc-sdsp` / `iio:device*`.
+
+---
+
 ## 4. Return to Fastboot from SSH
 
 1. **Standard clean fastboot return over SSH (`nvmem-reboot-mode`):**

@@ -275,6 +275,7 @@ verify_rootfs_contract() {
 		usr/local/sbin/venus-ufs-verify \
 		usr/local/sbin/venus-rootfs-sync \
 		usr/local/sbin/gadget-setup.sh \
+		usr/local/bin/venus-desktop-sensors-check \
 		usr/local/bin/venus-ssc-probe; do
 		sudo -n test -x "${root}/${bin}" || die "missing executable in rootfs: /${bin}"
 	done
