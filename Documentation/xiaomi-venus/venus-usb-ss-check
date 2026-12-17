@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+"""Repeatable host/device USB SuperSpeed, Type-C orientation, and accessory probe (#127)."""
+
+import argparse
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+
+
+def parse_speed_mbps(val: str) -> int:
+    try:
+        return int(float(val))
+    except (TypeError, ValueError):
+        return 0
+
+
+def parse_udc_speed_mbps(val: str) -> int:
+    mapping = {
+        "super-speed-plus": 10000,
+        "super-speed": 5000,
+        "high-speed": 480,
+        "full-speed": 12,
+        "low-speed": 1,
+    }
+    return mapping.get(val.strip().lower(), 0)
+
+
+def collect_driver_binds(sysroot: str) -> dict[str, bool]:
+    fsa_dir = os.path.join(sysroot, "bus", "i2c", "drivers", "fsa4480")
+    fsa_bound = os.path.isdir(fsa_dir) and any(
+        entry != "bind" and entry != "unbind" and entry != "uevent" and "-0042" in entry
+        for entry in os.listdir(fsa_dir)
+    )
+    return {
+        "dwc3_bound": os.path.exists(
+            os.path.join(sysroot, "bus", "platform", "drivers", "dwc3", "a600000.usb")
+        ),
+        "qmp_phy_bound": any(
+            os.path.exists(
+                os.path.join(sysroot, "bus", "platform", "drivers", drv, dev)
+            )
+            for drv in ("qcom-qmp-combo-phy", "qcom_qmp_combo_phy")
+            for dev in ("88e8000.phy-ml", "88e8000.phy")
+        ),
+        "fsa4480_bound": fsa_bound,
+    }
+
+
+def read_text(path: str, default: str = "") -> str:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def parse_typec(sysroot: str) -> dict:
+    base = os.path.join(sysroot, "class", "typec")
+    ports: dict = {}
+    if not os.path.isdir(base):
+        return ports
+    for entry in sorted(os.listdir(base)):
+        if not re.match(r"^port\d+$", entry):
+            continue
+        pdir = os.path.join(base, entry)
+        pdata = {}
+        for attr in (
+            "orientation",
+            "data_role",
+            "power_role",
+            "power_operation_mode",
+            "usb_capability",
+            "usb_typec_revision",
+            "usb_power_delivery_revision",
+            "supported_accessory_modes",
+            "vconn_source",
+        ):
+            val = read_text(os.path.join(pdir, attr))
+            if val:
+                pdata[attr] = val
+        partner_dir = os.path.join(pdir, f"{entry}-partner")
+        if os.path.isdir(partner_dir):
+            partner = {}
+            for attr in (
+                "accessory_mode",
+                "supports_usb_power_delivery",
+                "usb_power_delivery_revision",
+                "number_of_alternate_modes",
+                "usb_communication_capable",
+            ):
+                val = read_text(os.path.join(partner_dir, attr))
+                if val:
+                    partner[attr] = val
+            pdata["partner"] = partner
+        ports[entry] = pdata
+    return ports
+
+
+def collect_usb_ports(sysroot: str) -> list[dict]:
+    pattern = os.path.join(sysroot, "bus", "usb", "devices", "usb*", "*", "*-port*")
+    ports = []
+    for pdir in sorted(glob.glob(pattern)):
+        if not os.path.isdir(pdir):
+            continue
+        name = os.path.basename(pdir)
+        bus_match = re.match(r"^(usb\d+)-port\d+$", name)
+        bus = bus_match.group(1) if bus_match else ""
+        peer_link = os.path.join(pdir, "peer")
+        peer = ""
+        if os.path.islink(peer_link):
+            peer = os.path.basename(os.readlink(peer_link))
+        bus_dev = os.path.join(sysroot, "bus", "usb", "devices", bus) if bus else ""
+        controller = os.path.basename(os.path.dirname(os.path.realpath(bus_dev))) if bus_dev and os.path.exists(bus_dev) else ""
+        ports.append(
+            {
+                "port": name,
+                "bus": bus,
+                "controller": controller,
+                "location": read_text(os.path.join(pdir, "location")),
+                "state": read_text(os.path.join(pdir, "state")),
+                "connect_type": read_text(os.path.join(pdir, "connect_type")),
+                "peer": peer,
+            }
+        )
+    return ports
+
+
+def collect_usb_devices(sysroot: str) -> list[dict]:
+    devs_dir = os.path.join(sysroot, "bus", "usb", "devices")
+    devices = []
+    if not os.path.isdir(devs_dir):
+        return devices
+    for entry in sorted(os.listdir(devs_dir)):
+        if ":" in entry:
+            continue
+        ddir = os.path.join(devs_dir, entry)
+        vid = read_text(os.path.join(ddir, "idVendor"))
+        pid = read_text(os.path.join(ddir, "idProduct"))
+        if not vid or not pid:
+            continue
+        devices.append(
+            {
+                "dev": entry,
+                "is_root_hub": entry.startswith("usb"),
+                "busnum": read_text(os.path.join(ddir, "busnum")),
+                "devnum": read_text(os.path.join(ddir, "devnum")),
+                "idVendor": vid.lower(),
+                "idProduct": pid.lower(),
+                "version": read_text(os.path.join(ddir, "version")),
+                "speed": read_text(os.path.join(ddir, "speed")),
+                "maxchild": read_text(os.path.join(ddir, "maxchild")),
+                "manufacturer": read_text(os.path.join(ddir, "manufacturer")),
+                "product": read_text(os.path.join(ddir, "product")),
+            }
+        )
+    return devices
+
+
+def run_host_probe(args: argparse.Namespace) -> dict:
+    ports = collect_usb_ports(args.sysroot)
+    devices = collect_usb_devices(args.sysroot)
+    typec = parse_typec(args.sysroot)
+
+    target_devs = [
+        d
+        for d in devices
+        if not d["is_root_hub"]
+        and (d["idVendor"], d["idProduct"]) in {("1d6b", "0104"), ("18d1", "d00d")}
+    ]
+
+    gadget_devs = [
+        d
+        for d in target_devs
+        if (d["idVendor"], d["idProduct"]) == ("1d6b", "0104")
+    ]
+    fastboot_devs = [
+        d
+        for d in target_devs
+        if (d["idVendor"], d["idProduct"]) == ("18d1", "d00d")
+    ]
+
+    companion_ports = [p for p in ports if p["location"] == args.port_loc]
+    max_speed = max((parse_speed_mbps(d["speed"]) for d in target_devs), default=0)
+
+    if not target_devs:
+        status = "DEVICE_ABSENT"
+    elif gadget_devs:
+        gadget_speed = max((parse_speed_mbps(d["speed"]) for d in gadget_devs), default=0)
+        status = "SUPERSPEED_OK" if gadget_speed >= 5000 else "HIGHSPEED_ONLY"
+        max_speed = gadget_speed
+    elif fastboot_devs:
+        status = "FASTBOOT_ONLY"
+    elif max_speed >= 5000:
+        status = "SUPERSPEED_OK"
+    else:
+        status = "HIGHSPEED_ONLY"
+
+    lsusb_tree = ""
+    if args.lsusb_file:
+        lsusb_tree = read_text(args.lsusb_file)
+    elif not args.skip_cmds:
+        try:
+            lsusb_tree = subprocess.check_output(
+                ["lsusb", "-t"], text=True, stderr=subprocess.DEVNULL
+            ).strip()
+        except (OSError, subprocess.CalledProcessError):
+            lsusb_tree = ""
+
+    dmesg_lines = []
+    if args.dmesg_file:
+        raw_dmesg = read_text(args.dmesg_file)
+    elif not args.skip_cmds:
+        try:
+            raw_dmesg = subprocess.check_output(
+                ["journalctl", "-k", "-n", "200", "--no-pager"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            raw_dmesg = ""
+    else:
+        raw_dmesg = ""
+
+    for line in raw_dmesg.splitlines():
+        if re.search(r"usb [1-4]-|SuperSpeed|1d6b:0104|18d1:d00d|link training|xhci_hcd", line, re.I):
+            dmesg_lines.append(line)
+
+    return {
+        "mode": "host",
+        "status": status,
+        "port_location": args.port_loc,
+        "negotiated_speed_mbps": max_speed,
+        "target_devices": target_devs,
+        "companion_ports": companion_ports,
+        "typec": typec,
+        "lsusb_tree": lsusb_tree,
+        "dmesg_matches": dmesg_lines[-20:],
+    }
+
+
+def run_device_probe(args: argparse.Namespace) -> dict:
+    udc_dir = os.path.join(args.sysroot, "class", "udc", "a600000.usb")
+    udc = {
+        attr: read_text(os.path.join(udc_dir, attr))
+        for attr in ("state", "maximum_speed", "current_speed")
+        if read_text(os.path.join(udc_dir, attr))
+    }
+    role = read_text(
+        os.path.join(args.sysroot, "class", "usb_role", "a600000.usb-role-switch", "role")
+    )
+    typec = parse_typec(args.sysroot)
+    devices = collect_usb_devices(args.sysroot)
+    external = [d for d in devices if not d["is_root_hub"]]
+    root_hubs = [d for d in devices if d["is_root_hub"]]
+    binds = collect_driver_binds(args.sysroot)
+
+    dmesg_lines = []
+    if args.dmesg_file:
+        raw_dmesg = read_text(args.dmesg_file)
+    elif not args.skip_cmds:
+        try:
+            raw_dmesg = subprocess.check_output(
+                ["dmesg"], text=True, stderr=subprocess.DEVNULL
+            )
+        except (OSError, subprocess.CalledProcessError):
+            raw_dmesg = ""
+    else:
+        raw_dmesg = ""
+
+    for line in raw_dmesg.splitlines():
+        if re.search(r"dwc3|qmp|xhci|usb [12]-|ucsi|fsa4480|typec|superspeed", line, re.I):
+            dmesg_lines.append(line)
+
+    cur_spd = udc.get("current_speed", "")
+    udc_mbps = parse_udc_speed_mbps(cur_spd)
+    ext_mbps = max((parse_speed_mbps(d.get("speed", "")) for d in external), default=0)
+
+    if role == "host":
+        neg_mbps = ext_mbps
+        if ext_mbps >= 5000:
+            status = "SUPERSPEED_OK"
+        elif external:
+            status = "HOST_HIGHSPEED_ONLY"
+        else:
+            status = "HOST_NO_ACCESSORY"
+    else:
+        neg_mbps = max(udc_mbps, ext_mbps)
+        if udc_mbps >= 5000 or ext_mbps >= 5000:
+            status = "SUPERSPEED_OK"
+        elif udc_mbps > 0 or ext_mbps > 0:
+            status = "DEVICE_HIGHSPEED_ONLY"
+        else:
+            status = "NO_LINK"
+
+    return {
+        "mode": "device",
+        "status": status,
+        "role": role,
+        "negotiated_speed_mbps": neg_mbps,
+        "binds": binds,
+        "udc": udc,
+        "typec": typec,
+        "root_hubs": root_hubs,
+        "external_accessories": external,
+        "dmesg_matches": dmesg_lines[-20:],
+    }
+
+
+def print_human(report: dict) -> None:
+    print(f"mode={report['mode']} status={report['status']} negotiated_speed_mbps={report.get('negotiated_speed_mbps', 0)}")
+    if report["mode"] == "host":
+        print(f"port_location={report['port_location']}")
+        for p in report["companion_ports"]:
+            print(
+                f"  companion {p['port']} ctrl={p['controller']} state={p['state']} peer={p['peer'] or '-'}"
+            )
+        for d in report["target_devices"]:
+            print(
+                f"  device {d['dev']} {d['idVendor']}:{d['idProduct']} speed={d['speed']}M usb={d['version']} product={d['product']}"
+            )
+        for name, td in report["typec"].items():
+            partner = td.get("partner", {})
+            print(
+                f"  typec/{name}: data={td.get('data_role','-')} pwr={td.get('power_role','-')} "
+                f"partner_pd={partner.get('supports_usb_power_delivery','-')} pd_rev={partner.get('usb_power_delivery_revision','-')}"
+            )
+    else:
+        print(f"role={report['role'] or '-'} binds={report.get('binds', {})} udc={report['udc']}")
+        for name, td in report["typec"].items():
+            print(
+                f"  typec/{name}: orient={td.get('orientation','-')} data={td.get('data_role','-')} "
+                f"pwr={td.get('power_role','-')} cap={td.get('usb_capability','-')} opmode={td.get('power_operation_mode','-')}"
+            )
+        for rh in report["root_hubs"]:
+            print(f"  root_hub {rh['dev']} {rh['idVendor']}:{rh['idProduct']} speed={rh['speed']}M")
+        for ext in report["external_accessories"]:
+            print(
+                f"  accessory {ext['dev']} {ext['idVendor']}:{ext['idProduct']} speed={ext['speed']}M product={ext['product']}"
+            )
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Xiaomi Mi 11 (venus) USB SuperSpeed & accessory probe")
+    ap.add_argument("--mode", choices=("host", "device"), default="host")
+    ap.add_argument("--sysroot", default="/sys")
+    ap.add_argument("--port-loc", default="0x80000002", help="ACPI location ID of target host Type-C port")
+    ap.add_argument("--lsusb-file", help="Optional pre-captured lsusb -t output (for offline tests)")
+    ap.add_argument("--dmesg-file", help="Optional pre-captured kernel log (for offline tests)")
+    ap.add_argument("--skip-cmds", action="store_true", help="Do not invoke external lsusb/journalctl/dmesg")
+    ap.add_argument("--json", action="store_true", help="Print JSON output")
+    args = ap.parse_args()
+
+    report = run_host_probe(args) if args.mode == "host" else run_device_probe(args)
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print_human(report)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
