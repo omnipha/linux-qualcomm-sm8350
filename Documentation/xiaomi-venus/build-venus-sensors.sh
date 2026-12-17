@@ -103,7 +103,22 @@ dest_base() {
 write_placeholders() {
 	local dst="$1"
 
-	install -d -m 0755 "${dst}" "${dst}/config" "${dst}/registry"
+	install -d -m 0755 "${dst}" "${dst}/config" "${dst}/registry" "${dst}/../socinfo"
+	if [ -f "${src:-}/sns_reg_version" ]; then
+		install -m 0644 "${src}/sns_reg_version" "${dst}/sns_reg_version"
+	fi
+	if [ -d "${src:-}/../socinfo" ]; then
+		cp -a "${src}/../socinfo/." "${dst}/../socinfo/"
+		find "${dst}/../socinfo" -type f -exec chmod 0644 {} +
+	else
+		[ -s "${dst}/../socinfo/hw_platform" ] || printf 'MTP\n' > "${dst}/../socinfo/hw_platform"
+		[ -s "${dst}/../socinfo/platform_subtype" ] || printf 'Unknown\n' > "${dst}/../socinfo/platform_subtype"
+		[ -s "${dst}/../socinfo/platform_subtype_id" ] || printf '0\n' > "${dst}/../socinfo/platform_subtype_id"
+		[ -s "${dst}/../socinfo/platform_version" ] || printf '65536\n' > "${dst}/../socinfo/platform_version"
+		[ -s "${dst}/../socinfo/soc_id" ] || printf '415\n' > "${dst}/../socinfo/soc_id"
+		[ -s "${dst}/../socinfo/revision" ] || printf '2.1\n' > "${dst}/../socinfo/revision"
+		chmod 0644 "${dst}/../socinfo"/*
+	fi
 	cat > "${dst}/sns_reg.conf" <<'EOF'
 # VENUS_SENSOR_PLACEHOLDER
 # Placeholder for stock /vendor/etc/sensors/sns_reg_config
@@ -140,7 +155,22 @@ stage_tree() {
 	local src
 	src="$(resolve_stock_dir)"
 
-	install -d -m 0755 "${dst}" "${dst}/config" "${dst}/registry"
+	install -d -m 0755 "${dst}" "${dst}/config" "${dst}/registry" "${dst}/../socinfo"
+	if [ -f "${src:-}/sns_reg_version" ]; then
+		install -m 0644 "${src}/sns_reg_version" "${dst}/sns_reg_version"
+	fi
+	if [ -d "${src:-}/../socinfo" ]; then
+		cp -a "${src}/../socinfo/." "${dst}/../socinfo/"
+		find "${dst}/../socinfo" -type f -exec chmod 0644 {} +
+	else
+		[ -s "${dst}/../socinfo/hw_platform" ] || printf 'MTP\n' > "${dst}/../socinfo/hw_platform"
+		[ -s "${dst}/../socinfo/platform_subtype" ] || printf 'Unknown\n' > "${dst}/../socinfo/platform_subtype"
+		[ -s "${dst}/../socinfo/platform_subtype_id" ] || printf '0\n' > "${dst}/../socinfo/platform_subtype_id"
+		[ -s "${dst}/../socinfo/platform_version" ] || printf '65536\n' > "${dst}/../socinfo/platform_version"
+		[ -s "${dst}/../socinfo/soc_id" ] || printf '415\n' > "${dst}/../socinfo/soc_id"
+		[ -s "${dst}/../socinfo/revision" ] || printf '2.1\n' > "${dst}/../socinfo/revision"
+		chmod 0644 "${dst}/../socinfo"/*
+	fi
 
 	local reg_src=""
 	if [ -n "${src}" ]; then
@@ -159,7 +189,12 @@ stage_tree() {
 			find "${dst}/config" -type d -exec chmod 0755 {} +
 			find "${dst}/config" -type f -exec chmod 0644 {} +
 		fi
-		if [ -d "${src}/registry" ]; then
+		if [ -d "${src}/registry/registry" ]; then
+			cp -a "${src}/registry/registry/." "${dst}/registry/"
+			[ -f "${src}/registry/sns_reg_version" ] && install -m 0644 "${src}/registry/sns_reg_version" "${dst}/sns_reg_version"
+			find "${dst}/registry" -type d -exec chmod 0755 {} +
+			find "${dst}/registry" -type f -exec chmod 0644 {} +
+		elif [ -d "${src}/registry" ]; then
 			cp -a "${src}/registry/." "${dst}/registry/"
 			find "${dst}/registry" -type d -exec chmod 0755 {} +
 			find "${dst}/registry" -type f -exec chmod 0644 {} +

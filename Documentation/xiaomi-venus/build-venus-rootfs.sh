@@ -19,6 +19,7 @@ TIMEZONE_VAL="${VENUS_TIMEZONE:-UTC}"
 OMNIPHA_USER="${VENUS_USER:-user}"
 DEBS_DIR="${VENUS_OMNIPHA_DEBS_DIR:-${HOME}/phone-second-life-data/mb011/build/omnipha-debs-v16}"
 KERNEL_OUT="${OUT_DIR:-${REPO_ROOT}/out}"
+SSC_DEBS_DIR="${VENUS_SSC_DEBS_DIR:-${KERNEL_OUT}/venus-ssc-debs}"
 BUILD_DIR="${VENUS_ROOTFS_BUILD_DIR:-${KERNEL_OUT}/rootfs-venus}"
 DIST_DIR="${DIST_DIR:-${KERNEL_OUT}/dist-venus}"
 ROOTFS_SIZE="${VENUS_ROOTFS_SIZE:-4096M}"
@@ -36,6 +37,7 @@ BUILD_DIR (${BUILD_DIR}).
 
 Options:
   --debs-dir PATH         Directory containing Omnipha .deb packages
+  --ssc-debs-dir PATH     Directory containing libssc2 + iio-sensor-proxy .deb packages
   --authorized-keys PATH  SSH public key installed for root and ${OMNIPHA_USER}
   --out-dir PATH          Kernel Kbuild O= directory (default: ${KERNEL_OUT})
   --build-dir PATH        Rootfs output directory (default: ${BUILD_DIR})
@@ -50,8 +52,9 @@ EOF
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 		--debs-dir) DEBS_DIR="$2"; shift 2 ;;
+		--ssc-debs-dir) SSC_DEBS_DIR="$2"; shift 2 ;;
 		--authorized-keys) AUTHKEYS_SRC="$2"; shift 2 ;;
-		--out-dir) KERNEL_OUT="$2"; BUILD_DIR="${KERNEL_OUT}/rootfs-venus"; DIST_DIR="${KERNEL_OUT}/dist-venus"; shift 2 ;;
+		--out-dir) KERNEL_OUT="$2"; SSC_DEBS_DIR="${VENUS_SSC_DEBS_DIR:-${KERNEL_OUT}/venus-ssc-debs}"; BUILD_DIR="${KERNEL_OUT}/rootfs-venus"; DIST_DIR="${KERNEL_OUT}/dist-venus"; shift 2 ;;
 		--build-dir) BUILD_DIR="$2"; shift 2 ;;
 		--dist-dir) DIST_DIR="$2"; shift 2 ;;
 		--size) ROOTFS_SIZE="$2"; shift 2 ;;
@@ -87,7 +90,7 @@ resolve_authkeys() {
 }
 
 check_host_tools() {
-	for cmd in mmdebstrap dpkg-deb chroot tar sha256sum mke2fs e2fsck img2simg clang ld.lld aarch64-linux-gnu-gcc; do
+	for cmd in mmdebstrap dpkg-deb chroot tar sha256sum mke2fs e2fsck img2simg clang ld.lld aarch64-linux-gnu-gcc readelf; do
 		command -v "${cmd}" >/dev/null 2>&1 || die "missing host command: ${cmd}"
 	done
 	sudo -n true 2>/dev/null || die "passwordless sudo (sudo -n) is required for mmdebstrap chroot"
@@ -102,6 +105,18 @@ collect_omnipha_debs() {
 		[ -n "${match}" ] && [ -r "${match}" ] || die "missing .deb for '${pkg}' in ${DEBS_DIR}"
 		OMNIPHA_DEBS+=("${match}")
 	done
+
+	local libssc_deb iio_deb
+	libssc_deb="$(find "${SSC_DEBS_DIR}" -maxdepth 1 -type f -name 'libssc2_*.deb' 2>/dev/null | sort -V | tail -n1 || true)"
+	iio_deb="$(find "${SSC_DEBS_DIR}" -maxdepth 1 -type f -name 'iio-sensor-proxy_*.deb' 2>/dev/null | sort -V | tail -n1 || true)"
+	if [ -z "${libssc_deb}" ] || [ -z "${iio_deb}" ]; then
+		"${SCRIPT_DIR}/build-venus-ssc-debs.sh" --out-dir "${SSC_DEBS_DIR}" >>"${LOG}" 2>&1
+		libssc_deb="$(find "${SSC_DEBS_DIR}" -maxdepth 1 -type f -name 'libssc2_*.deb' | sort -V | tail -n1 || true)"
+		iio_deb="$(find "${SSC_DEBS_DIR}" -maxdepth 1 -type f -name 'iio-sensor-proxy_*.deb' | sort -V | tail -n1 || true)"
+	fi
+	[ -n "${libssc_deb}" ] && [ -r "${libssc_deb}" ] || die "missing libssc2 .deb in ${SSC_DEBS_DIR}"
+	[ -n "${iio_deb}" ] && [ -r "${iio_deb}" ] || die "missing iio-sensor-proxy .deb in ${SSC_DEBS_DIR}"
+	OMNIPHA_DEBS+=("${libssc_deb}" "${iio_deb}")
 }
 
 STAGE_ROOT=""
@@ -250,7 +265,7 @@ verify_rootfs_contract() {
 	for required in \
 		keel deck deck-common deck-mobile-tweaks deck-plugins rudder rudder-common \
 		openssh-server systemd seatd sudo kbd \
-		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy; do
+		mesa-vulkan-drivers vulkan-tools hexagonrpcd libssc2 iio-sensor-proxy; do
 		grep -q "^${required}	" "${PKG_LIST}" || die "required package missing: ${required}"
 	done
 	for bin in \
@@ -264,6 +279,7 @@ verify_rootfs_contract() {
 		usr/bin/hexagonrpcd \
 		usr/libexec/hexagonrpc/hexagonrpcd \
 		usr/bin/monitor-sensor \
+		usr/bin/ssccli \
 		usr/libexec/iio-sensor-proxy \
 		sbin/init \
 		sbin/reboot-bootloader \
@@ -285,12 +301,18 @@ verify_rootfs_contract() {
 	sudo -n test -s "${root}/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so" || die "missing freedreno Vulkan ICD library"
 	sudo -n test -f "${root}/usr/lib/systemd/system/hexagonrpcd.service" || die "missing hexagonrpcd.service"
 	sudo -n test -f "${root}/usr/lib/systemd/system/iio-sensor-proxy.service" || die "missing iio-sensor-proxy.service"
+	sudo -n grep -q 'AF_QIPCRTR' "${root}/usr/lib/systemd/system/iio-sensor-proxy.service" || die "iio-sensor-proxy.service missing AF_QIPCRTR"
+	sudo -n readelf -d "${root}/usr/libexec/iio-sensor-proxy" | grep -q 'libssc\.so\.2' || die "iio-sensor-proxy is not linked against libssc.so.2"
+	sudo -n test -s "${root}/etc/systemd/system/iio-sensor-proxy.service.d/10-venus-ssc.conf" || die "missing iio-sensor-proxy.service.d/10-venus-ssc.conf"
+	sudo -n grep -q 'AF_QIPCRTR' "${root}/etc/systemd/system/iio-sensor-proxy.service.d/10-venus-ssc.conf" || die "10-venus-ssc.conf missing AF_QIPCRTR"
+	sudo -n grep -q 'ssc-accel' "${root}/etc/udev/rules.d/81-venus-iio-sensor-proxy.rules" || die "81-venus-iio-sensor-proxy.rules missing ssc-accel"
 	sudo -n test -f "${root}/etc/systemd/system/hexagonrpcd.service.d/override.conf" || die "missing hexagonrpcd.service.d/override.conf"
 	sudo -n test -L "${root}/etc/systemd/system/default.target.wants/hexagonrpcd.service" || die "hexagonrpcd.service not enabled in default.target.wants"
 	sudo -n test -d "${root}/var/lib/venus/sensors" || die "missing /var/lib/venus/sensors"
 	sudo -n test -s "${root}/var/lib/venus/sensors/sensors/sns_reg.conf" || die "missing /var/lib/venus/sensors/sensors/sns_reg.conf"
 	sudo -n test -d "${root}/var/lib/venus/sensors/sensors/config" || die "missing /var/lib/venus/sensors/sensors/config"
 	sudo -n test -d "${root}/var/lib/venus/sensors/sensors/registry" || die "missing /var/lib/venus/sensors/sensors/registry"
+	sudo -n test -d "${root}/var/lib/venus/sensors/socinfo" || die "missing /var/lib/venus/sensors/socinfo"
 	while IFS= read -r link; do
 		local target
 		target="$(sudo -n readlink "${link}")"
@@ -330,7 +352,7 @@ main() {
 		libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gsettings-desktop-schemas mutter-common feedbackd
 		gnome-console libgl1-mesa-dri libegl-mesa0 libgbm1 libgles2 mesa-utils-bin mesa-vulkan-drivers vulkan-tools libinput-bin libinput-tools evtest grim slurp wlr-randr
 		network-manager wpasupplicant iw wireless-regdb bluez rfkill systemd-timesyncd
-		rmtfs tqftpserv qrtr-tools libqmi-utils modemmanager gnss-share hexagonrpcd iio-sensor-proxy
+		rmtfs tqftpserv qrtr-tools libqmi-utils libprotobuf-c1 libqrtr-glib0 modemmanager gnss-share hexagonrpcd iio-sensor-proxy
 		alsa-utils alsa-ucm-conf i2c-tools v4l-utils
 		fonts-dejavu-core fonts-lato fonts-noto-core adwaita-icon-theme hunspell-en-us
 	)

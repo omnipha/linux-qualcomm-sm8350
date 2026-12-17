@@ -34,6 +34,7 @@
 
 #define QMI_TLV_PAYLOAD         0x01U
 #define QMI_TLV_RESULT          0x02U
+#define QMI_TLV_IND_PAYLOAD     0x02U
 #define QMI_TLV_CLIENT_ID       0x10U
 
 #define SNS_STD_MSGID_ATTR_REQ          1U
@@ -45,8 +46,8 @@
 #define SNS_STD_SENSOR_MSGID_EVENT      1025U
 
 #define SNS_ATTR_ID_NAME        0
-#define SNS_ATTR_ID_TYPE        1
-#define SNS_ATTR_ID_VENDOR      2
+#define SNS_ATTR_ID_VENDOR      1
+#define SNS_ATTR_ID_TYPE        2
 #define SNS_ATTR_ID_AVAILABLE   4
 #define SNS_ATTR_ID_RATES       6
 #define SNS_ATTR_ID_STREAM_TYPE 11
@@ -280,7 +281,7 @@ static size_t build_client_req_pb(uint8_t *out, size_t cap,
 		pb_f_bytes(&b_std, 2, inner_pb, inner_len);
 
 	pb_f_bytes(&b_top, 1, b_suid.data, b_suid.len);
-	pb_f_varint(&b_top, 2, msg_id);
+	pb_f_fixed32(&b_top, 2, msg_id);
 	pb_f_bytes(&b_top, 3, b_susp.data, b_susp.len);
 	pb_f_bytes(&b_top, 4, b_std.data, b_std.len);
 
@@ -612,7 +613,7 @@ static bool recv_ssc_ind_event(int sock, int timeout_ms,
 
 		const uint8_t *val = NULL;
 		uint16_t vlen = 0;
-		if (!qmi_find_tlv(rbuf + 7, blen, QMI_TLV_PAYLOAD, &val, &vlen) || vlen < 2)
+		if (!qmi_find_tlv(rbuf + 7, blen, QMI_TLV_IND_PAYLOAD, &val, &vlen) || vlen < 2)
 			continue;
 
 		uint16_t pblen = get_le16(val);
@@ -815,13 +816,6 @@ int main(int argc, char **argv)
 	int sock = socket(AF_QIPCRTR, SOCK_DGRAM, 0);
 	if (sock < 0) {
 		perror("socket(AF_QIPCRTR)");
-		return 1;
-	}
-
-	struct sockaddr_qrtr bind_sq = { .sq_family = AF_QIPCRTR };
-	if (bind(sock, (struct sockaddr *)&bind_sq, sizeof(bind_sq)) < 0) {
-		perror("bind(AF_QIPCRTR)");
-		close(sock);
 		return 1;
 	}
 

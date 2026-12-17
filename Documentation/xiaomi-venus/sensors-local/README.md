@@ -4,9 +4,11 @@
 
 | Stock Android Path on `M2011K2G` | Target in Local Staging Tree (`sensors-local/`) | Target on Rootfs |
 |---|---|---|
-| `/vendor/etc/sensors/sns_reg_config` | `sensors/sns_reg.conf` | `/var/lib/venus/sensors/sensors/sns_reg.conf` |
+| `/vendor/etc/sensors/sns_reg_config` (`vendor_a` inside `super`) | `sensors/sns_reg.conf` | `/var/lib/venus/sensors/sensors/sns_reg.conf` |
 | `/vendor/etc/sensors/config/*` (`.json` sensor/bus/calibration configs) | `sensors/config/` | `/var/lib/venus/sensors/sensors/config/` |
-| `/mnt/vendor/persist/sensors/registry/*` (typically `registry/*` parsed registry files) | `sensors/registry/` | `/var/lib/venus/sensors/sensors/registry/` |
+| `/mnt/vendor/persist/sensors/registry/registry/*` (`persist` flattened one level) | `sensors/registry/` | `/var/lib/venus/sensors/sensors/registry/` |
+| `/mnt/vendor/persist/sensors/registry/sns_reg_version` (`persist`) | `sensors/sns_reg_version` | `/var/lib/venus/sensors/sensors/sns_reg_version` |
+| `/sys/devices/soc0/{soc_id,revision,hw_platform,platform_subtype*}` | `socinfo/` (optional; defaults staged by `build-venus-sensors.sh`) | `/var/lib/venus/sensors/socinfo/` |
 
 ## Owner Procedure (Before Next On-Device Sensor Run)
 
