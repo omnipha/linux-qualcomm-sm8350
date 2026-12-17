@@ -99,6 +99,9 @@ static const char *lpi_gpio_get_function_name(struct pinctrl_dev *pctldev,
 {
 	struct lpi_pinctrl *pctrl = pinctrl_dev_get_drvdata(pctldev);
 
+	if (function >= pctrl->data->nfunctions)
+		return NULL;
+
 	return pctrl->data->functions[function].name;
 }
 
@@ -108,6 +111,9 @@ static int lpi_gpio_get_function_groups(struct pinctrl_dev *pctldev,
 					unsigned *const num_qgroups)
 {
 	struct lpi_pinctrl *pctrl = pinctrl_dev_get_drvdata(pctldev);
+
+	if (function >= pctrl->data->nfunctions)
+		return -EINVAL;
 
 	*groups = pctrl->data->functions[function].groups;
 	*num_qgroups = pctrl->data->functions[function].ngroups;
@@ -119,9 +125,15 @@ static int lpi_gpio_set_mux(struct pinctrl_dev *pctldev, unsigned int function,
 			    unsigned int group)
 {
 	struct lpi_pinctrl *pctrl = pinctrl_dev_get_drvdata(pctldev);
-	const struct lpi_pingroup *g = &pctrl->data->groups[group];
+	const struct lpi_pingroup *g;
 	u32 io_val, val;
-	int i, pin = g->pin, ret;
+	int i, pin, ret;
+
+	if (group >= pctrl->data->ngroups)
+		return -EINVAL;
+
+	g = &pctrl->data->groups[group];
+	pin = g->pin;
 
 	for (i = 0; i < g->nfuncs; i++) {
 		if (g->funcs[i] == function)

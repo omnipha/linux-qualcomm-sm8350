@@ -262,12 +262,18 @@ static int pmic_gpio_get_groups_count(struct pinctrl_dev *pctldev)
 static const char *pmic_gpio_get_group_name(struct pinctrl_dev *pctldev,
 					    unsigned pin)
 {
+	if (pin >= pctldev->desc->npins)
+		return NULL;
+
 	return pctldev->desc->pins[pin].name;
 }
 
 static int pmic_gpio_get_group_pins(struct pinctrl_dev *pctldev, unsigned pin,
 				    const unsigned **pins, unsigned *num_pins)
 {
+	if (pin >= pctldev->desc->npins)
+		return -EINVAL;
+
 	*pins = &pctldev->desc->pins[pin].number;
 	*num_pins = 1;
 	return 0;
@@ -289,6 +295,9 @@ static int pmic_gpio_get_functions_count(struct pinctrl_dev *pctldev)
 static const char *pmic_gpio_get_function_name(struct pinctrl_dev *pctldev,
 					       unsigned function)
 {
+	if (function >= ARRAY_SIZE(pmic_gpio_functions))
+		return NULL;
+
 	return pmic_gpio_functions[function];
 }
 
@@ -706,11 +715,19 @@ static void pmic_gpio_config_dbg_show(struct pinctrl_dev *pctldev,
 			seq_printf(s, " %-4s",
 					pad->output_enabled ? "out" : "in");
 		seq_printf(s, " %-4s", str_high_low(pad->out_value));
-		seq_printf(s, " %-7s", pmic_gpio_functions[function]);
+		seq_printf(s, " %-7s",
+			   function < ARRAY_SIZE(pmic_gpio_functions) ?
+			   pmic_gpio_functions[function] : "unknown");
 		seq_printf(s, " vin-%d", pad->power_source);
-		seq_printf(s, " %-27s", biases[pad->pullup]);
-		seq_printf(s, " %-10s", buffer_types[pad->buffer_type]);
-		seq_printf(s, " %-7s", strengths[pad->strength]);
+		seq_printf(s, " %-27s",
+			   pad->pullup < ARRAY_SIZE(biases) ?
+			   biases[pad->pullup] : "unknown");
+		seq_printf(s, " %-10s",
+			   pad->buffer_type < ARRAY_SIZE(buffer_types) ?
+			   buffer_types[pad->buffer_type] : "unknown");
+		seq_printf(s, " %-7s",
+			   pad->strength < ARRAY_SIZE(strengths) ?
+			   strengths[pad->strength] : "unknown");
 		seq_printf(s, " atest-%d", pad->atest);
 		seq_printf(s, " dtest-%d", pad->dtest_buffer);
 	}

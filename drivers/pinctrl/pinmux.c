@@ -96,9 +96,8 @@ bool pinmux_can_be_used_for_gpio(struct pinctrl_dev *pctldev, unsigned int pin)
 	if (!desc || !ops)
 		return true;
 
-	mux_setting = desc->mux_setting;
-
 	guard(mutex)(&desc->mux_lock);
+	mux_setting = desc->mux_setting;
 	if (mux_setting && ops->function_is_gpio)
 		func_is_gpio = ops->function_is_gpio(pctldev, mux_setting->func);
 
@@ -135,12 +134,11 @@ static int pin_request(struct pinctrl_dev *pctldev,
 		goto out;
 	}
 
-	mux_setting = desc->mux_setting;
-
 	dev_dbg(pctldev->dev, "request pin %d (%s) for %s\n",
 		pin, desc->name, owner);
 
 	scoped_guard(mutex, &desc->mux_lock) {
+		mux_setting = desc->mux_setting;
 		if (mux_setting) {
 			if (ops->function_is_gpio)
 				gpio_ok = ops->function_is_gpio(pctldev,
@@ -549,8 +547,11 @@ void pinmux_disable_setting(const struct pinctrl_setting *setting)
 				 pins[i]);
 			continue;
 		}
-		scoped_guard(mutex, &desc->mux_lock)
+		scoped_guard(mutex, &desc->mux_lock) {
 			is_equal = (desc->mux_setting == &(setting->data.mux));
+			if (is_equal)
+				desc->mux_setting = NULL;
+		}
 
 		if (is_equal) {
 			pin_free(pctldev, pins[i], NULL);

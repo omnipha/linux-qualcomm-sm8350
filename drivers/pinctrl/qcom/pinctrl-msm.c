@@ -135,6 +135,9 @@ static const char *msm_get_group_name(struct pinctrl_dev *pctldev,
 {
 	struct msm_pinctrl *pctrl = pinctrl_dev_get_drvdata(pctldev);
 
+	if (group >= pctrl->soc->ngroups)
+		return NULL;
+
 	return pctrl->soc->groups[group].grp.name;
 }
 
@@ -144,6 +147,9 @@ static int msm_get_group_pins(struct pinctrl_dev *pctldev,
 			      unsigned *num_pins)
 {
 	struct msm_pinctrl *pctrl = pinctrl_dev_get_drvdata(pctldev);
+
+	if (group >= pctrl->soc->ngroups)
+		return -EINVAL;
 
 	*pins = pctrl->soc->groups[group].grp.pins;
 	*num_pins = pctrl->soc->groups[group].grp.npins;
@@ -180,6 +186,9 @@ static int msm_pinmux_set_mux(struct pinctrl_dev *pctldev,
 	unsigned long flags;
 	u32 val, mask;
 	int i;
+
+	if (group >= pctrl->soc->ngroups)
+		return -EINVAL;
 
 	g = &pctrl->soc->groups[group];
 	mask = GENMASK(g->mux_bit + order_base_2(g->nfuncs) - 1, g->mux_bit);
@@ -436,6 +445,9 @@ static int msm_config_group_set(struct pinctrl_dev *pctldev,
 	int ret;
 	u32 val;
 	int i;
+
+	if (group >= pctrl->soc->ngroups)
+		return -EINVAL;
 
 	g = &pctrl->soc->groups[group];
 
