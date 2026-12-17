@@ -7,7 +7,7 @@
 ![State](https://img.shields.io/badge/state-Linux%20booting-yellowgreen)
 ![Units](https://img.shields.io/badge/tested%20devices-1-lightgrey)
 
-[⬅ Overview](../../README.md) · [Measurements](status-details.md) · [Build](BUILD.md) · [Rootfs](ROOTFS.md) · [Open issues](https://github.com/omnipha/linux-qualcomm-sm8350/issues?q=is%3Aissue+is%3Aopen+label%3Adevice%3Avenus)
+[⬅ Overview](../../README.md) · [Measurements](status-details.md) · [Merge plan](MERGE-PLAN.md) · [Build](BUILD.md) · [Rootfs](ROOTFS.md) · [Open issues](https://github.com/omnipha/linux-qualcomm-sm8350/issues?q=is%3Aissue+is%3Aopen+label%3Adevice%3Avenus)
 
 </div>
 
