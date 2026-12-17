@@ -13,13 +13,13 @@
 
 ✅ works · 🟡 partial · ⚪ not measured · 🔴 blocked
 
-Measured on `LE2123` (1 unit), kernel `7.3.8-g699c33af851f` (`2026-12-11`) through `7.3.8-g91fa9820cef8` (commit `91fa9820c`, `2026-12-17`). Results do not transfer to other units or models.
+Measured on `LE2123` (1 unit), kernel `7.3.8-g699c33af851f` (`2026-12-11`) through `7.3.8-g9962508c382b` (commit `9962508c3`, `2026-12-17`). Results do not transfer to other units or models.
 
 ## 🧱 Core
 
 | | Area | State | Open |
 |---|---|---|---|
-| ✅ | Boot, storage | Slot `_b` (`boot_b` `6fbec9b8873c` `10346496` B, `vendor_boot_b` `4daeff60229a` `201326592` B for `7.3.8-ga344a9680862` booted & readback-verified), `lemonadep-kernel-update --verify` & `lemonadep-ufs-verify` (`Active=1 Successful=1 Bootable=1`, `_a` untouched), taint `0`, `0` failed units, UFS 6 LUNs (`7.3.8-ga344a9680862`, `a344a9680`, `2026-12-17`) | `qbootctl` lacks cmdline `slot_suffix` (resolved via `vbmeta.device` PARTUUID) |
+| ✅ | Boot, storage | Slot `_b` (`boot_b` `b27ef422f904` `10346496` B, `vendor_boot_b` `4daeff60229a` `201326592` B for `7.3.8-g9962508c382b` booted & readback-verified), `lemonadep-kernel-update --verify` & `lemonadep-ufs-verify` (`Active=1 Successful=1 Bootable=1`, `_a` untouched), taint `0`, `0` failed units, UFS 6 LUNs (`7.3.8-g9962508c382b`, `9962508c3`, `2026-12-17`) | `qbootctl` lacks cmdline `slot_suffix` (resolved via `vbmeta.device` PARTUUID) |
 | ✅ | Fastboot return | Automatic: panic (`8.1 s`), watchdog (`42.2 s`), broken boot (`15.1 s`, `699c33af851f`, `2026-12-11`) | Hardware watchdog not exposed (TZ-owned) |
 | ✅ | Thermal, cpufreq | 35 zones, 3 policies; 180 s NEON burn peak `93.6 °C` (`cpu7-bottom`), `step_wise` `90 °C` cap `policy4`/`7` state `3`, `0` warnings (`7.3.8-g4a18492a8a8d`, `4a18492a8`, `2026-12-16`) | `pm8350c-thermal` stage-alarm only (`37.0 °C` default); EPSS caps 8-core Prime at `2688 MHz` & couples Gold HW floor to Prime |
 | ✅ | Stability | `3.34 h` active soak (`21` cycles `0..20`, `3.87 h` uptime on `7.3.8-gb226179cb49c`, `b226179cb`, `2026-12-16`) + `4.5 h` earlier uptime (`411b3e933`); `68/68` debugfs `gpio`/`pinctrl/*`/`regulator_summary` reads clean (`0` oops, taint `0`, `0` failed units on `7.3.8-g91fa9820cef8`, `91fa9820c`, `2026-12-17`) | Stopped at `21/37` cycles (`3.34 h` of `6 h`) by owner order; [#37](https://github.com/omnipha/linux-qualcomm-sm8350/issues/37) historical 2026-12-12 reset cause unknown; `ramoops@0xe9700000` (`ecc=16`, `oops=panic`) logs `8` uncorrectable header errors across reboots leaving `/sys/fs/pstore` empty, and no `sysrq-c` crash test was run (`< 20 min` since reset / fastboot-return risk) |
@@ -30,7 +30,7 @@ Measured on `LE2123` (1 unit), kernel `7.3.8-g699c33af851f` (`2026-12-11`) throu
 
 | | Area | State | Open |
 |---|---|---|---|
-| ✅ | Display | 1080×2412 @ 120 Hz, `msm` DRM/DPU/DSI/vblank, MIPI DCS (`rddisbv` `16..4095`), `deck` `grim` capture (`a19083cba`); `0` `no encoder found for crtc`, `crtc-0/state` `0` `WARN_ON` (`7.3.8-g4a18492a8a8d`, `4a18492a8`, `2026-12-16`) | Compositor capture and panel state; no camera on the panel |
+| ✅ | Display | 1080×2412 @ 120 Hz, `msm` DRM/DPU/DSI/vblank, MIPI DCS (`rddisbv` `16..4095`), `deck` `grim` capture (`a19083cba`); `0` `no encoder found for crtc`, `crtc-0/state` `0` `WARN_ON` (`4a18492a8`); `#172` (`9962508c3`): `0` `keel` `EBUSY` / `plane-6` `busy with a previous commit` across `deck` restart & `4+4`/`10+10` virtual-pointer shade swipes (`692` `FB` + `345` `NOFB`), `0` post-boot DPU/DSI errors, `120 Hz` `wp_presentation` (`8.335 ms` median, `2609` presented, `0` discarded, `7.3.8-g9962508c382b`, `9962508c3`, `2026-12-17`) | Compositor capture, `wp_presentation`, and panel state; no camera or human eye on the panel |
 | 🟡 | Touch | Synaptics TCM `s3908`: fw `EE003022`, `1439x3215`, `7/7` selftest, `evdev`/`libinput`/`keel` `event2`, IRQ `158` clean (`7.3.8-gaf05b3059b69`, `af05b3059`, `2026-12-17`) | [#149](https://github.com/omnipha/linux-qualcomm-sm8350/issues/149) no physical finger input performed; no real touch coordinate trace |
 | ✅ | GPU | Adreno 660, `freedreno` GLES 3.2 (`115.4 FPS`), devfreq `315–840 MHz` (`2181d8cd1`, `2026-12-11`) | |
 | ✅ | Haptics | AW8697 `/dev/input/event5` (`2026-12-13`); `FF_RUMBLE` ioctl (`9fc283da1`, `2026-12-12`) | |
