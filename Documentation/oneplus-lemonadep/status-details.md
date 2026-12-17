@@ -794,3 +794,24 @@ Measured read-only on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`), kerne
   - Added `struct oplus_sensor_hw.mag` (`parameter_number`, `rsv[9]`, `soft_mag_parameter[18]` at `offsetof == 0x2c`, `pad[17]`), `parse_mag_hw()`, and `case OPLUS_SENSOR_TYPE_MAG:` in `drivers/soc/qcom/oplus_sensor_devinfo.c`, with `static_assert(offsetof(struct oplus_sensor_hw, mag.soft_mag_parameter) == 0x2c)`.
   - Verified native arm64 build: `make ARCH=arm64 O=/tmp/kbuild-check omnipha_sm8350_defconfig && make ARCH=arm64 O=/tmp/kbuild-check -j8 drivers/soc/qcom/oplus_sensor_devinfo.o` exited `0` with zero warnings (`CC drivers/soc/qcom/oplus_sensor_devinfo.o`), then removed `/tmp/kbuild-check`.
   - **Pending post-flash check:** Rebuild/flash a kernel containing the updated `oplus_sensor_devinfo.c`, verify dmesg `populated SMEM 130 ... mag(name=2 p0=9903)`, and run `ssccli --sensor magnetometer --timeout 3`, `mag_cal`, and `geomag_rv` to confirm non-zero μT magnetometer readings (`#171` remains open until verified on booted new kernel).
+
+### Pre-Reboot Build & Slot `_b` OTA Flash (`7.3.8-g9329892aec1f`, `#171` & `#159`, `2026-12-17`)
+
+- **Built from:** `main` commit `9329892ae` (includes `#171` SMEM `130` `soft-mag-parameter` fix `9329892ae` and `#159` IST8801 hall IRQ DT fix `e51b606aa`), kernel release `7.3.8-g9329892aec1f`, on `LE2123` (`mb016`, running rescue kernel `7.3.8-gaf05b3059b69`).
+- **Build & packaging (`out/dist/`):**
+  - `python3 tools/lemonadep_hybrid_dtb.py --stock-vendor-boot /var/lib/lemonadep-stock/vendor_boot_slot_b.img --out-dtb out/lemonadep-hybrid.dtb` (`475,381` B; in-place `dtb#0` replacement padded `475,381 -> 476,689` B with `dtbo` / `AVB0`/`AVBf` preserved).
+  - `./build-lemonadep.sh --kernel Image.gz --dtb out/lemonadep-hybrid.dtb --stock-vendor-boot /var/lib/lemonadep-stock/vendor_boot_slot_b.img` + `INSTALL_MOD_STRIP=1` `modules_install` packaged into root-owned `modules.tar.gz` (`--owner=0 --group=0 --numeric-owner`, `lib/modules/7.3.8-g9329892aec1f/...` only, zero `lib/` or `lib/modules/` entries):
+    - `Image` (`21,256,200` B): `2c77d8fa835d3e18a28113e769680ef4b935d9432c2c0ef3721d003a2e0034be`
+    - `Image.gz` (`9,147,218` B): `89db30822d5ee5641e8a2218ffd856444072a91934dc3e127270cf99caa5ac7f`
+    - `sm8350-oneplus-lemonadep.dtb` (`475,381` B): `d50a824663fe0f2c5363382eea87608b2f5d3d5f8b51681d63f3c2d0158a8ba2`
+    - `boot.img` (`10,346,496` B): `ac04b3ad41be9395ba471cd1e0ec8e8cbd23e1fb558871bf3c8a6e369b4e8a5b`
+    - `vendor_boot.img` (`201,326,592` B): `4daeff60229a04aa55423af7fc7436ff4b57610fcdfcf7c39d55f7b9e746fb60`
+    - `modules.tar.gz` (`4,162,770` B): `90dcb207b56d4e1f5efdf31f092ee4910ac0f56339901816a8ff7ce7ec71eac5`
+- **OTA dry-run, slot `_b` flash & gate verification (slot `_a` untouched):**
+  - `sudo -n /usr/local/sbin/lemonadep-kernel-update --boot out/dist/boot.img --vendor-boot out/dist/vendor_boot.img --modules out/dist/modules.tar.gz --sha256sums out/dist/SHA256SUMS --slot b --dry-run`: `DRY-RUN OK (slot=_b, explicit --slot): would write /dev/sde43 and /dev/sde55`.
+  - Real update without `--reboot`: backed up prior slot `_b` images to `/var/backups/lemonadep-ota/{boot_b,vendor_boot_b}.prev.img`, installed `/lib/modules/7.3.8-g9329892aec1f` (`depmod -a`), flashed and readback-verified `/dev/sde43` (`boot_b`) and `/dev/sde55` (`vendor_boot_b`), and updated `/boot/{boot.img,vendor_boot.img,SHA256SUMS}` (`sha256sum -c` OK).
+  - `sudo -n /usr/local/sbin/lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b ... /dev/sde43 (10346496 B) sha256=ac04b3ad41be9395ba471cd1e0ec8e8cbd23e1fb558871bf3c8a6e369b4e8a5b; /dev/sde55 (201326592 B) sha256=4daeff60229a04aa55423af7fc7436ff4b57610fcdfcf7c39d55f7b9e746fb60`.
+  - `sudo -n /usr/local/sbin/lemonadep-ufs-verify`: `boot_lun_enabled: 0x00000002`, `Current slot: _b`, `SLOT _a` untouched (`Active=0 Successful=1 Bootable=0`), `SLOT _b` (`Active=1 Successful=1 Bootable=1`), `VERIFY OK`.
+  - `python3 tools/lemonadep_cmdline_gate.py --boot /boot/boot.img --vendor-boot /boot/vendor_boot.img`: `Effective cmdline gate OK (v3): root=PARTLABEL=linux rootfstype=ext4 rootwait verified in boot.img + vendor_boot.img` (`panic=5` and `lemonadep_watchdog=600` present).
+  - `stat -c "%a %U:%G" /usr/lib /usr/lib/modules /usr/lib/modules/7.3.8-g9329892aec1f`: all `755 root:root`.
+- **Limits:** Post-reboot runtime verification of `#171` (SMEM `130` `mag(name=2 p0=9903)` and non-zero magnetometer readings) and `#159` (hall IRQ mapping) is pending reboot into `7.3.8-g9329892aec1f`.
