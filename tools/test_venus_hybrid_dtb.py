@@ -419,8 +419,16 @@ class VenusHybridDtbTest(unittest.TestCase):
                 self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,cci0"))
                 self.assertIn('status = "disabled";', _node_text(merged_dts, "/soc/qcom,cci1"))
                 self.assertIn('compatible = "qcom,sm8350-camcc";', _node_text(merged_dts, "/soc/qcom,camcc@ad00000"))
-                self.assertIn('compatible = "qcom,pm8350c-flash-led", "qcom,spmi-flash-led";',
-                              _node_text(merged_dts, "/soc/qcom,spmi@c440000/qcom,pm8350c@2/led-controller-ml@ee00"))
+                flash_merged = _node_text(
+                    merged_dts,
+                    "/soc/qcom,spmi@c440000/qcom,pm8350c@2/led-controller-ml@ee00",
+                )
+                self.assertIn('compatible = "qcom,pm8350c-flash-led", "qcom,spmi-flash-led";', flash_merged)
+                self.assertIn('status = "okay";', flash_merged)
+                self.assertIn("led-sources = <0x01>;", flash_merged)
+                self.assertIn("led-max-microamp = <0x7a120>;", flash_merged)
+                self.assertIn("flash-max-microamp = <0x16e360>;", flash_merged)
+                self.assertIn("flash-max-timeout-us = <0x138800>;", flash_merged)
                 self.assertIn('compatible = "qcom,pm8008";',
                               _node_text(merged_dts, "/soc/geniqup-ml@ac0000/i2c-ml@a94000/pmic@8"))
                 self.assertIn('compatible = "qcom,pm8008";',

@@ -69,6 +69,13 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 		install -d -m 0755 "${ROOT}/usr/local/sbin"
 		install -m 0755 "${repo_root}/tools/sm8350-reboot-fastboot" "${ROOT}/usr/local/sbin/venus-reboot-fastboot"
 	fi
+	if [ -x "${SRC}/venus-camera-flash" ]; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		install -m 0755 "${SRC}/venus-camera-flash" "${ROOT}/usr/local/bin/venus-camera-flash"
+	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_camera_flash.py" ]; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		install -m 0755 "${repo_root}/tools/venus_camera_flash.py" "${ROOT}/usr/local/bin/venus-camera-flash"
+	fi
 	if [ -n "${repo_root}" ] && [ -f "${repo_root}/Documentation/oneplus-lemonadep/gadget-setup.sh" ]; then
 		install -d -m 0755 "${ROOT}/usr/local/sbin"
 		install -m 0755 "${repo_root}/Documentation/oneplus-lemonadep/gadget-setup.sh" "${ROOT}/usr/local/sbin/gadget-setup.sh"
