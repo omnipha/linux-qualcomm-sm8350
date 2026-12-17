@@ -188,11 +188,13 @@ def fetch_to_file(src: str, dst: str) -> str:
     return sha256_file(dst)
 
 
-def validate_boot_v3(path: str, require_panic: bool) -> str:
+def _parse_boot_v3_header(path: str) -> tuple[int, int, str]:
     with open(path, "rb") as f:
         raw = f.read(4096)
+    if len(raw) < BOOT_V3.size:
+        raise ValueError(f"{path}: truncated v3 boot header ({len(raw)} B)")
     fields = BOOT_V3.unpack_from(raw, 0)
-    magic, ksz, rsz, os_ver, hdr_sz = fields[0:5]
+    magic, ksz, rsz, _, _ = fields[0:5]
     hdr_ver = fields[9]
     cmdline_b = fields[10]
     if magic != BOOT_MAGIC:
@@ -202,6 +204,20 @@ def validate_boot_v3(path: str, require_panic: bool) -> str:
     if ksz == 0 or rsz == 0:
         raise ValueError(f"{path}: empty kernel or ramdisk")
     cmdline = cmdline_b.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+    return ksz, rsz, cmdline
+
+
+def boot_v3_image_size(path: str) -> int:
+    """Return the exact v3 boot.img byte size (4096 header + page-aligned kernel + ramdisk)."""
+    ksz, rsz, _ = _parse_boot_v3_header(path)
+    page_size = 4096
+    k_aligned = ((ksz + page_size - 1) // page_size) * page_size
+    r_aligned = ((rsz + page_size - 1) // page_size) * page_size
+    return page_size + k_aligned + r_aligned
+
+
+def validate_boot_v3(path: str, require_panic: bool) -> str:
+    _, _, cmdline = _parse_boot_v3_header(path)
     if require_panic and "panic=" not in cmdline:
         raise ValueError(f"{path}: cmdline missing panic= fastboot safety")
     return cmdline
@@ -251,6 +267,8 @@ def read_fdt_chosen_bootargs(blob: bytes) -> str:
 def validate_vendor_boot_v3(path: str) -> str:
     with open(path, "rb") as f:
         raw = f.read(4096)
+        if len(raw) < VENDOR_BOOT_V3.size:
+            raise ValueError(f"{path}: truncated v3 vendor_boot header ({len(raw)} B)")
         fields = VENDOR_BOOT_V3.unpack_from(raw, 0)
         if fields[0] != VENDOR_BOOT_MAGIC:
             raise ValueError(f"{path}: bad VNDRBOOT magic")
@@ -395,12 +413,20 @@ def verify_slot_state(
     boot_dev, boot_size, boot_sha = _verify_partition_image(
         boot_dir, sums, sums_path, "boot.img", f"boot_{target_slot}", part_dev_resolver
     )
+    boot_file = os.path.join(boot_dir, "boot.img")
+    expected_boot_size = boot_v3_image_size(boot_file)
+    if boot_size != expected_boot_size:
+        raise RuntimeError(
+            f"{boot_file} size {boot_size} B != v3 header-derived length {expected_boot_size} B"
+        )
+
     vboot_dev, vboot_size, vboot_sha = _verify_partition_image(
         boot_dir, sums, sums_path, "vendor_boot.img", f"vendor_boot_{target_slot}", part_dev_resolver
     )
+    vboot_file = os.path.join(boot_dir, "vendor_boot.img")
 
     boot_cmdline = validate_boot_v3(boot_dev, require_panic=True)
-    dtb_bootargs = validate_vendor_boot_v3(vboot_dev)
+    dtb_bootargs = validate_vendor_boot_v3(vboot_file)
     if not allow_no_root:
         validate_effective_root(boot_cmdline, dtb_bootargs)
 

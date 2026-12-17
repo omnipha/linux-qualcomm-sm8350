@@ -471,6 +471,103 @@ class EffectiveCmdlineImageTest(unittest.TestCase):
                     slot_detector=lambda: ("b", "test:vbmeta_b"),
                 )
 
+    def test_kernel_updater_verify_enforces_full_v3_length(self) -> None:
+        updater_path = os.path.join(TOOLS_DIR, "lemonadep-kernel-update")
+        loader = importlib.machinery.SourceFileLoader("lemonadep_kernel_update_v4", updater_path)
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        assert spec is not None
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            dtb_good = _build_minimal_dtb(td, "len_good", GOOD_CMDLINE)
+            src_boot = os.path.join(td, "boot.img")
+            src_vboot = os.path.join(td, "vendor_boot.img")
+            _write_boot_v3(src_boot, GOOD_CMDLINE)
+            _write_vendor_boot_v3(src_vboot, dtb_good)
+
+            part_boot_b = os.path.join(td, "part_boot_b")
+            part_vboot_b = os.path.join(td, "part_vboot_b")
+            shutil.copyfile(src_boot, part_boot_b)
+            with open(part_boot_b, "ab") as f:
+                f.write(b"\xff" * 8192)
+            shutil.copyfile(src_vboot, part_vboot_b)
+            with open(part_vboot_b, "ab") as f:
+                f.write(b"\x5a" * 8192)
+            parts = {"boot_b": part_boot_b, "vendor_boot_b": part_vboot_b}
+
+            # 1) Truncated /boot/boot.img (4096 B header-only) must fail even if SHA256SUMS matches.
+            trunc_boot = os.path.join(td, "trunc_boot.img")
+            with open(src_boot, "rb") as s, open(trunc_boot, "wb") as d:
+                d.write(s.read(4096))
+            boot_dir = os.path.join(td, "boot_trunc")
+            mod.write_boot_manifest(
+                boot_dir,
+                trunc_boot,
+                mod.sha256_file(trunc_boot),
+                vboot_img=src_vboot,
+                vboot_sha=mod.sha256_file(src_vboot),
+            )
+            with self.assertRaisesRegex(RuntimeError, "v3 header-derived length"):
+                mod.verify_slot_state(
+                    boot_dir=boot_dir,
+                    part_dev_resolver=parts.__getitem__,
+                    slot_detector=lambda: ("b", "test:vbmeta_b"),
+                )
+
+            # 2) Oversized /boot/boot.img (includes trailing partition bytes) must fail.
+            bloat_boot = os.path.join(td, "bloat_boot.img")
+            shutil.copyfile(part_boot_b, bloat_boot)
+            boot_dir_bloat = os.path.join(td, "boot_bloat")
+            mod.write_boot_manifest(
+                boot_dir_bloat,
+                bloat_boot,
+                mod.sha256_file(bloat_boot),
+                vboot_img=src_vboot,
+                vboot_sha=mod.sha256_file(src_vboot),
+            )
+            with self.assertRaisesRegex(RuntimeError, "v3 header-derived length"):
+                mod.verify_slot_state(
+                    boot_dir=boot_dir_bloat,
+                    part_dev_resolver=parts.__getitem__,
+                    slot_detector=lambda: ("b", "test:vbmeta_b"),
+                )
+
+            # 3) Truncated /boot/vendor_boot.img (4096 B header-only) must fail even if SHA256SUMS matches.
+            trunc_vboot = os.path.join(td, "trunc_vboot.img")
+            with open(src_vboot, "rb") as s, open(trunc_vboot, "wb") as d:
+                d.write(s.read(4096))
+            boot_dir_vb = os.path.join(td, "boot_vb_trunc")
+            mod.write_boot_manifest(
+                boot_dir_vb,
+                src_boot,
+                mod.sha256_file(src_boot),
+                vboot_img=trunc_vboot,
+                vboot_sha=mod.sha256_file(trunc_vboot),
+            )
+            with self.assertRaisesRegex(ValueError, "truncated DTB region"):
+                mod.verify_slot_state(
+                    boot_dir=boot_dir_vb,
+                    part_dev_resolver=parts.__getitem__,
+                    slot_detector=lambda: ("b", "test:vbmeta_b"),
+                )
+
+            # 4) Exact v3 boot.img + full vendor_boot.img with trailing partition bytes passes.
+            boot_dir_ok = os.path.join(td, "boot_ok")
+            mod.write_boot_manifest(
+                boot_dir_ok,
+                src_boot,
+                mod.sha256_file(src_boot),
+                vboot_img=src_vboot,
+                vboot_sha=mod.sha256_file(src_vboot),
+            )
+            res = mod.verify_slot_state(
+                boot_dir=boot_dir_ok,
+                part_dev_resolver=parts.__getitem__,
+                slot_detector=lambda: ("b", "test:vbmeta_b"),
+            )
+            self.assertEqual(res["boot_size"], mod.boot_v3_image_size(src_boot))
+
 
 if __name__ == "__main__":
     unittest.main()
