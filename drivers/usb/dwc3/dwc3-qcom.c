@@ -558,9 +558,38 @@ static int dwc3_qcom_setup_irq(struct dwc3_qcom *qcom, struct platform_device *p
 	return 0;
 }
 
+static bool dwc3_qcom_target_needs_vbus_override(const struct dwc3 *dwc,
+						 enum usb_role next_role)
+{
+	/*
+	 * Match dwc3_usb_role_switch_set(): USB_ROLE_NONE keeps the controller in
+	 * role_switch_default_mode, so only disable VBUS override when the
+	 * effective target mode is host.
+	 */
+	if (next_role == USB_ROLE_NONE)
+		return dwc->role_switch_default_mode != USB_DR_MODE_HOST;
+
+	return next_role == USB_ROLE_DEVICE;
+}
+
+static void dwc3_qcom_init_role(struct dwc3_qcom *qcom)
+{
+	if (qcom->mode == USB_DR_MODE_HOST ||
+	    (qcom->mode == USB_DR_MODE_OTG &&
+	     device_property_read_bool(qcom->dev, "usb-role-switch") &&
+	     usb_get_role_switch_default_mode(qcom->dev) == USB_DR_MODE_HOST)) {
+		qcom->current_role = USB_ROLE_HOST;
+		return;
+	}
+
+	qcom->current_role = USB_ROLE_DEVICE;
+	dwc3_qcom_vbus_override_enable(qcom, true);
+}
+
 static void dwc3_qcom_set_role_notifier(struct dwc3 *dwc, enum usb_role next_role)
 {
 	struct dwc3_qcom *qcom = to_dwc3_qcom(dwc);
+	bool vbus_override;
 
 	if (qcom->current_role == next_role)
 		return;
@@ -570,10 +599,10 @@ static void dwc3_qcom_set_role_notifier(struct dwc3 *dwc, enum usb_role next_rol
 		return;
 	}
 
-	if (qcom->current_role == USB_ROLE_DEVICE)
-		dwc3_qcom_vbus_override_enable(qcom, false);
-	else if (qcom->current_role != USB_ROLE_DEVICE)
-		dwc3_qcom_vbus_override_enable(qcom, true);
+	vbus_override = dwc3_qcom_target_needs_vbus_override(dwc, next_role);
+	dev_info(qcom->dev, "usb role switch %d -> %d (vbus_override=%u)\n",
+		 qcom->current_role, next_role, vbus_override);
+	dwc3_qcom_vbus_override_enable(qcom, vbus_override);
 
 	pm_runtime_mark_last_busy(qcom->dev);
 	pm_runtime_put_sync(qcom->dev);
@@ -685,18 +714,7 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 
 	qcom->mode = usb_get_dr_mode(dev);
 
-	if (qcom->mode == USB_DR_MODE_HOST) {
-		qcom->current_role = USB_ROLE_HOST;
-	} else if (qcom->mode == USB_DR_MODE_PERIPHERAL) {
-		qcom->current_role = USB_ROLE_DEVICE;
-		dwc3_qcom_vbus_override_enable(qcom, true);
-	} else {
-		if ((device_property_read_bool(dev, "usb-role-switch")) &&
-		    (usb_get_role_switch_default_mode(dev) == USB_DR_MODE_HOST))
-			qcom->current_role = USB_ROLE_HOST;
-		else
-			qcom->current_role = USB_ROLE_DEVICE;
-	}
+	dwc3_qcom_init_role(qcom);
 
 	qcom->dwc.glue_ops = &dwc3_qcom_glue_ops;
 

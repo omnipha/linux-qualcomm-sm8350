@@ -235,3 +235,25 @@ Once `mb015` enumerates cleanly and [issue #97](https://github.com/omnipha/linux
 
 1. Return to fastboot (`18d1:d00d`) if the device came up in mainline Linux (`/usr/local/sbin/venus-reboot-fastboot`) or stock Android (`adb reboot bootloader`).
 2. Follow [`MEASURE.md`](MEASURE.md) for the single-pass flash and measurement of all ten open subsystem PRs (`#78`–`#87`, `#90`), then land PR updates per [`MERGE-PLAN.md`](MERGE-PLAN.md).
+
+---
+
+## 5. Persistent Host-Side RNDIS Subnet & Disconnect Classification (`#126`)
+
+Host `journalctl -k` correlation across `2026-12-14` and `2026-12-15` separated three distinct behaviours on `VMWARE006`:
+
+1. **Expected boot-time ADSP bounce (`6–7 s` disconnect -> `6 s` reconnect):**
+   On every Debian boot (`2026-12-14 20:50`, `2026-12-15 07:39`, `07:51`, `09:25`), `initramfs` enumerates `1d6b:0104` (`devnum N`), `venus-remoteproc.service` starts ADSP (`charger_pd` runs PM8350B BC1.2/APSD), and [`venus-adsp-usb-recover.sh`](venus-adsp-usb-recover.sh) rebinds `a600000.usb` (`devnum N+1`) `6 s` later. Once re-bound, the USB 2.0 gadget link remained continuously enumerated without mid-session drops (`6 h 08 m`, `1 h 21 m`, `1 h 33 m`, `7 h 58 m` stretches).
+2. **Host-side `172.16.42.2/24` loss after re-enumeration (`enx020000835002`):**
+   On `vmware006`, `/etc/NetworkManager/conf.d/90-omnipha-usb-gadget.conf` sets `managed=0` on `enx*` while `/etc/udev/rules.d/80-c2s-rescue-net.rules` matches `1d6b:0104` + `rndis_host` and runs `ip addr replace 192.168.62.2/24` (visible in `[UFW BLOCK] ... SRC=192.168.62.2`). Every re-enumeration therefore wiped `172.16.42.2/24` on the host, causing `ssh root@172.16.42.1` timeouts (e.g. `2026-12-15 09:25:27–17:23:15`) even while `usb 3-2` was `configured`.
+   To keep `172.16.42.2/24` persistent across re-enumerations and disable USB autosuspend (`usbcore.autosuspend=2` on host) for `1d6b:0104` (`serial=venus-*`), install the repo udev rule and helper on the host:
+
+   ```sh
+   sudo install -m 0755 Documentation/xiaomi-venus/venus-usb-host-addr /usr/local/sbin/venus-usb-host-addr
+   sudo install -m 0644 Documentation/xiaomi-venus/95-venus-usb-gadget.rules /etc/udev/rules.d/95-venus-usb-gadget.rules
+   sudo udevadm control --reload-rules
+   sudo udevadm trigger -s usb -s net
+   ```
+
+3. **Non-recovering disconnects requiring physical recovery (`02:17:57`, `09:49:09`, `19:33:40`, `22:12:11`, `17:23:15`):**
+   `02:17:57`, `09:49:09`, and `17:23:15` occurred across reboots/kernel updates; `19:33:40` coincided with pre-PR `#104` `qcom_battmgr` hangs and A/B slot retry exhaustion (`#68`); `22:12:11` dropped after `1 h 21 m` without a host reboot log (`#126` host fix in `drivers/usb/dwc3/dwc3-qcom.c` also prevents `UCSI` `USB_ROLE_NONE` transitions from clearing `QSCRATCH` `VBUS_VALID` while in `peripheral` default mode). After physical recovery, verify `dmesg | grep -E "dwc3|usb-role-switch|venus-adsp-usb-recover"` and repeated `systemctl reboot` re-enumeration stability.
