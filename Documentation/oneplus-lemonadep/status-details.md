@@ -602,6 +602,20 @@ Measured read-only on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`), kerne
 - **Genetlink & IRQ checks:** `nxp-nci_i2c 8-0028` (`nfc0`, `rfkill1` unblocked `soft=0 hard=0`) passed `NFC_CMD_GET_DEVICE` (`idx=0 name=nfc0 protos=0xfe`), `NFC_CMD_DEV_UP` (`0`), `NFC_CMD_START_POLL` (`IM=0xfe`, `0`), `NFC_CMD_STOP_POLL` (`0`), and `NFC_CMD_DEV_DOWN` (`0`), servicing `10` live `nxp-nci_i2c` IRQs (`irq 225`, `msmgpio 87`) with `0` driver errors.
 - **Measurement limit:** No physical NFC tag is present on the bench, so tag detection and NDEF/tag readback remain untested (`#155` stays open).
 
+### NFC Software-Side Verification on Rescue Kernel (`#155`, `2026-12-17`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, rescue kernel `7.3.8-gaf05b3059b69` (kernel commit `af05b3059`, boot `c5f09ed6-6fdc-4134-96e3-fc3a1160777b`), `2026-12-17` (`/proc/sys/kernel/tainted` = `0`, `systemctl is-system-running` = `running`, `0` failed units; `remoteproc0..2` `adsp`/`modem`/`slpi` all `running`; debugfs `gpio`/`pinctrl`/`regulator` not read per `#169`).
+- **Device & rfkill state:** `i2c` client `8-0028` bound to `nxp-nci_i2c` (`of:NnfcT(null)Cnxp,nxp-nci-i2c`), `/sys/class/nfc/nfc0` present (`nxp_nci_i2c`, `nxp_nci`, `nci`, `nfc` loaded), `rfkill1` (`name=nfc0`, `type=nfc`) unblocked (`soft=0`, `hard=0`).
+- **Genetlink (`family=nfc` `id=27`, multicast `events` `id=13`), `AF_NFC` `SOCK_RAW` NCI trace & IRQ progression (`irq 225`, `msmgpio 87 Edge nxp-nci_i2c`):**
+  - Initial: `NFC_CMD_GET_DEVICE` (`idx=0`, `name=nfc0`, `protos=0xfe`, `powered=0`, `rf_mode=2`), `NFC_CMD_GET_SE` (`0` SEs), `NFC_CMD_GET_TARGET` (`0` targets), IRQ count `0`.
+  - `NFC_CMD_DEV_UP` (`rc=0`, IRQ `0 -> 4`): `CORE_RESET` (`01` -> `RSP 00` + `NTF 020120040500a4011053`, NCI `2.0`, NXP `0x04`), `CORE_INIT` (`0000` -> `RSP status=0x00`), `RF_DISCOVER_MAP` (`02040302050303` -> `RSP status=0x00`).
+  - `NFC_CMD_START_POLL` (`IM=0xfe`, `rc=0`, IRQ `4 -> 7`): `CORE_SET_CONFIG` x2 (`status=0x00`) and `RF_DISCOVER` (`040001010102010601` -> `RSP status=0x00`).
+  - `5.0 s` active poll listen window: `0` NCI frames (`0` discovery/activation/RF-error notifications), `0` genetlink multicast `events` (`NFC_EVENT_TARGETS_FOUND`), `NFC_CMD_GET_TARGET` (`rc=0`, `0` targets), IRQ count unchanged at `7` (`+0`).
+  - `NFC_CMD_STOP_POLL` (`rc=0`, IRQ `7 -> 8`): `RF_DEACTIVATE` (`00` -> `RSP status=0x00`).
+  - `NFC_CMD_DEV_DOWN` (`rc=0`, IRQ `8 -> 10`): `CORE_RESET` (`01` -> `RSP 00` + `NTF 020120040500a4011053`).
+- **State restoration & journal:** Final `NFC_CMD_GET_DEVICE` restored `powered=0`, `rf_mode=2`; `rfkill1` remained `soft=0`, `hard=0`; `journalctl -k -b 0` logged `0` NFC/NCI errors or warnings during the test and `/proc/sys/kernel/tainted` remained `0`.
+- **Measurement limit:** No physical NFC tag is present on the bench, so physical tag detection and readback remain untested (`#155` stays open).
+
 ### Analog Headset Audio & Jack Detection Software-Side Check (`#156`, `2026-12-16`)
 
 - **Measured on:** `LE2123`, `lemonadep`, `mb016`, kernel `7.3.8-gb226179cb49c` (`b226179cb`), `2026-12-16`.
