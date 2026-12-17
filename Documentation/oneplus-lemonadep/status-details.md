@@ -867,3 +867,25 @@ Measured read-only on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`), kerne
   - Updated `pcie_0_gdsc` and `pcie_1_gdsc` in `drivers/clk/qcom/gcc-sm8350.c:3419-3433` from `.pwrsts = PWRSTS_OFF_ON` to `.pwrsts = PWRSTS_RET_ON` so `gdsc_disable()` returns `0` at `gdsc.c:379` instead of collapsing PCIe GDSCs during suspend.
   - Verified `scripts/checkpatch.pl --strict` (`0 errors, 0 warnings, 0 checks`), `make O=out ARCH=arm64 LLVM=1 W=1 drivers/clk/qcom/gcc-sm8350.o` (`0` warnings), `make -j8 O=out ARCH=arm64 LLVM=1 Image.gz modules dtbs` (`exit 0`), and `python3 -W error::ResourceWarning -m unittest -v tools.test_lemonadep_cmdline_gate tools.test_lemonadep_hybrid_dtb` (`12/12` `OK`).
   - **Pending post-flash check:** Package/flash in the next bounded assignment and run one bounded `s2idle` test (RTC wake + reboot fallback), then verify power-key/network wake and automatic screen-off suspend (`#168` stays open).
+
+### Pre-Reboot Build & Slot `_b` OTA Flash (`7.3.8-ga344a9680862`, `#168`, `2026-12-17`)
+
+- **Built from:** `main` commit `a344a9680` (`clk: qcom: gcc-sm8350: do not turn off PCIe GDSCs during gdsc_disable() (#168)`), kernel release `7.3.8-ga344a9680862`, on `LE2123` (`mb016`, running `7.3.8-g9329892aec1f`, `/proc/sys/kernel/tainted` = `0`, `0` failed systemd units).
+- **Pre-build unittest gates:** `python3 -W error::ResourceWarning -m unittest -v tools.test_lemonadep_cmdline_gate tools.test_lemonadep_hybrid_dtb tools.test_qcom_battmgr_callback tools.test_dpu_crtc_debugfs_state`: `14/14` `OK` (`14.934 s`).
+- **Build & packaging (`out/dist/`):**
+  - `python3 tools/lemonadep_hybrid_dtb.py --stock-vendor-boot /var/lib/lemonadep-stock/vendor_boot_slot_b.img --out-dtb out/lemonadep-hybrid.dtb` (`475,381` B; in-place `dtb#0` replacement padded `475,381 -> 476,689` B with `dtbo` / `AVB0`/`AVBf` preserved).
+  - `./build-lemonadep.sh --kernel Image.gz --dtb out/lemonadep-hybrid.dtb --stock-vendor-boot /var/lib/lemonadep-stock/vendor_boot_slot_b.img` + `INSTALL_MOD_STRIP=1` `modules_install` packaged into root-owned `modules.tar.gz` (`--owner=0 --group=0 --numeric-owner`, `lib/modules/7.3.8-ga344a9680862/...` only):
+    - `Image` (`21,256,200` B): `3c38c222283601eb69bc6b9c3d2b0cf5f2d11636f6ce7efae182d1cfe8d3bdcc`
+    - `Image.gz` (`9,147,248` B): `b2c2ae842059b7675f0f6c7d473b0d9ef51ccf50ad76a892b20258b639cffbb9`
+    - `sm8350-oneplus-lemonadep.dtb` (`475,381` B): `d50a824663fe0f2c5363382eea87608b2f5d3d5f8b51681d63f3c2d0158a8ba2`
+    - `boot.img` (`10,346,496` B): `6fbec9b8873c97b61a80e2cac5a7f9c05e487f851d315bfdd90abbde4bf16c32`
+    - `vendor_boot.img` (`201,326,592` B): `4daeff60229a04aa55423af7fc7436ff4b57610fcdfcf7c39d55f7b9e746fb60`
+    - `modules.tar.gz` (`4,161,612` B): `9234af8b00eb70d8157f56364dc50e749db90be52efbc52cbfdbf809dba57a01`
+- **OTA dry-run, slot `_b` flash & gate verification (slot `_a` untouched):**
+  - `sudo -n /usr/local/sbin/lemonadep-kernel-update --boot out/dist/boot.img --vendor-boot out/dist/vendor_boot.img --modules out/dist/modules.tar.gz --sha256sums out/dist/SHA256SUMS --slot b --dry-run`: `DRY-RUN OK (slot=_b, explicit --slot): would write /dev/sde43 and /dev/sde55`.
+  - Real update without `--reboot`: backed up prior slot `_b` images to `/var/backups/lemonadep-ota/{boot_b,vendor_boot_b}.prev.img`, installed `/lib/modules/7.3.8-ga344a9680862` (`depmod -a`), flashed and readback-verified `/dev/sde43` (`boot_b`) and `/dev/sde55` (`vendor_boot_b`), and updated `/boot/{boot.img,vendor_boot.img,SHA256SUMS}`.
+  - `sudo -n /usr/local/sbin/lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b ... /dev/sde43 (10346496 B) sha256=6fbec9b8873c97b61a80e2cac5a7f9c05e487f851d315bfdd90abbde4bf16c32; /dev/sde55 (201326592 B) sha256=4daeff60229a04aa55423af7fc7436ff4b57610fcdfcf7c39d55f7b9e746fb60`.
+  - `sudo -n /usr/local/sbin/lemonadep-ufs-verify`: `boot_lun_enabled: 0x00000002`, `Current slot: _b`, `SLOT _a` untouched (`Active=0 Successful=1 Bootable=0`), `SLOT _b` (`Active=1 Successful=1 Bootable=1`), `VERIFY OK`.
+  - `python3 tools/lemonadep_cmdline_gate.py --boot /boot/boot.img --vendor-boot /boot/vendor_boot.img`: `Effective cmdline gate OK (v3): root=PARTLABEL=linux rootfstype=ext4 rootwait verified in boot.img + vendor_boot.img`.
+  - `stat -c "%a %U:%G" /usr/lib /usr/lib/modules /usr/lib/modules/7.3.8-ga344a9680862`: all `755 root:root`.
+- **Limits:** Post-reboot verification of `7.3.8-ga344a9680862` and bounded `s2idle` / wake / PCIe checks for `#168` are pending reboot.
