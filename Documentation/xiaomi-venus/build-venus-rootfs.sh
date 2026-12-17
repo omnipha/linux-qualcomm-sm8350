@@ -213,6 +213,13 @@ install_venus_overlays_and_modules() {
 	sudo -n install -m 0755 "${ssc_tmp}" "${root}/usr/local/bin/venus-ssc-probe"
 	rm -f "${ssc_tmp}"
 
+	local gnss_tmp
+	gnss_tmp="$(mktemp "${BUILD_DIR}/venus-gnss-probe.XXXXXX")"
+	aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
+		"${REPO_ROOT}/tools/venus_gnss_probe.c" -o "${gnss_tmp}"
+	sudo -n install -m 0755 "${gnss_tmp}" "${root}/usr/local/bin/venus-gnss-probe"
+	rm -f "${gnss_tmp}"
+
 	if [ "${INSTALL_MODULES}" -eq 1 ] && [ -f "${KERNEL_OUT}/.config" ]; then
 		local krel
 		krel="$(make -s -C "${REPO_ROOT}" O="${KERNEL_OUT}" ARCH=arm64 LLVM=1 kernelrelease)"
@@ -250,6 +257,7 @@ verify_rootfs_contract() {
 	for required in \
 		keel deck deck-common deck-mobile-tweaks deck-plugins rudder rudder-common \
 		openssh-server systemd seatd sudo kbd \
+		modemmanager gnss-share libqmi-utils qrtr-tools \
 		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy; do
 		grep -q "^${required}	" "${PKG_LIST}" || die "required package missing: ${required}"
 	done
@@ -275,16 +283,25 @@ verify_rootfs_contract() {
 		usr/local/sbin/venus-ufs-verify \
 		usr/local/sbin/venus-rootfs-sync \
 		usr/local/sbin/gadget-setup.sh \
-		usr/local/bin/venus-ssc-probe; do
+		usr/local/bin/venus-ssc-probe \
+		usr/local/bin/venus-gnss-probe; do
 		sudo -n test -x "${root}/${bin}" || die "missing executable in rootfs: /${bin}"
 	done
 	if command -v qemu-aarch64 >/dev/null 2>&1; then
 		qemu-aarch64 "${root}/usr/local/bin/venus-ssc-probe" --self-test >>"${LOG}" 2>&1 || die "venus-ssc-probe self-test failed"
+		qemu-aarch64 "${root}/usr/local/bin/venus-gnss-probe" --self-test >>"${LOG}" 2>&1 || die "venus-gnss-probe self-test failed"
 	fi
 	sudo -n test -s "${root}/usr/share/vulkan/icd.d/freedreno_icd.json" || die "missing freedreno Vulkan ICD JSON"
 	sudo -n test -s "${root}/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so" || die "missing freedreno Vulkan ICD library"
 	sudo -n test -f "${root}/usr/lib/systemd/system/hexagonrpcd.service" || die "missing hexagonrpcd.service"
 	sudo -n test -f "${root}/usr/lib/systemd/system/iio-sensor-proxy.service" || die "missing iio-sensor-proxy.service"
+	sudo -n test -f "${root}/usr/lib/systemd/system/gnss-share.service" || die "missing gnss-share.service"
+	sudo -n grep -q '^geoclue:' "${root}/etc/group" || die "missing geoclue system group"
+	sudo -n grep -q '^device_driver="mm"' "${root}/etc/gnss-share.conf" || die "gnss-share.conf missing ModemManager driver"
+	sudo -n test -d "${root}/var/cache/gnss-share" || die "missing /var/cache/gnss-share"
+	sudo -n test -f "${root}/etc/systemd/system/ModemManager.service.d/10-venus-remoteproc.conf" || die "missing ModemManager remoteproc drop-in"
+	sudo -n test -f "${root}/etc/systemd/system/gnss-share.service.d/10-venus-deps.conf" || die "missing gnss-share deps drop-in"
+	sudo -n test -L "${root}/etc/systemd/system/multi-user.target.wants/gnss-share.service" || die "gnss-share.service not enabled in multi-user.target.wants"
 	sudo -n test -f "${root}/etc/systemd/system/hexagonrpcd.service.d/override.conf" || die "missing hexagonrpcd.service.d/override.conf"
 	sudo -n test -L "${root}/etc/systemd/system/default.target.wants/hexagonrpcd.service" || die "hexagonrpcd.service not enabled in default.target.wants"
 	sudo -n test -d "${root}/var/lib/venus/sensors" || die "missing /var/lib/venus/sensors"

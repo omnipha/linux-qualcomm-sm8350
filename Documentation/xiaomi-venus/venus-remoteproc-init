@@ -92,7 +92,8 @@ while [ "${w}" -lt 20 ]; do
 	w=$((w + 1))
 done
 
-# IPA registers rmnet_ipa0 once MPSS reaches running state; bring it UP.
+# IPA registers rmnet_ipa0 once MPSS reaches running state; bring it UP and
+# unlock/configure QMI_LOC (svc=16) before ModemManager starts (#72, #73).
 if [ "${modem_ok}" = "1" ]; then
 	w=0
 	while [ "${w}" -lt 20 ] && [ ! -d /sys/class/net/rmnet_ipa0 ]; do
@@ -101,6 +102,20 @@ if [ "${modem_ok}" = "1" ]; then
 	done
 	if [ -d /sys/class/net/rmnet_ipa0 ]; then
 		ip link set dev rmnet_ipa0 up 2>/dev/null || true
+	fi
+	if [ -x /usr/local/bin/venus-gnss-probe ]; then
+		w=0
+		while [ "${w}" -lt 10 ]; do
+			if /usr/local/bin/venus-gnss-probe --init >/run/venus-gnss-init.log 2>&1; then
+				break
+			fi
+			sleep 0.5
+			w=$((w + 1))
+		done
+	elif command -v qmicli >/dev/null 2>&1; then
+		qmicli -d qrtr://0 --loc-set-engine-lock=none >/dev/null 2>&1 || true
+		qmicli -d qrtr://0 --loc-set-operation-mode=standalone >/dev/null 2>&1 || true
+		qmicli -d qrtr://0 --loc-set-nmea-types=all >/dev/null 2>&1 || true
 	fi
 fi
 
