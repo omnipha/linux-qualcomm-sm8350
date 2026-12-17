@@ -13,18 +13,18 @@
 
 ✅ works · 🟡 partial · ⚪ not measured · 🔴 blocked
 
-Measured on `LE2123` (1 unit), kernel `7.3.8-g699c33af851f` (`2026-12-11`) through `7.3.8-g9329892aec1f` (commit `9329892ae`, `2026-12-17`). Results do not transfer to other units or models.
+Measured on `LE2123` (1 unit), kernel `7.3.8-g699c33af851f` (`2026-12-11`) through `7.3.8-ga344a9680862` (commit `a344a9680`, `2026-12-17`). Results do not transfer to other units or models.
 
 ## 🧱 Core
 
 | | Area | State | Open |
 |---|---|---|---|
-| ✅ | Boot, storage | Slot `_b` (`boot_b` `6fbec9b8873c` `10346496` B, `vendor_boot_b` `4daeff60229a` `201326592` B for `7.3.8-ga344a9680862` flashed & readback-verified; running `7.3.8-g9329892aec1f` until reboot), `lemonadep-kernel-update --verify` & `lemonadep-ufs-verify` (`Active=1 Successful=1 Bootable=1`, `_a` untouched) & `lemonadep_cmdline_gate.py` pass, taint `0`, `0` failed units, `devices_deferred` empty, UFS 6 LUNs (`9329892ae`/`a344a9680`, `2026-12-17`) | `qbootctl` lacks cmdline `slot_suffix` (resolved via `vbmeta.device` PARTUUID); reboot into `7.3.8-ga344a9680862` pending |
+| ✅ | Boot, storage | Slot `_b` (`boot_b` `6fbec9b8873c` `10346496` B, `vendor_boot_b` `4daeff60229a` `201326592` B for `7.3.8-ga344a9680862` booted & readback-verified), `lemonadep-kernel-update --verify` & `lemonadep-ufs-verify` (`Active=1 Successful=1 Bootable=1`, `_a` untouched), taint `0`, `0` failed units, UFS 6 LUNs (`7.3.8-ga344a9680862`, `a344a9680`, `2026-12-17`) | `qbootctl` lacks cmdline `slot_suffix` (resolved via `vbmeta.device` PARTUUID) |
 | ✅ | Fastboot return | Automatic: panic (`8.1 s`), watchdog (`42.2 s`), broken boot (`15.1 s`, `699c33af851f`, `2026-12-11`) | Hardware watchdog not exposed (TZ-owned) |
 | ✅ | Thermal, cpufreq | 35 zones, 3 policies; 180 s NEON burn peak `93.6 °C` (`cpu7-bottom`), `step_wise` `90 °C` cap `policy4`/`7` state `3`, `0` warnings (`7.3.8-g4a18492a8a8d`, `4a18492a8`, `2026-12-16`) | `pm8350c-thermal` stage-alarm only (`37.0 °C` default); EPSS caps 8-core Prime at `2688 MHz` & couples Gold HW floor to Prime |
 | ✅ | Stability | `3.34 h` active soak (`21` cycles `0..20`, `3.87 h` uptime on `7.3.8-gb226179cb49c`, `b226179cb`, `2026-12-16`) + `4.5 h` earlier uptime (`411b3e933`); `0` resets, `devices_deferred` empty, `0` failed units, taint `0`, `0` softlockup/hung-task/WARNINGs | Stopped at `21/37` cycles (`3.34 h` of `6 h`) by owner order; [#37](https://github.com/omnipha/linux-qualcomm-sm8350/issues/37) historical 2026-12-12 reset cause unknown |
 | ✅ | Persistent rootfs | Debian ext4 on `sda21`/`sda20`, `root=PARTLABEL=linux` cmdline verified, `deck`/`keel`/`rudder` (`7.3.8-g0f1db471d10a`, `0f1db471d`, `2026-12-14`) | |
-| 🟡 | Suspend, wake, idle power | `/sys/power/state=freeze mem`, `mem_sleep=s2idle [deep]`; `s2idle` hard-resets on resume via `gdsc.c:192` `pcie_0_gdsc status stuck at 'off'` even with `ath11k` unloaded (`7.3.8-gb226179cb49c`, `2026-12-16`); screen-off idle USB `4.88–4.96 V` `647–1000 mA`, `bq28z610-0` `+119..+128 mA` (`1.04–1.11 W` charge, `86%`), `rtc0` `pm8xxx_rtc_alarm` IRQ `134` (`wakeup=enabled`), `pmic_pwrkey` IRQ `135`, `15` wakeup devices, `4` inhibitors (`7.3.8-g9329892aec1f`, `9329892ae`, `2026-12-17`) | [#168](https://github.com/omnipha/linux-qualcomm-sm8350/issues/168) `gcc-sm8350` `pcie_{0,1}_gdsc` `PWRSTS_RET_ON` fix (`a344a9680` / `7.3.8-ga344a9680862`) flashed to `_b`; reboot & post-flash bounded `s2idle` + wake/idle verification pending |
+| 🟡 | Suspend, wake, idle power | `/sys/power/state=freeze mem`, `mem_sleep=s2idle [deep]`; `s2idle` (`+30 s` `rtc0` `pm8xxx_rtc_alarm` IRQ `134` `0->1`) entered `20:35:43` & resumed `20:36:15 UTC` (`rc=0`, `suspend_stats/success=1`, `0` `gdsc.c`/oops/panic, no hard reset, `pcie_0_gdsc` `on`, `ath11k_pci`/`wlp1s0` re-associated & gateway ping OK); USB-attached screen-off idle `bq28z610-0` `+81..+86` -> post-resume `+84..+87 mA` (`89%` charging); `WoWLAN` disabled, `gsettings` auto-suspend `900 s`, `5` inhibitors (`7.3.8-ga344a9680862`, `a344a9680`, `2026-12-17`) | USB-attached bench prevents battery-only idle/suspend current measurement; no physical power-key press, external WoWLAN packet, or 900 s screen-off auto-suspend observation on bench |
 
 ## 🖥️ Display and input
 
