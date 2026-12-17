@@ -312,12 +312,19 @@ fallback:
 
 	vblank_put(kms, crtc_mask);
 
+	/*
+	 * Signal hw_done (and any fake_commit flip_done for disabled planes
+	 * such as the cursor plane) before complete_commit() delivers the
+	 * page-flip event to userspace, avoiding spurious -EBUSY on the
+	 * immediate next nonblocking atomic commit.
+	 */
+	drm_atomic_helper_commit_hw_done(state);
+
 	lock_crtcs(kms, crtc_mask);
 	kms->funcs->complete_commit(kms, crtc_mask);
 	unlock_crtcs(kms, crtc_mask);
 	kms->funcs->disable_commit(kms);
 
-	drm_atomic_helper_commit_hw_done(state);
 	drm_atomic_helper_cleanup_planes(dev, state);
 
 	trace_msm_atomic_commit_tail_finish(async, crtc_mask);
