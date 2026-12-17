@@ -250,6 +250,7 @@ verify_rootfs_contract() {
 	for required in \
 		keel deck deck-common deck-mobile-tweaks deck-plugins rudder rudder-common \
 		openssh-server systemd seatd sudo kbd \
+		pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth pipewire-alsa pulseaudio-utils \
 		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy; do
 		grep -q "^${required}	" "${PKG_LIST}" || die "required package missing: ${required}"
 	done
@@ -260,6 +261,10 @@ verify_rootfs_contract() {
 		usr/bin/rudder \
 		usr/bin/chvt \
 		usr/bin/sudo \
+		usr/bin/pipewire \
+		usr/bin/wireplumber \
+		usr/bin/pactl \
+		usr/bin/wpctl \
 		usr/bin/vulkaninfo \
 		usr/bin/hexagonrpcd \
 		usr/libexec/hexagonrpc/hexagonrpcd \
@@ -275,12 +280,14 @@ verify_rootfs_contract() {
 		usr/local/sbin/venus-ufs-verify \
 		usr/local/sbin/venus-rootfs-sync \
 		usr/local/sbin/gadget-setup.sh \
+		usr/local/bin/venus-bt-audio-check \
 		usr/local/bin/venus-ssc-probe; do
 		sudo -n test -x "${root}/${bin}" || die "missing executable in rootfs: /${bin}"
 	done
 	if command -v qemu-aarch64 >/dev/null 2>&1; then
 		qemu-aarch64 "${root}/usr/local/bin/venus-ssc-probe" --self-test >>"${LOG}" 2>&1 || die "venus-ssc-probe self-test failed"
 	fi
+	sudo -n test -s "${root}/usr/lib/aarch64-linux-gnu/spa-0.2/bluez5/libspa-bluez5.so" || die "missing PipeWire BlueZ5 SPA plugin (libspa-bluez5.so)"
 	sudo -n test -s "${root}/usr/share/vulkan/icd.d/freedreno_icd.json" || die "missing freedreno Vulkan ICD JSON"
 	sudo -n test -s "${root}/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so" || die "missing freedreno Vulkan ICD library"
 	sudo -n test -f "${root}/usr/lib/systemd/system/hexagonrpcd.service" || die "missing hexagonrpcd.service"
@@ -330,6 +337,7 @@ main() {
 		libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gsettings-desktop-schemas mutter-common feedbackd
 		gnome-console libgl1-mesa-dri libegl-mesa0 libgbm1 libgles2 mesa-utils-bin mesa-vulkan-drivers vulkan-tools libinput-bin libinput-tools evtest grim slurp wlr-randr
 		network-manager wpasupplicant iw wireless-regdb bluez rfkill systemd-timesyncd
+		pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth pipewire-alsa pulseaudio-utils
 		rmtfs tqftpserv qrtr-tools libqmi-utils modemmanager gnss-share hexagonrpcd iio-sensor-proxy
 		alsa-utils alsa-ucm-conf i2c-tools v4l-utils
 		fonts-dejavu-core fonts-lato fonts-noto-core adwaita-icon-theme hunspell-en-us

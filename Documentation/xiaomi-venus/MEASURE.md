@@ -548,6 +548,35 @@ cat /sys/class/devfreq/3d00000.gpu/trans_stat
 
 ---
 
+### 3.12 `#129` — Bluetooth A2DP Audio Pairing & Playback
+
+Verify `bluetoothd` + `PipeWire` / `WirePlumber` (`libspa-0.2-bluetooth`) + `/dev/uinput` readiness, pair a Bluetooth A2DP sink/headset, and play a test tone (scrub all remote Bluetooth MAC addresses before pasting into GitHub issues or `status-details.md`):
+
+```sh
+# 1. Pre-flight check on device:
+python3 /usr/local/bin/venus-bt-audio-check
+su - user -c 'XDG_RUNTIME_DIR=/run/user/1000 pactl info'
+su - user -c 'XDG_RUNTIME_DIR=/run/user/1000 wpctl status'
+
+# 2. Pair and connect a Bluetooth speaker/headset (replace <DEV_MAC> locally only):
+bluetoothctl power on
+bluetoothctl pairable on
+bluetoothctl scan on   # stop once target device appears
+bluetoothctl pair <DEV_MAC>
+bluetoothctl trust <DEV_MAC>
+bluetoothctl connect <DEV_MAC>
+bluetoothctl info <DEV_MAC> | grep -E 'Connected|Paired|Trusted|UUID: Audio Sink'
+
+# 3. Verify BlueZ card/A2DP sink enumeration and play test audio:
+su - user -c 'XDG_RUNTIME_DIR=/run/user/1000 pactl list cards short'
+su - user -c 'XDG_RUNTIME_DIR=/run/user/1000 pactl list sinks | grep -E "Name:|State:|Description:|api\.bluez5\.codec"'
+su - user -c 'XDG_RUNTIME_DIR=/run/user/1000 speaker-test -D pulse -t sine -f 440 -c 2 -l 1'
+```
+
+Expected: `bluez_output.*` sink appears in `pactl list sinks` with A2DP profile/codec active (`a2dp-sink`, `sbc`/`aac`/`ldac`/`aptx`), `speaker-test` completes without XRUN/disconnect errors, and test tone is audibly confirmed on the Bluetooth device.
+
+---
+
 ## 4. Return to Fastboot from SSH
 
 1. **Standard clean fastboot return over SSH (`nvmem-reboot-mode`):**
