@@ -1240,9 +1240,10 @@
 		vdd-supply = <&vreg_l7c_3p0>;
 		vio-supply = <&vreg_s10b_1p8>;
 		interrupt-parent = <&tlmm>;
-		interrupts = <50 IRQ_TYPE_EDGE_FALLING>;
+		/* On LE2123 hardware, 0x19 asserts TLMM GPIO 51 (swapped vs stock DT). */
+		interrupts = <51 IRQ_TYPE_EDGE_FALLING>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&hall_up_irq_default>;
+		pinctrl-0 = <&hall_down_irq_default>;
 	};
 
 	hall@18 {
@@ -1252,9 +1253,10 @@
 		vdd-supply = <&vreg_l7c_3p0>;
 		vio-supply = <&vreg_s10b_1p8>;
 		interrupt-parent = <&tlmm>;
-		interrupts = <51 IRQ_TYPE_EDGE_FALLING>;
+		/* On LE2123 hardware, 0x18 asserts TLMM GPIO 50 (swapped vs stock DT). */
+		interrupts = <50 IRQ_TYPE_EDGE_FALLING>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&hall_down_irq_default>;
+		pinctrl-0 = <&hall_up_irq_default>;
 	};
 
 	hall@d {

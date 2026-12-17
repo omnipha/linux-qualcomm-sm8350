@@ -2522,9 +2522,9 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tvdd-supply = <0x7d6>;
 \t\t\t\t\tvio-supply = <0x70a>;
 \t\t\t\t\tinterrupt-parent = <0x93>;
-\t\t\t\t\tinterrupts = <50 2>;
+\t\t\t\t\tinterrupts = <51 2>;
 \t\t\t\t\tpinctrl-names = "default";
-\t\t\t\t\tpinctrl-0 = <0x7d7>;
+\t\t\t\t\tpinctrl-0 = <0x7d8>;
 \t\t\t\t};
 
 \t\t\t\thall@18 {
@@ -2534,9 +2534,9 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\tvdd-supply = <0x7d6>;
 \t\t\t\t\tvio-supply = <0x70a>;
 \t\t\t\t\tinterrupt-parent = <0x93>;
-\t\t\t\t\tinterrupts = <51 2>;
+\t\t\t\t\tinterrupts = <50 2>;
 \t\t\t\t\tpinctrl-names = "default";
-\t\t\t\t\tpinctrl-0 = <0x7d8>;
+\t\t\t\t\tpinctrl-0 = <0x7d7>;
 \t\t\t\t};
 
 \t\t\t\thall@d {
