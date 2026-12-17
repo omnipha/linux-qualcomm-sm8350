@@ -235,3 +235,19 @@ Once `mb015` enumerates cleanly and [issue #97](https://github.com/omnipha/linux
 
 1. Return to fastboot (`18d1:d00d`) if the device came up in mainline Linux (`/usr/local/sbin/venus-reboot-fastboot`) or stock Android (`adb reboot bootloader`).
 2. Follow [`MEASURE.md`](MEASURE.md) for the single-pass flash and measurement of all ten open subsystem PRs (`#78`–`#87`, `#90`), then land PR updates per [`MERGE-PLAN.md`](MERGE-PLAN.md).
+
+---
+
+## 5. Recovery Verification (`M2011K2G`, `7.3.8-ga4092b5a759b`, `2026-12-15`, Issue `#97`)
+
+Verified on `vmware006` (`M2011K2G`, `venus`, kernel `7.3.8-ga4092b5a759b`, `boot_id` `b5f37738-b614-4821-91b7-01d1465f9be5`):
+
+- **Recovery attribution (host `journalctl -k` evidence):**
+  - *After the `2026-12-14 02:17:57` drop and subsequent `09:49:09` reboot drop:* host-side `xhci_hcd` `0000:00:14.0` resets (`02:33:23`, `09:59:49`, `10:51:55`) left `usb 3-2` empty; both recoveries (`08:56:51` and `12:11:33`) arrived via `18d1:d00d` (`Product: Android`, Step 2 Fastboot path) before booting mainline `1d6b:0104`.
+  - *After overnight `2026-12-14 22:12:11` disconnect (`USB disconnect, device number 26`) -> `2026-12-15 07:39:44` return:* `vmware006` stayed on the same host boot (`2026-12-02 22:04:04`) with no host xHCI `unbind`/`bind`, PCI `remove`/`rescan`, or cold host reboot (Steps 3/4 ruled out). `usb 3-2` enumerated directly as `1d6b:0104` (`Xiaomi Mi 11 (SM8350)`, initramfs `07:39:44`, device `27` -> disconnect `07:39:51` -> Debian `07:39:57`, device `28`). Because no physical log records whether a cable re-plug or device power cycle occurred at `07:39`, the exact manual Step 1 trigger cannot be attributed from host logs alone beyond ruling out host controller resets.
+- **Re-enumeration & dual-SSH proof (`2026-12-15`):**
+  - Across clean `systemctl reboot` cycles (`07:51:31` disconnect `28` -> `07:51:39` device `29` -> `07:51:46` -> `07:51:52` device `30`), `usb 3-2` registered `1d6b:0104`, `rndis_host` `enx020000835002`, and `cdc_acm` `/dev/ttyACM0`.
+  - `lsusb`: `Bus 003 Device 030: ID 1d6b:0104 Linux Foundation Multifunction Composite Gadget`.
+  - `lsusb -t`: `Bus 003` `Port 002: Dev 030` (`If 0..1` `rndis_host` `480M`, `If 2..3` `cdc_acm` `480M`).
+  - Host port & device UDC: `usb3-port2/state` = `configured`, `over_current_count` = `0`, `typec/port1-partner` attached; `/sys/class/udc/a600000.usb/state` = `configured` (`/run/adsp-usb-recover.log`: `a600000.usb state=configured`); `fastboot devices` and `adb devices` empty while running mainline Debian.
+  - Both USB SSH (`root@172.16.42.1`, `/run/boot-ok` present) and WLAN SSH executed commands sequentially confirming `hostname` = `venus`, `uname -r` = `7.3.8-ga4092b5a759b`, and `boot_id` = `b5f37738-b614-4821-91b7-01d1465f9be5`.

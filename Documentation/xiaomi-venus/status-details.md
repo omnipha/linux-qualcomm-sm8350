@@ -438,3 +438,15 @@ Measured on `M2011K2G` (`VMWARE006`, `boot_id` `3e65f108-b30b-4123-a89c-9ca6b743
   - Upload (`[DEVICE_IP]` -> `[HOST_IP]`, `-R` `10 s` TCP): `57.1 MBytes` (`47.9 Mbits/sec` sender) / `55.0 MBytes` (`46.1 Mbits/sec` receiver), `0` retransmits.
 - **Bluetooth (`hci0`):** `bluetoothctl show`: `Name: venus`, `Powered: yes`, `PowerState: on`, `Discoverable: no`, `Pairable: no`, `Modalias: usb:v1D6Bp0246d0552`; `bluetoothctl --timeout 6 scan on` logged `100` `Device` lines cleanly.
 - **PR `#104` / `#79` Case B outcome:** PR `#104` (`fix/venus-battmgr-ack-and-wifi-mac`, `93f2fbe86`, CI 2/2 green) squash-merged to `main` as `2ba9111c3` (`2026-12-15`); PR `#79` (`issue-68-xiaomi-venus-wlan-bt`, `CONFLICTING`) closed per `MERGE-PLAN.md` Section 5 Case B as superseded by `#92` (`1ee540728`) + `#104` (`2ba9111c3`), and remote branch `issue-68-xiaomi-venus-wlan-bt` deleted. Optional desktop UI indicator / BT audio profile checks remain unmeasured.
+
+## Host USB `3-2` Recovery & Dual-SSH Verification (`M2011K2G`, `7.3.8-ga4092b5a759b`, `2026-12-15`, Issue `#97`)
+
+Verified `mb015` back on the `vmware006` host USB bus (`usb 3-2`) running kernel `7.3.8-ga4092b5a759b` (`boot_id` `b5f37738-b614-4821-91b7-01d1465f9be5`):
+
+- **Recovery timeline & honest attribution (`journalctl -k` on `vmware006`):**
+  - During the `2026-12-14` morning sessions following `02:17:57` and `09:49:09` drops, host `xhci_hcd` `0000:00:14.0` `unbind`/`bind` (`02:33:23`) and `remove`/`rescan` (`09:59:49`, `10:51:55`) did not recover `usb 3-2`; both returns (`08:56:51`, `12:11:33`) entered `18d1:d00d` (`Product: Android`, Step 2 Fastboot path) before booting mainline `1d6b:0104`.
+  - After disconnecting at `2026-12-14 22:12:11` (`device number 26`), `mb015` re-enumerated directly as `1d6b:0104` at `2026-12-15 07:39:44` (`device number 27` -> disconnect `07:39:51` -> Debian gadget `07:39:57`, `device number 28`) and survived `systemctl reboot` cycles cleanly (`07:51:31` -> `07:51:39` `29` -> `07:51:46` -> `07:51:52` `30`, registering `rndis_host` `enx020000835002` + `cdc_acm` `/dev/ttyACM0`). No host xHCI reset or host reboot occurred (`vmware006` uptime continuous since `2026-12-02`); exact Step 1 manual cable/device action at `07:39` cannot be attributed from host kernel logs alone.
+- **Measured USB & dual-SSH checks (`2026-12-15`):**
+  - `lsusb`: `Bus 003 Device 030: ID 1d6b:0104 Linux Foundation Multifunction Composite Gadget`; `lsusb -t`: `Port 002: Dev 030` (`If 0..1` `rndis_host` `480M`, `If 2..3` `cdc_acm` `480M`).
+  - Host sysfs: `usb3-port2/state` = `configured`, `over_current_count` = `0`, `typec/port1-partner/uevent` = `DEVTYPE=typec_partner`; `fastboot devices` and `adb devices` empty while running Debian.
+  - Device UDC & dual SSH: `/sys/class/udc/a600000.usb/state` = `configured` (`/run/adsp-usb-recover.log`: `a600000.usb state=configured`); sequential commands over USB SSH (`root@172.16.42.1`) and WLAN SSH both succeeded (`hostname` = `venus`, `uname -r` = `7.3.8-ga4092b5a759b`, `boot_id` = `b5f37738-b614-4821-91b7-01d1465f9be5`, `/run/boot-ok` present).
