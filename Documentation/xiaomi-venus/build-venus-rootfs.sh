@@ -303,6 +303,12 @@ verify_rootfs_contract() {
 	sudo -n test -s "${root}/root/.ssh/authorized_keys" || die "missing /root/.ssh/authorized_keys"
 	sudo -n test -s "${root}/home/${OMNIPHA_USER}/.ssh/authorized_keys" || die "missing /home/${OMNIPHA_USER}/.ssh/authorized_keys"
 	sudo -n test -f "${root}/etc/sudoers.d/90-${OMNIPHA_USER}" || die "missing sudoers drop-in"
+	sudo -n test -s "${root}/etc/dconf/db/local" || die "missing compiled /etc/dconf/db/local"
+	sudo -n grep -qx "idle-delay=uint32 300" "${root}/etc/dconf/db/local.d/00-venus-unlocked" || die "missing 300s idle-delay in 00-venus-unlocked"
+	sudo -n grep -qx "idle-activation-enabled=true" "${root}/etc/dconf/db/local.d/00-venus-unlocked" || die "missing idle-activation-enabled=true in 00-venus-unlocked"
+	sudo -n grep -qx "lock-enabled=false" "${root}/etc/dconf/db/local.d/00-venus-unlocked" || die "lock-enabled=false missing in 00-venus-unlocked"
+	sudo -n grep -qx "sleep-inactive-ac-type='nothing'" "${root}/etc/dconf/db/local.d/00-venus-unlocked" || die "AC suspend not disabled in 00-venus-unlocked"
+	sudo -n grep -qx "sleep-inactive-battery-type='nothing'" "${root}/etc/dconf/db/local.d/00-venus-unlocked" || die "battery suspend not disabled in 00-venus-unlocked"
 	[ "$(sudo -n stat -c '%a %u:%g' "${root}/usr/lib")" = "755 0:0" ] || die "/usr/lib permissions corrupted"
 	if sudo -n test -d "${root}/usr/lib/modules"; then
 		[ "$(sudo -n stat -c '%a %u:%g' "${root}/usr/lib/modules")" = "755 0:0" ] || die "/usr/lib/modules permissions corrupted"
