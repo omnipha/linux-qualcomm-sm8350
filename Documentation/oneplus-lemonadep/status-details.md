@@ -579,6 +579,23 @@ Measured read-only on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`), kerne
 - **QMI LOC (`svc=16`, `node=0 port=108`):** `qmicli -d qrtr://0` `--loc-set-operation-mode=standalone`, `--loc-set-engine-lock=none`, `--loc-set-nmea-types=all` (`gga, rmc, gsv, gsa, vtg, pqxfi, pstis`), `--loc-get-predicted-orbits-data-source` (`xtra3Mgrbeji.bin`), and `--loc-get-predicted-orbits-data-validity` (`168 h` window) all succeeded; `AF_QIPCRTR` `REG_EVENTS`/`START`/`STOP` streamed `7` `POSITION_REPORT_IND` (`0x0024`) packets in `6.5 s` (`1 Hz`, `sessionStatus=2` `IN_PROGRESS` indoors).
 - **Measurement limit:** Unit is indoors on the bench without open sky access, so outdoor satellite lock, TTFF, and fix accuracy remain untested (`#154` stays open).
 
+### GNSS / QMI LOC Software-Side Verification on Rescue Kernel (`#154`, `2026-12-17`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, rescue kernel `7.3.8-gaf05b3059b69` (kernel commit `af05b3059`, boot `c5f09ed6-6fdc-4134-96e3-fc3a1160777b`), `2026-12-17` (`/proc/sys/kernel/tainted` = `0`, `systemctl is-system-running` = `running`, `0` failed units; debugfs `gpio`/`pinctrl`/`regulator` not read per `#169`).
+- **Remoteproc & QRTR LOC service:** `remoteproc0` (`adsp`), `remoteproc1` (`modem`), and `remoteproc2` (`slpi`) all `running` before and after the test; `qrtr-lookup` lists `Service 16 Version 2 Instance 0 Node 0 Port 108` (`Location service (~ PDS v2)`). `qmicli -d qrtr://0` operates directly (`sudo -n qmicli -p -d qrtr://0` also works when spawning `qmi-proxy` as root).
+- **Configuration & XTRA state (`qmicli 1.38.0 -d qrtr://0`):**
+  - `--loc-get-operation-mode` returned `standalone`; `--loc-set-operation-mode=standalone` succeeded (`SUCCESS`).
+  - `--loc-get-engine-lock` (`0x003B`) initially returned `Indication Status: success` with TLV `0x12 = 03:00:00:00:00:00:00:00` (`qmicli` prints `couldn't get engine lock: missing` as it expects TLV `0x10`). `--loc-set-engine-lock=none` (`0x003A`, `Lock Type = 1`) succeeded (`SUCCESS`), clearing TLV `0x12` to `00:00:00:00:00:00:00:00`; left unlocked (`none`, `00`) after session stop.
+  - `--loc-get-nmea-types` was `none`; `--loc-set-nmea-types=all` succeeded and read back `gga, rmc, gsv, gsa, vtg, pqxfi, pstis`.
+  - `--loc-get-predicted-orbits-data-source` returned `https://path1.xtracloud.net/xtra3Mgrbeji.bin`, `https://path2.xtracloud.net/xtra3Mgrbeji.bin`, and `https://path3.xtracloud.net/xtra3Mgrbeji.bin`; `--loc-get-predicted-orbits-data-validity` returned `2026-11-29T10:00:00Z, valid for 168 hours` (expired as of `2026-12-06T10:00:00Z`).
+- **4-minute indoor streaming session (`AF_QIPCRTR` -> `(0, 108)`, `240.20 s`, no coordinates logged):**
+  - `REG_EVENTS` (`0x0021`, mask `0x187`) and `START` (`0x0022`, `sessionId=1`, periodic `1000 ms`, intermediate reports enabled) both returned `rc=0 err=0` (`FIX_SESSION_STATE` `0x002B` = `1`).
+  - `POSITION_REPORT_IND` (`0x0024`): `240` packets in `240.20 s` (`1.000 Hz`), `240/240` with `sessionStatus=1` (`in-progress` per `libqmi-glib` `qmi_loc_session_status_get_string(1)`), `0` fixes (`ttff=None`, no coordinates produced indoors).
+  - `GNSS_SV_INFO_IND` (`0x0025`): `239` packets (`~1 Hz`), `0` satellites in view / tracked / used (`sv_max_cnt=0`, `sv_max_track=0`, `sv_max_used=0`, no C/N0 values).
+  - `NMEA_IND` (`0x0026`): `718` NMEA sentences (`$GPGSV`: `240`, `$GLGSV`: `239`, `$GAGSV`: `239`), all reporting `0` satellites in view (`max_in_view=0`) and no C/N0 values; no `$GNGSA`/`$GNGGA`/`$GNRMC` fix sentences emitted indoors.
+  - `STOP` (`0x0023`, `sessionId=1`) returned `rc=0 err=0`; `journalctl` logged `0` warnings/errors during the test and `/proc/sys/kernel/tainted` remained `0`.
+- **Measurement limit:** no open-sky fix possible: unit is indoors and unattended (`#154` stays open).
+
 ### NFC Software-Side Verification (`#155`, `2026-12-16`)
 
 - **Measured on:** `LE2123`, `lemonadep`, `mb016`, kernel `7.3.8-gb226179cb49c` (`b226179cb`), `2026-12-16`.
