@@ -1,0 +1,2 @@
+# LE2123: SLPI placement is all zeros; accel is rotated 180 deg about Z vs the display (#173).
+SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{ACCEL_MOUNT_MATRIX}="-1, 0, 0; 0, -1, 0; 0, 0, 1"
