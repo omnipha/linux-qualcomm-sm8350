@@ -278,6 +278,10 @@ static int unflatten_dt_nodes(const void *blob,
 	struct device_node *nps[FDT_MAX_DEPTH];
 	void *base = mem;
 	bool dryrun = !base;
+	bool skip_haven_hyp = !dad &&
+		(fdt_node_check_compatible(blob, 0, "qcom,lahaina") == 0 ||
+		 fdt_node_check_compatible(blob, 0, "qcom,sm8350") == 0);
+	int skip_depth = -1;
 	int ret;
 
 	if (nodepp)
@@ -301,6 +305,33 @@ static int unflatten_dt_nodes(const void *blob,
 	     offset = fdt_next_node(blob, offset, &depth)) {
 		if (WARN_ON_ONCE(depth >= FDT_MAX_DEPTH - 1))
 			continue;
+
+		if (skip_depth >= 0) {
+			if (depth > skip_depth)
+				continue;
+			skip_depth = -1;
+		}
+
+		/*
+		 * Qualcomm SM8350 firmware injects /hypervisor (qcom,haven-hypervisor)
+		 * into the runtime FDT, causing systemd-detect-virt to report vm-other
+		 * and gsd-power to suppress automatic suspend (#168).
+		 */
+		if (skip_haven_hyp && depth == 1) {
+			const char *name = fdt_get_name(blob, offset, NULL);
+
+			if (name && !strcmp(name, "hypervisor") &&
+			    (fdt_node_check_compatible(blob, offset,
+						       "qcom,haven-hypervisor") == 0 ||
+			     fdt_node_check_compatible(blob, offset,
+						       "qcom,haven-hypervisor-1.0") == 0)) {
+				if (!dryrun)
+					pr_info("skipping firmware-injected /%s (qcom,haven-hypervisor)\n",
+						name);
+				skip_depth = depth;
+				continue;
+			}
+		}
 
 		if (!IS_ENABLED(CONFIG_OF_KOBJ) &&
 		    !of_fdt_device_is_available(blob, offset))

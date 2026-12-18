@@ -91,6 +91,7 @@ install -d -m 0755 "${ROOT}/usr/local/sbin" "${ROOT}/etc/modules-load.d" \
 	"${ROOT}/etc/modprobe.d" "${ROOT}/etc/udev/rules.d" \
 	"${ROOT}/etc/systemd/journald.conf.d" "${ROOT}/etc/systemd/timesyncd.conf.d" \
 	"${ROOT}/etc/systemd/system.conf.d" "${ROOT}/etc/systemd/user.conf.d" \
+	"${ROOT}/etc/systemd/logind.conf.d" "${ROOT}/etc/systemd/sleep.conf.d" \
 	"${ROOT}/etc/systemd/network" "${ROOT}/etc/ssh/sshd_config.d" \
 	"${ROOT}/etc/wireplumber" "${ROOT}/etc/wireplumber/wireplumber.conf.d" \
 	"${ROOT}/etc/deck" "${ROOT}/etc/default"
@@ -152,6 +153,22 @@ printf '[Manager]\nDefaultTimeoutStopSec=5s\n' > "${ROOT}/etc/systemd/system.con
 printf '[Manager]\nDefaultTimeoutStopSec=5s\n' > "${ROOT}/etc/systemd/user.conf.d/99-lemonadep-timeout.conf"
 chmod 0644 "${ROOT}/etc/systemd/system.conf.d/99-lemonadep-timeout.conf" \
 	"${ROOT}/etc/systemd/user.conf.d/99-lemonadep-timeout.conf"
+
+# Default /sys/power/mem_sleep is [deep]; bind systemd-suspend to verified s2idle (#168).
+cat > "${ROOT}/etc/systemd/sleep.conf.d/99-lemonadep-s2idle.conf" <<'EOF'
+[Sleep]
+SuspendState=freeze
+MemorySleepMode=s2idle
+EOF
+chmod 0644 "${ROOT}/etc/systemd/sleep.conf.d/99-lemonadep-s2idle.conf"
+
+# Enable persistent logind idle-suspend alongside gsd-power sleep-inactive-*-timeout (#168).
+cat > "${ROOT}/etc/systemd/logind.conf.d/99-lemonadep-idle.conf" <<'EOF'
+[Login]
+IdleAction=suspend
+IdleActionSec=15min
+EOF
+chmod 0644 "${ROOT}/etc/systemd/logind.conf.d/99-lemonadep-idle.conf"
 
 printf 'pci-pwrctrl-pwrseq\nath11k_pci\nhci_uart\n' > "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"
 chmod 0644 "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"
