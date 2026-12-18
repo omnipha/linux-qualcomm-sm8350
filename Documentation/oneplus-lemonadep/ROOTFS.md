@@ -25,7 +25,7 @@ The rootfs runs Debian arm64 (`forky`) with:
 - **Omnipha UI stack (`0.59.0`):** `keel` (Wayland compositor), `deck` + `deck-common` + `deck-mobile-tweaks` + `deck-plugins` + `libdeck-0.45-0` (mobile shell), and `rudder` + `rudder-common` + `rudder-uim` (on-screen keyboard), built from `omnipha/keel`, `omnipha/deck`, and `omnipha/rudder`.
 - **Session & display plumbing:** `gnome-session-bin`, `gnome-session-common`, `gnome-settings-daemon`, `seatd`, `libcap2-bin` (`capsh`), `kbd` (`chvt`), `mesa-libgallium` (`freedreno` `FD660`), `grim`, `libinput-tools`.
 - **Non-root session user:** `user` (`uid 1000`, `gid 1000`, groups `tty,dialout,sudo,audio,video,plugdev,systemd-journal,input,render,netdev,bluetooth`) with `/etc/sudoers.d/90-user` and `/etc/default/locale` (`LANG=C.UTF-8`).
-- **Networking & SSH:** `openssh-server` listening on `0.0.0.0:22` (key-only), `wpasupplicant`, `iw`, `rfkill`, `wireless-regdb`, `busybox` (`udhcpc`). Provisioned WLAN credentials live only at `/etc/wpa_supplicant/lemonadep-wlan.conf` (`0600`) on the device, never in git.
+- **Networking & SSH:** `openssh-server` listening on `0.0.0.0:22` (key-only), `wpasupplicant`, `iw`, `rfkill`, `wireless-regdb`, `busybox` (`udhcpc`), `hostapd`, `dnsmasq-base`, `nftables`. Provisioned WLAN credentials live only at `/etc/wpa_supplicant/lemonadep-wlan.conf` (`0600`) on the device, never in git.
 - **Firmware (outside git):**
   - GPU: `/lib/firmware/qcom/a660_sqe.fw`, `/lib/firmware/qcom/a660_gmu.bin`, `/lib/firmware/qcom/sm8350/a660_zap.{mdt,b00,b01,b02}`
   - WLAN: `/lib/firmware/ath11k/WCN6855/hw1.1/m3.bin`, plus runtime read-only symlinks staged by `lemonadep-early-setup` from `modem_b` (`amss.bin`) and `persist` (`bdwlan.elf` -> `board.bin`, `regdb.bin`).
