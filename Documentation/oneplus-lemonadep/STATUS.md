@@ -13,13 +13,13 @@
 
 ✅ works · 🟡 partial · ⚪ not measured · 🔴 blocked
 
-Measured on `LE2123` (1 unit), kernel `7.3.8-g699c33af851f` (`2026-12-11`) through `7.3.8-g9339df50c418` (commit `9339df50c`, `2026-12-18`). Results do not transfer to other units or models.
+Measured on `LE2123` (1 unit), kernel `7.3.8-g699c33af851f` (`2026-12-11`) through `7.3.8-ge4f9c47d57cb` (commit `e4f9c47d5`, `2026-12-18`). Results do not transfer to other units or models.
 
 ## 🧱 Core
 
 | | Area | State | Open |
 |---|---|---|---|
-| ✅ | Boot, storage | Slot `_b` (`boot_b` `b27ef422f904` `10346496` B, `vendor_boot_b` `4daeff60229a` `201326592` B for `7.3.8-g9962508c382b` booted & readback-verified), `lemonadep-kernel-update --verify` & `lemonadep-ufs-verify` (`Active=1 Successful=1 Bootable=1`, `_a` untouched), taint `0`, `0` failed units, UFS 6 LUNs (`7.3.8-g9962508c382b`, `9962508c3`, `2026-12-17`) | `qbootctl` lacks cmdline `slot_suffix` (resolved via `vbmeta.device` PARTUUID) |
+| ✅ | Boot, storage | Slot `_b` (`boot_b` `52dc95f1a278` `10350592` B, `vendor_boot_b` `1fcc5cb66fc8` `201326592` B for `7.3.8-ge4f9c47d57cb` booted & readback-verified), `lemonadep-kernel-update --verify` & `lemonadep-ufs-verify` (`Active=1 Successful=1 Bootable=1`, `_a` untouched), taint `0`, `0` failed units, UFS 6 LUNs (`7.3.8-ge4f9c47d57cb`, `e4f9c47d5`, `2026-12-18`) | `qbootctl` lacks cmdline `slot_suffix` (resolved via `vbmeta.device` PARTUUID) |
 | ✅ | Fastboot return | Automatic: panic (`8.1 s`), watchdog (`42.2 s`), broken boot (`15.1 s`, `699c33af851f`, `2026-12-11`) | Hardware watchdog not exposed (TZ-owned) |
 | ✅ | Thermal, cpufreq | 35 zones, 3 policies; 180 s NEON burn peak `93.6 °C` (`cpu7-bottom`), `step_wise` `90 °C` cap `policy4`/`7` state `3`, `0` warnings (`7.3.8-g4a18492a8a8d`, `4a18492a8`, `2026-12-16`) | `pm8350c-thermal` stage-alarm only (`37.0 °C` default); EPSS caps 8-core Prime at `2688 MHz` & couples Gold HW floor to Prime |
 | ✅ | Stability | `3.34 h` active soak (`21` cycles `0..20`, `3.87 h` uptime on `7.3.8-gb226179cb49c`, `b226179cb`, `2026-12-16`) + `4.5 h` earlier uptime (`411b3e933`); `68/68` debugfs `gpio`/`pinctrl/*`/`regulator_summary` reads clean (`0` oops, taint `0`, `0` failed units on `7.3.8-g91fa9820cef8`, `91fa9820c`, `2026-12-17`) | Stopped at `21/37` cycles (`3.34 h` of `6 h`) by owner order; [#37](https://github.com/omnipha/linux-qualcomm-sm8350/issues/37) historical 2026-12-12 reset cause unknown; `ramoops@0xe9700000` (`ecc=16`, `oops=panic`) logs `8` uncorrectable header errors across reboots leaving `/sys/fs/pstore` empty, and no `sysrq-c` crash test was run (`< 20 min` since reset / fastboot-return risk) |
@@ -51,7 +51,7 @@ Measured on `LE2123` (1 unit), kernel `7.3.8-g699c33af851f` (`2026-12-11`) throu
 
 | | Area | State | Open |
 |---|---|---|---|
-| 🟡 | Audio | ALSA `card 0`, dual TFA9874 `Speaker`/`Earpiece` UCM2 split + `DMIC1`/`3` loopback (`7.3.8-gb226179cb49c`, `b226179cb`, `2026-12-16`); WCD9385 `Headphones` `hw:0,1` & `Headset` `hw:0,2` `rc=0` with matching UCM2 (installed `b226179cb` UCM2 fails on rescue `tfa987x`), `fsa4480` `0x42` unattached & MBHC phantom jack-on (`7.3.8-gaf05b3059b69`, `af05b3059`, `2026-12-17`) | [#156](https://github.com/omnipha/linux-qualcomm-sm8350/issues/156) no USB-C analog headset on bench; `fsa4480` DT + `wcd938x` `typec_analog_mux` pending |
+| 🟡 | Audio | ALSA card `0`, `fsa4480` `7-0042` + `wcd938x` `typec_mux`/`typec_switch` bound (idle `Headphone Jack=off`, `Mic Jack=off`, `HPH Type=0`, `HPHL/R Impedance=0`, `mbhc sw intr=0`, `event6` `EVIOCGSW` `[]`, `0` impedance-ramp errors); UCM2 `HiFi` `Speaker`/`Earpiece`/`Headphones`/`Mic1`/`Headset` `rc=0`, `DMIC1/3` loopback (`Speaker` `3019.4`/`931.5`, `Earpiece` `73.3`/`914.5` at `1 kHz`) (`7.3.8-ge4f9c47d57cb`, `e4f9c47d5`, `2026-12-18`) | [#156](https://github.com/omnipha/linux-qualcomm-sm8350/issues/156) no USB-C analog headset/adapter on bench (physical plug-in, playback & headset mic capture untested); PipeWire/WirePlumber shows `Dummy Output` (`pro-audio` only, `spa-acp` UCM PCM probe `-EINVAL` on `hw:Pro,1`) |
 | ✅ | Rear main camera | Sony IMX789 48 MP: `4000x3008` and `2176x1224` raw capture at `30 fps`, autofocus sweep (`10b71d0a4`, `2026-12-12`) | OIS `LC898128` closed FW [#161](https://github.com/omnipha/linux-qualcomm-sm8350/issues/161) |
 | ✅ | Rear ultrawide camera | Sony IMX766 50 MP: `4096x3072` raw capture at `30 fps`, autofocus sweep (`10b71d0a4`, `2026-12-12`) | |
 | ✅ | Rear telephoto camera | OmniVision OV08A10 8 MP: `3264x2448` raw capture at `30 fps`, autofocus sweep (`10b71d0a4`, `2026-12-12`) | OIS `LC898124` closed FW [#161](https://github.com/omnipha/linux-qualcomm-sm8350/issues/161) |
