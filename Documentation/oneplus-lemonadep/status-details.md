@@ -1109,3 +1109,23 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   - Guarded `usb_ep_dequeue(ep, req)` in `gs_console_disconnect()` on `dequeue = req && req->length;` under `cons->lock`, and moved the `usb_ep_queue()` failure `req->length = 0` reset in `__gs_console_push()` under `cons->lock` guarded by `cons->req == req`.
   - Verified `scripts/checkpatch.pl --strict` (`0 errors, 0 warnings, 0 checks`), `make O=out ARCH=arm64 LLVM=1 W=1 drivers/usb/gadget/function/u_serial.o` (`0` warnings), `make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 Image.gz modules dtbs` (`exit 0`), and `python3 -W error::ResourceWarning -m unittest -v tools.test_lemonadep_cmdline_gate tools.test_lemonadep_hybrid_dtb tools.test_qcom_battmgr_callback tools.test_dpu_crtc_debugfs_state` (`14/14` `OK`).
 - **Limits:** No USB 3 SuperSpeed cable or SuperSpeed peer / USB host is attached on the bench, so 5 Gbps link negotiation, per-role throughput, and live USB-host-configured disconnect/role-switch testing of the `u_serial.c` fix remain pending (`#152` stays open).
+
+### Pre-Reboot Build & Slot `_b` OTA Flash (`7.3.8-g044ccaf3a228`, `#152`, `2026-12-18`)
+
+- **Built from:** `main` commit `044ccaf3a228026fd56c2b53de9b9db9c83b832f` (`usb: gadget: u_serial: avoid dequeuing unqueued console request (#152)`), kernel release `7.3.8-g044ccaf3a228`, on `LE2123` (`mb016`, running `7.3.8-g4aadada882c4`, `/proc/sys/kernel/tainted` = `0`, `systemctl is-system-running` = `running`, `0` failed systemd units).
+- **Build & packaging (`out/dist/`):**
+  - `python3 tools/lemonadep_hybrid_dtb.py --stock-vendor-boot /var/lib/lemonadep-stock/vendor_boot_slot_b.img --out-dtb out/lemonadep-hybrid.dtb` (`475,857` B) and `./build-lemonadep.sh --skip-kernel --kernel Image.gz --dtb out/lemonadep-hybrid.dtb --stock-vendor-boot /var/lib/lemonadep-stock/vendor_boot_slot_b.img` + `INSTALL_MOD_STRIP=1` `modules_install` packaged into root-owned `modules.tar.gz` (`--owner=0 --group=0 --numeric-owner`, `lib/modules/7.3.8-g044ccaf3a228/...` only, zero `lib/` or `lib/modules/` entries):
+    - `Image` (`21,256,200` B): `0fd888d2dbdd70ecbce104dfa372788808675dc861fc21d94ae2f50b1652cecf`
+    - `Image.gz` (`9,152,726` B): `e83208210029bb6eb6e9bcc60918cc24c7e382310ae6a005dcbeaf71c04ed580`
+    - `sm8350-oneplus-lemonadep.dtb` (`475,857` B): `32d6f734d7067b5dd4b74ba5ad49b57eab8a39c66278db5535eec07732b7efbd`
+    - `boot.img` (`10,350,592` B): `0b11a0634fa902234fec17b73870c3b78982f3bdce49d909b860ba45bdcd43fa`
+    - `vendor_boot.img` (`201,326,592` B): `1fcc5cb66fc8ed163437696603823bf75f9eb66452124293e6754b1110877726`
+    - `modules.tar.gz` (`4,339,281` B): `7d247c5d508d710d125ca1b4b26a9cbcc1a741d865607a4a3ec5960e228daa0f`
+- **OTA dry-run, slot `_b` flash & gate verification (without reboot; slot `_a` untouched):**
+  - `sudo /usr/local/sbin/lemonadep-kernel-update --boot out/dist/boot.img --vendor-boot out/dist/vendor_boot.img --modules out/dist/modules.tar.gz --sha256sums out/dist/SHA256SUMS --slot b --dry-run`: `DRY-RUN OK (slot=_b, explicit --slot): would write /dev/sde43 and /dev/sde55`.
+  - Real update without `--reboot`: installed `/lib/modules/7.3.8-g044ccaf3a228` (`depmod -a`), flashed and readback-verified `/dev/sde43` (`boot_b`) and `/dev/sde55` (`vendor_boot_b`), and updated `/boot/{boot.img,vendor_boot.img,SHA256SUMS}`.
+  - `sudo /usr/local/sbin/lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b ... /dev/sde43 (10350592 B) sha256=0b11a0634fa902234fec17b73870c3b78982f3bdce49d909b860ba45bdcd43fa; /dev/sde55 (201326592 B) sha256=1fcc5cb66fc8ed163437696603823bf75f9eb66452124293e6754b1110877726`.
+  - `sudo /usr/local/sbin/lemonadep-ufs-verify`: `boot_lun_enabled: 0x00000002`, `Current slot: _b`, `SLOT _a` untouched (`Active=0 Successful=1 Bootable=0`), `SLOT _b` (`Active=1 Successful=1 Bootable=1`), `VERIFY OK`.
+  - `python3 tools/lemonadep_cmdline_gate.py --boot /boot/boot.img --vendor-boot /boot/vendor_boot.img`: `Effective cmdline gate OK (v3): root=PARTLABEL=linux rootfstype=ext4 rootwait verified in boot.img + vendor_boot.img`.
+  - `stat -c "%a %U:%G" /usr/lib /usr/lib/modules /usr/lib/modules/7.3.8-g044ccaf3a228`: all `755 root:root`.
+- **Limits:** Reboot into `7.3.8-g044ccaf3a228`, live USB-host disconnect/role-switch testing of the `u_serial.c` fix, and 5 Gbps SuperSpeed link/throughput testing remain pending (`#152` stays open).
