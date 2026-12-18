@@ -1027,6 +1027,7 @@ static void __gs_console_push(struct gs_console *cons)
 	struct usb_request *req = cons->req;
 	struct usb_ep *ep;
 	size_t size;
+	int ret;
 
 	if (!req)
 		return;	/* disconnected */
@@ -1051,9 +1052,10 @@ static void __gs_console_push(struct gs_console *cons)
 	req->length = size;
 
 	spin_unlock_irq(&cons->lock);
-	if (usb_ep_queue(ep, req, GFP_ATOMIC))
-		req->length = 0;
+	ret = usb_ep_queue(ep, req, GFP_ATOMIC);
 	spin_lock_irq(&cons->lock);
+	if (ret && cons->req == req)
+		req->length = 0;
 }
 
 static void gs_console_work(struct work_struct *work)
@@ -1126,6 +1128,7 @@ static void gs_console_disconnect(struct gs_port *port)
 	struct gs_console *cons = port->console;
 	struct usb_request *req;
 	struct usb_ep *ep;
+	bool dequeue;
 
 	if (!cons)
 		return;
@@ -1134,6 +1137,7 @@ static void gs_console_disconnect(struct gs_port *port)
 
 	req = cons->req;
 	ep = cons->console.data;
+	dequeue = req && req->length;
 	cons->req = NULL;
 
 	spin_unlock(&cons->lock);
@@ -1141,7 +1145,8 @@ static void gs_console_disconnect(struct gs_port *port)
 	if (!req)
 		return;
 
-	usb_ep_dequeue(ep, req);
+	if (dequeue)
+		usb_ep_dequeue(ep, req);
 	gs_free_req(ep, req);
 }
 
