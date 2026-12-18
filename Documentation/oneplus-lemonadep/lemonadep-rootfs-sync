@@ -107,6 +107,12 @@ SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-acc
 EOF
 chmod 0644 "${ROOT}/etc/udev/rules.d/81-lemonadep-iio-sensor-proxy.rules"
 
+cat > "${ROOT}/etc/udev/rules.d/82-lemonadep-accel-mount-matrix.rules" <<'EOF'
+# LE2123: SLPI placement is all zeros; accel is rotated 180 deg about Z vs the display (#173).
+SUBSYSTEM=="misc", KERNEL=="fastrpc-sdsp*", ENV{ACCEL_MOUNT_MATRIX}="-1, 0, 0; 0, -1, 0; 0, 0, 1"
+EOF
+chmod 0644 "${ROOT}/etc/udev/rules.d/82-lemonadep-accel-mount-matrix.rules"
+
 cat > "${ROOT}/etc/udev/rules.d/90-lemonadep-dma-heap.rules" <<'EOF'
 # Allow members of the 'video' group (and libcamera SoftISP) to allocate from /dev/dma_heap/system (#167).
 SUBSYSTEM=="dma_heap", KERNEL=="system", GROUP="video", MODE="0660"
@@ -260,6 +266,7 @@ if [ ! -f /etc/systemd/network/10-lemonadep-wlan.link ]; then
 		mkdir -p /etc/systemd/network
 		cat > /etc/systemd/network/10-lemonadep-wlan.link <<LINK
 [Match]
+OriginalName=wlan0
 Driver=ath11k_pci
 Path=platform-1c00000.pcie-ml-pci-0000:01:00.0
 Type=wlan
@@ -272,6 +279,8 @@ MACAddress=${mac}
 LINK
 		chmod 0644 /etc/systemd/network/10-lemonadep-wlan.link
 	fi
+elif ! grep -q '^OriginalName=' /etc/systemd/network/10-lemonadep-wlan.link 2>/dev/null; then
+	sed -i '/^\[Match\]$/a OriginalName=wlan0' /etc/systemd/network/10-lemonadep-wlan.link
 fi
 
 if command -v depmod >/dev/null 2>&1 && [ -d "/lib/modules/$(uname -r)" ] && [ ! -f "/lib/modules/$(uname -r)/modules.dep" ]; then
@@ -448,6 +457,12 @@ PubkeyAuthentication yes
 EOF
 chmod 0644 "${ROOT}/etc/ssh/sshd_config.d/99-lemonadep-ssh.conf"
 
+if [ -f "${ROOT}/etc/systemd/network/10-lemonadep-wlan.link" ] && \
+	! grep -q '^OriginalName=' "${ROOT}/etc/systemd/network/10-lemonadep-wlan.link" 2>/dev/null; then
+	sed -i '/^\[Match\]$/a OriginalName=wlan0' "${ROOT}/etc/systemd/network/10-lemonadep-wlan.link"
+fi
+
 if [ -z "${ROOT}" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
 	systemctl daemon-reload >/dev/null 2>&1 || true
+	udevadm control --reload >/dev/null 2>&1 || true
 fi
