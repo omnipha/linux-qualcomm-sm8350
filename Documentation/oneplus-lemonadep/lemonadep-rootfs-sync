@@ -92,7 +92,28 @@ install -d -m 0755 "${ROOT}/usr/local/sbin" "${ROOT}/etc/modules-load.d" \
 	"${ROOT}/etc/systemd/journald.conf.d" "${ROOT}/etc/systemd/timesyncd.conf.d" \
 	"${ROOT}/etc/systemd/system.conf.d" "${ROOT}/etc/systemd/user.conf.d" \
 	"${ROOT}/etc/systemd/network" "${ROOT}/etc/ssh/sshd_config.d" \
+	"${ROOT}/etc/wireplumber" "${ROOT}/etc/wireplumber/wireplumber.conf.d" \
 	"${ROOT}/etc/deck" "${ROOT}/etc/default"
+
+cat > "${ROOT}/etc/wireplumber/wireplumber.conf.d/50-lemonadep-audio.conf" <<'EOF'
+# q6asm-dai S24_LE does not match ALSA LSB-aligned S24_LE (causes 8-bit shift noise);
+# force S16LE on OnePlus 9 Pro (platform-sound-ml) ALSA sink/source nodes (#174).
+monitor.alsa.rules = [
+  {
+    matches = [
+      {
+        node.name = "~^alsa_(input|output)\\.platform-sound-ml\\."
+      }
+    ]
+    actions = {
+      update-props = {
+        audio.format = "S16LE"
+      }
+    }
+  }
+]
+EOF
+chmod 0644 "${ROOT}/etc/wireplumber/wireplumber.conf.d/50-lemonadep-audio.conf"
 
 cat > "${ROOT}/etc/udev/rules.d/90-lemonadep-torch.rules" <<'EOF'
 # Allow members of the 'video' group (and deck/lemonadep-torch) to control rear torch LEDs.
