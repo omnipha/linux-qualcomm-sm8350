@@ -303,6 +303,7 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 		"${ROOT}/etc/systemd/system/sysinit.target.wants" \
 		"${ROOT}/etc/systemd/system/deck.service.d" \
 		"${ROOT}/etc/systemd/system/pd-mapper.service.d" \
+		"${ROOT}/etc/systemd/system/ModemManager.service.d" \
 		"${ROOT}/etc/systemd/system/rmtfs.service.d" \
 		"${ROOT}/etc/systemd/system/hexagonrpcd.service.d"
 
@@ -317,6 +318,13 @@ After=lemonadep-early-setup.service lemonadep-remoteproc.service
 Wants=lemonadep-remoteproc.service
 EOF
 	chmod 0644 "${ROOT}/etc/systemd/system/pd-mapper.service.d/10-lemonadep.conf"
+
+	cat > "${ROOT}/etc/systemd/system/ModemManager.service.d/10-lemonadep.conf" <<'EOF'
+[Unit]
+After=lemonadep-early-setup.service lemonadep-remoteproc.service pd-mapper.service
+Wants=lemonadep-remoteproc.service
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/ModemManager.service.d/10-lemonadep.conf"
 
 	cat > "${ROOT}/etc/systemd/system/rmtfs.service.d/10-lemonadep-ram-ro.conf" <<'EOF'
 [Unit]
