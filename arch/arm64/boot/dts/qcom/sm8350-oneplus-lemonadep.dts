@@ -125,6 +125,22 @@
 						remote-endpoint = <&usb_1_qmpphy_out>;
 					};
 				};
+
+				port@2 {
+					reg = <2>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					pmic_glink_sbu: endpoint@0 {
+						reg = <0>;
+						remote-endpoint = <&fsa4480_sbu_mux>;
+					};
+
+					pmic_glink_audio: endpoint@1 {
+						reg = <1>;
+						remote-endpoint = <&wcd938x_typec_mux>;
+					};
+				};
 			};
 		};
 	};
@@ -393,7 +409,16 @@
 		vdd-io-supply = <&vreg_s10b_1p8>;
 		vdd-mic-bias-supply = <&vreg_bob>;
 
+		mode-switch;
+		orientation-switch;
+
 		#sound-dai-cells = <1>;
+
+		port {
+			wcd938x_typec_mux: endpoint {
+				remote-endpoint = <&pmic_glink_audio>;
+			};
+		};
 	};
 
 	/*
@@ -1654,6 +1679,21 @@
 &i2c13 {
 	clock-frequency = <400000>;
 	status = "okay";
+
+	typec-mux@42 {
+		compatible = "fcs,fsa4480";
+		reg = <0x42>;
+
+		vcc-supply = <&vreg_bob>;
+		mode-switch;
+		orientation-switch;
+
+		port {
+			fsa4480_sbu_mux: endpoint {
+				remote-endpoint = <&pmic_glink_sbu>;
+			};
+		};
+	};
 
 	pm8008i: pmic@8 {
 		compatible = "qcom,pm8008";

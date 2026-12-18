@@ -1440,6 +1440,24 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\t\tphandle = <0x725>;
 \t\t\t\t\t\t};
 \t\t\t\t\t};
+
+\t\t\t\t\tport@2 {
+\t\t\t\t\t\treg = <2>;
+\t\t\t\t\t\t#address-cells = <1>;
+\t\t\t\t\t\t#size-cells = <0>;
+
+\t\t\t\t\t\tendpoint@0 {
+\t\t\t\t\t\t\treg = <0>;
+\t\t\t\t\t\t\tremote-endpoint = <0x7f0>;
+\t\t\t\t\t\t\tphandle = <0x7f1>;
+\t\t\t\t\t\t};
+
+\t\t\t\t\t\tendpoint@1 {
+\t\t\t\t\t\t\treg = <1>;
+\t\t\t\t\t\t\tremote-endpoint = <0x7f2>;
+\t\t\t\t\t\t\tphandle = <0x7f3>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
 \t\t\t\t};
 \t\t\t};
 \t\t};
@@ -2056,6 +2074,21 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t#address-cells = <1>;
 \t\t\t\t#size-cells = <0>;
 \t\t\t\tstatus = "okay";
+
+\t\t\t\ttypec-mux@42 {
+\t\t\t\t\tcompatible = "fcs,fsa4480";
+\t\t\t\t\treg = <0x42>;
+\t\t\t\t\tvcc-supply = <0x71c>;
+\t\t\t\t\tmode-switch;
+\t\t\t\t\torientation-switch;
+
+\t\t\t\t\tport {
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tremote-endpoint = <0x7f1>;
+\t\t\t\t\t\t\tphandle = <0x7f0>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+\t\t\t\t};
 
 \t\t\t\tpmic@8 {
 \t\t\t\t\tcompatible = "qcom,pm8008";
@@ -3537,8 +3570,17 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\tvdd-rxtx-supply = <0x70a>;
 \t\tvdd-io-supply = <0x70a>;
 \t\tvdd-mic-bias-supply = <0x71c>;
+\t\tmode-switch;
+\t\torientation-switch;
 \t\t#sound-dai-cells = <1>;
 \t\tphandle = <0x79e>;
+
+\t\tport {
+\t\t\tendpoint {
+\t\t\t\tremote-endpoint = <0x7f3>;
+\t\t\t\tphandle = <0x7f2>;
+\t\t\t};
+\t\t};
 \t};
 
 \tsound-ml {

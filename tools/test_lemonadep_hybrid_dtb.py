@@ -834,6 +834,25 @@ class LemonadepHybridDtbTest(unittest.TestCase):
             self.assertNotIn("mbox-names", blk, f"{path} should drop stale mbox-names in real hybrid DTS")
         self.assertIsNone(re.search(r"mboxes\s*=\s*<0x0?2\b", dts))
 
+        # #156: FSA4480 typec-mux@42 under i2c-ml@a94000 + pmic-glink port@2 + wcd938x port
+        fsa_blk = _node_text(dts, "/soc/geniqup-ml@ac0000/i2c-ml@a94000/typec-mux@42")
+        self.assertIn('compatible = "fcs,fsa4480";', fsa_blk)
+        self.assertIn("reg = <0x42>;", fsa_blk)
+        self.assertIn("vcc-supply = <0x71c>;", fsa_blk)
+        self.assertIn("mode-switch;", fsa_blk)
+        self.assertIn("orientation-switch;", fsa_blk)
+        self.assertIn("remote-endpoint = <0x7f1>;", fsa_blk)
+        self.assertIn('status = "disabled";', _node_text(dts, "/soc/i2c@a94000"))
+
+        port2_blk = _node_text(dts, "/soc/qcom,pmic_glink/connector@0/ports/port@2")
+        self.assertIn("remote-endpoint = <0x7f0>;", port2_blk)
+        self.assertIn("remote-endpoint = <0x7f2>;", port2_blk)
+
+        wcd_blk = _node_text(dts, "/audio-codec-ml")
+        self.assertIn("mode-switch;", wcd_blk)
+        self.assertIn("orientation-switch;", wcd_blk)
+        self.assertIn("remote-endpoint = <0x7f3>;", wcd_blk)
+
         with tempfile.TemporaryDirectory() as td:
             dts_p = os.path.join(td, "hybrid.dts")
             dtb_p = os.path.join(td, "hybrid.dtb")
