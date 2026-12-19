@@ -168,6 +168,9 @@ cat > "${ROOT}/etc/systemd/logind.conf.d/99-lemonadep-idle.conf" <<'EOF'
 IdleAction=ignore
 EOF
 chmod 0644 "${ROOT}/etc/systemd/logind.conf.d/99-lemonadep-idle.conf"
+for sleep_target in sleep suspend hibernate hybrid-sleep; do
+	ln -sf /dev/null "${ROOT}/etc/systemd/system/${sleep_target}.target"
+done
 
 printf 'pci-pwrctrl-pwrseq\nath11k_pci\nhci_uart\n' > "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"
 chmod 0644 "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"

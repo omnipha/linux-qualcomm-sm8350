@@ -72,6 +72,7 @@ Facts per phone. Do not re-measure, use them. Add a block for each new phone.
 - Stock OS: OxygenOS 14 `LE2123_14.0.0.1902(EX01)`, stock kernel `5.4.254-qgki`
 - Fastboot: USB `18d1:d00d`; Android adb: `22d9:2769`. The phone may only enumerate after re-plugging USB.
 - Slots: A/B, active slot at measurement `_b`
+- **Never suspend.** The phone runs an OpenClaw agent and must stay reachable; a suspended unit does not answer (owner, 2026-12-19). `logind` `IdleAction=ignore`, `gsd-power` `sleep-inactive-*-type=nothing`, `sleep/suspend/hibernate/hybrid-sleep.target` masked. Screen blanks after 300 s (`idle-delay`), no lockscreen. Do not run suspend or freeze tests.
 - You may flash, boot and run recovery experiments. `fastboot boot` can land in XBL RamDump (USB `05c6:900e`); recover with a long power+volume hold.
 - Backups of `persist`, `modemst1/2`, `fsg`, `fsc` and boot-chain partitions are on the build host with SHA-256 sums (issue #1).
 - The test unit runs OxygenOS 14 with USB debugging; adb is authorized to the `VMWARE007` host.
