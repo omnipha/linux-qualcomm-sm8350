@@ -162,11 +162,10 @@ MemorySleepMode=s2idle
 EOF
 chmod 0644 "${ROOT}/etc/systemd/sleep.conf.d/99-lemonadep-s2idle.conf"
 
-# Enable persistent logind idle-suspend alongside gsd-power sleep-inactive-*-timeout (#168).
+# Never auto-suspend: this phone runs an OpenClaw agent and must stay reachable (#168).
 cat > "${ROOT}/etc/systemd/logind.conf.d/99-lemonadep-idle.conf" <<'EOF'
 [Login]
-IdleAction=suspend
-IdleActionSec=15min
+IdleAction=ignore
 EOF
 chmod 0644 "${ROOT}/etc/systemd/logind.conf.d/99-lemonadep-idle.conf"
 
