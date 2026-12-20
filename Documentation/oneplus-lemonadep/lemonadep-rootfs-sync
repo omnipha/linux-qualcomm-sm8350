@@ -493,6 +493,14 @@ After=seatd.service lemonadep-early-setup.service
 EOF
 	chmod 0644 "${ROOT}/etc/systemd/system/deck.service.d/10-lemonadep-deps.conf"
 
+	install -d -m 0755 "${ROOT}/etc/systemd/user/deck.service.d"
+	cat > "${ROOT}/etc/systemd/user/deck.service.d/10-lemonadep-unlocked.conf" <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/libexec/deck --unlocked
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/user/deck.service.d/10-lemonadep-unlocked.conf"
+
 	if [ -f "${ROOT}/usr/lib/systemd/system/deck.service" ]; then
 		ln -sf /usr/lib/systemd/system/deck.service \
 			"${ROOT}/etc/systemd/system/graphical.target.wants/deck.service"
