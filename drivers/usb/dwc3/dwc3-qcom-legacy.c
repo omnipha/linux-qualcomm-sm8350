@@ -16,6 +16,7 @@
 #include <linux/interconnect.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/phy/phy.h>
 #include <linux/usb/of.h>
 #include <linux/reset.h>
@@ -83,6 +84,7 @@ struct dwc3_qcom {
 	struct extcon_dev	*edev;
 	struct extcon_dev	*host_edev;
 	struct notifier_block	vbus_nb;
+	struct notifier_block	dwc3_nb;
 	struct notifier_block	host_nb;
 
 	enum usb_dr_mode	mode;
@@ -129,6 +131,69 @@ static void dwc3_qcom_vbus_override_enable(struct dwc3_qcom *qcom, bool enable)
 		dwc3_qcom_clrbits(qcom->qscratch_base, QSCRATCH_HS_PHY_CTRL,
 				  UTMI_OTG_VBUS_VALID | SW_SESSVLD_SEL);
 	}
+}
+
+static void dwc3_qcom_pre_set_role(struct dwc3 *dwc, enum usb_role next_role)
+{
+	struct dwc3_qcom *qcom = dev_get_drvdata(dwc->dev->parent);
+	bool enable;
+
+	if (!qcom)
+		return;
+
+	enable = next_role != USB_ROLE_HOST;
+	if (next_role == USB_ROLE_NONE &&
+	    dwc->role_switch_default_mode == USB_DR_MODE_HOST)
+		enable = false;
+
+	if (pm_runtime_resume_and_get(qcom->dev) < 0)
+		return;
+
+	dwc3_qcom_vbus_override_enable(qcom, enable);
+	pm_runtime_put(qcom->dev);
+}
+
+static struct dwc3_glue_ops dwc3_qcom_glue_ops = {
+	.pre_set_role	= dwc3_qcom_pre_set_role,
+};
+
+static void dwc3_qcom_attach_glue(struct dwc3_qcom *qcom, bool sync_vbus)
+{
+	struct dwc3 *dwc;
+
+	if (!qcom->dwc3)
+		return;
+
+	dwc = platform_get_drvdata(qcom->dwc3);
+	if (!dwc)
+		return;
+
+	dwc->glue_ops = &dwc3_qcom_glue_ops;
+	if (sync_vbus) {
+		bool enable = dwc->role_switch_default_mode != USB_DR_MODE_HOST;
+
+		dwc3_qcom_vbus_override_enable(qcom, enable);
+	}
+}
+
+static int dwc3_qcom_dwc3_bus_notify(struct notifier_block *nb,
+				     unsigned long action, void *data)
+{
+	struct dwc3_qcom *qcom = container_of(nb, struct dwc3_qcom, dwc3_nb);
+	struct device *dev = data;
+
+	if (action == BUS_NOTIFY_BOUND_DRIVER && qcom->dwc3 &&
+	    dev == &qcom->dwc3->dev)
+		dwc3_qcom_attach_glue(qcom, true);
+
+	return NOTIFY_DONE;
+}
+
+static void dwc3_qcom_unregister_bus_notifier(void *data)
+{
+	struct dwc3_qcom *qcom = data;
+
+	bus_unregister_notifier(&platform_bus_type, &qcom->dwc3_nb);
 }
 
 static int dwc3_qcom_vbus_notifier(struct notifier_block *nb,
@@ -793,11 +858,22 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	if (ignore_pipe_clk)
 		dwc3_qcom_select_utmi_clk(qcom);
 
+	qcom->dwc3_nb.notifier_call = dwc3_qcom_dwc3_bus_notify;
+	ret = bus_register_notifier(&platform_bus_type, &qcom->dwc3_nb);
+	if (ret)
+		goto clk_disable;
+
+	ret = devm_add_action_or_reset(dev, dwc3_qcom_unregister_bus_notifier, qcom);
+	if (ret)
+		goto clk_disable;
+
 	ret = dwc3_qcom_of_register_core(pdev);
 	if (ret) {
 		dev_err(dev, "failed to register DWC3 Core, err=%d\n", ret);
 		goto clk_disable;
 	}
+
+	dwc3_qcom_attach_glue(qcom, false);
 
 	ret = dwc3_qcom_interconnect_init(qcom);
 	if (ret)

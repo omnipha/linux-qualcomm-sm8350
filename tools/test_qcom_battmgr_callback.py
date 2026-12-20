@@ -39,6 +39,7 @@ typedef uint64_t __le64;
 #define BATTMGR_STRING_LEN          128
 #define BATTMGR_BAT_PROPERTY_GET    0x30
 #define BATTMGR_USB_PROPERTY_GET    0x32
+#define BATTMGR_USB_PROPERTY_SET    0x33
 #define BATTMGR_WLS_PROPERTY_GET    0x34
 #define BATTMGR_REQUEST_NOTIFICATION 0x7
 #define BATTMGR_CHG_CTRL_LIMIT_EN   0x48
@@ -240,6 +241,18 @@ int main(void)
 	if (battmgr.ack.done != 1 || battmgr.error != 0 || battmgr.status.percent != 77) {
 		fprintf(stderr, "FAIL valid BATT_CAPACITY -> done=%u error=%d percent=%d\n",
 			battmgr.ack.done, battmgr.error, battmgr.status.percent);
+		return 1;
+	}
+
+	/* BATTMGR_USB_PROPERTY_SET acks cleanly with either 4-byte or 12-byte payload. */
+	memset(&battmgr, 0, sizeof(battmgr));
+	memset(&ok_resp, 0, sizeof(ok_resp));
+	ok_resp.hdr.opcode = BATTMGR_USB_PROPERTY_SET;
+	qcom_battmgr_sm8350_callback(&battmgr, &ok_resp,
+				     sizeof(struct pmic_glink_hdr) + sizeof(__le32));
+	if (battmgr.ack.done != 1 || battmgr.error != 0) {
+		fprintf(stderr, "FAIL USB_PROPERTY_SET 4B ack -> done=%u error=%d\n",
+			battmgr.ack.done, battmgr.error);
 		return 1;
 	}
 	return 0;

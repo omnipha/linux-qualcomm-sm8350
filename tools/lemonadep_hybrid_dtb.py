@@ -1412,6 +1412,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t#address-cells = <1>;
 \t\t\t#size-cells = <0>;
 \t\t\torientation-gpios = <0x93 81 0>;
+\t\t\totg-en-gpios = <0x93 8 0>;
 
 \t\t\tconnector@0 {
 \t\t\t\tcompatible = "usb-c-connector";
@@ -1654,6 +1655,12 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\tvdda-pll-supply = <0x715>;
 \t\t\tvdda18-supply = <0x71d>;
 \t\t\tvdda33-supply = <0x712>;
+\t\t\tqcom,hs-disconnect-bp = <1743>;
+\t\t\tqcom,squelch-detector-bp = <(-2090)>;
+\t\t\tqcom,hs-amplitude-bp = <2670>;
+\t\t\tqcom,hs-rise-fall-time-bp = <(-4100)>;
+\t\t\tqcom,hs-crossover-voltage-microvolt = <(-31000)>;
+\t\t\tqcom,hs-output-impedance-micro-ohms = <2600000>;
 \t\t\tphandle = <0x720>;
 \t\t};
 

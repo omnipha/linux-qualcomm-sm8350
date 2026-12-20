@@ -1326,10 +1326,41 @@ static void ucsi_unregister_partner(struct ucsi_connector *con)
 	con->partner = NULL;
 }
 
+static struct fwnode_handle *ucsi_find_fwnode(struct ucsi_connector *con);
+
+static void ucsi_set_usb_role(struct ucsi_connector *con, enum usb_role u_role)
+{
+	struct fwnode_handle *fwnode;
+	struct usb_role_switch *sw;
+	int ret;
+
+	ret = usb_role_switch_set_role(con->usb_role_sw, u_role);
+	if (ret == -EOPNOTSUPP && con->usb_role_sw) {
+		fwnode = ucsi_find_fwnode(con);
+		if (fwnode) {
+			sw = fwnode_usb_role_switch_get(fwnode);
+			fwnode_handle_put(fwnode);
+			if (!IS_ERR_OR_NULL(sw)) {
+				if (sw != con->usb_role_sw) {
+					usb_role_switch_put(con->usb_role_sw);
+					con->usb_role_sw = sw;
+					ret = usb_role_switch_set_role(con->usb_role_sw,
+								       u_role);
+				} else {
+					usb_role_switch_put(sw);
+				}
+			}
+		}
+	}
+
+	if (ret)
+		dev_err(con->ucsi->dev, "con:%d: failed to set usb role:%d (%d)\n",
+			con->num, u_role, ret);
+}
+
 static void ucsi_partner_change(struct ucsi_connector *con)
 {
 	enum usb_role u_role = USB_ROLE_NONE;
-	int ret;
 
 	switch (UCSI_CONSTAT(con, PARTNER_TYPE)) {
 	case UCSI_CONSTAT_PARTNER_TYPE_UFP:
@@ -1373,10 +1404,7 @@ static void ucsi_partner_change(struct ucsi_connector *con)
 		UCSI_CONSTAT(con, PARTNER_FLAG_USB4_GEN4)))))
 		u_role = USB_ROLE_NONE;
 
-	ret = usb_role_switch_set_role(con->usb_role_sw, u_role);
-	if (ret)
-		dev_err(con->ucsi->dev, "con:%d: failed to set usb role:%d\n",
-			con->num, u_role);
+	ucsi_set_usb_role(con, u_role);
 }
 
 static int ucsi_check_connection(struct ucsi_connector *con)
@@ -1967,12 +1995,7 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
 	if (!(UCSI_CONSTAT(con, PARTNER_FLAG_USB)))
 		u_role = USB_ROLE_NONE;
 
-	ret = usb_role_switch_set_role(con->usb_role_sw, u_role);
-	if (ret) {
-		dev_err(ucsi->dev, "con:%d: failed to set usb role:%d\n",
-			con->num, u_role);
-		ret = 0;
-	}
+	ucsi_set_usb_role(con, u_role);
 
 	if (con->partner && UCSI_CONSTAT(con, PWR_OPMODE) == UCSI_CONSTAT_PWR_OPMODE_PD) {
 		ucsi_register_device_pdos(con);

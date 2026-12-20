@@ -6,6 +6,7 @@
  */
 #include <linux/auxiliary_bus.h>
 #include <linux/devm-helpers.h>
+#include <linux/gpio/consumer.h>
 #include <linux/iio/consumer.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -16,6 +17,7 @@
 #include <linux/property.h>
 #include <linux/soc/qcom/pdr.h>
 #include <linux/soc/qcom/pmic_glink.h>
+#include <linux/spinlock.h>
 #include <linux/math.h>
 #include <linux/units.h>
 
@@ -40,6 +42,17 @@ enum qcom_battmgr_variant {
 #define NOTIF_BAT_PROPERTY		0x30
 #define NOTIF_USB_PROPERTY		0x32
 #define NOTIF_WLS_PROPERTY		0x34
+#define NOTIF_OPLUS_USB_ONLINE		0x39
+#define NOTIF_OPLUS_USB_OFFLINE		0x3a
+#define NOTIF_OPLUS_WLS_ONLINE		0x3b
+#define NOTIF_OPLUS_WLS_OFFLINE		0x3c
+#define NOTIF_OPLUS_USB_PRESENT		0x3d
+#define NOTIF_OPLUS_USB_APSD_DONE	0x3e
+#define NOTIF_OPLUS_USB_NO_PRESENT	0x3f
+#define NOTIF_OPLUS_OTG_ENABLE		0x46
+#define NOTIF_OPLUS_OTG_DISABLE		0x47
+#define NOTIF_OPLUS_SVID		0x48
+#define NOTIF_OPLUS_OTHER_SVID		0x49
 #define NOTIF_BAT_STATUS		0x80
 #define NOTIF_BAT_INFO			0x81
 #define NOTIF_BAT_CHARGING_STATE	0x83
@@ -92,6 +105,9 @@ enum qcom_battmgr_variant {
 #define USB_ADAP_TYPE			7
 #define USB_MOISTURE_DET_EN		8
 #define USB_MOISTURE_DET_STS		9
+#define OPLUS_USB_OTG_EN		19
+#define OPLUS_USB_OTG_AP_ENABLE		22
+#define OPLUS_USB_OTG_SWITCH		23
 
 /*
  * ADSP charger_pd USB_ADAP_TYPE firmware values follow the legacy Linux
@@ -361,6 +377,12 @@ struct qcom_battmgr {
 	struct qcom_battmgr_wireless wireless;
 
 	struct work_struct enable_work;
+	struct work_struct otg_work;
+	struct gpio_desc *otg_en_gpio;
+	bool otg_drp_enable;
+	spinlock_t otg_lock; /* protects otg_requested and otg_active */
+	bool otg_requested;
+	bool otg_active;
 
 	/*
 	 * @lock is used to prevent concurrent power supply requests to the
@@ -1345,10 +1367,33 @@ static void qcom_battmgr_notification(struct qcom_battmgr *battmgr,
 			power_supply_changed(battmgr->bat_psy);
 		break;
 	case NOTIF_USB_PROPERTY:
-		power_supply_changed(battmgr->usb_psy);
+	case NOTIF_OPLUS_USB_ONLINE:
+	case NOTIF_OPLUS_USB_OFFLINE:
+	case NOTIF_OPLUS_USB_PRESENT:
+	case NOTIF_OPLUS_USB_APSD_DONE:
+	case NOTIF_OPLUS_USB_NO_PRESENT:
+		if (battmgr->usb_psy)
+			power_supply_changed(battmgr->usb_psy);
 		break;
 	case NOTIF_WLS_PROPERTY:
-		power_supply_changed(battmgr->wls_psy);
+	case NOTIF_OPLUS_WLS_ONLINE:
+	case NOTIF_OPLUS_WLS_OFFLINE:
+		if (battmgr->wls_psy)
+			power_supply_changed(battmgr->wls_psy);
+		break;
+	case NOTIF_OPLUS_OTG_ENABLE:
+	case NOTIF_OPLUS_OTG_DISABLE:
+		if (battmgr->otg_drp_enable) {
+			unsigned long flags;
+
+			spin_lock_irqsave(&battmgr->otg_lock, flags);
+			battmgr->otg_requested = (notification == NOTIF_OPLUS_OTG_ENABLE);
+			spin_unlock_irqrestore(&battmgr->otg_lock, flags);
+			schedule_work(&battmgr->otg_work);
+		}
+		break;
+	case NOTIF_OPLUS_SVID:
+	case NOTIF_OPLUS_OTHER_SVID:
 		break;
 	default:
 		dev_err(battmgr->dev, "unknown notification: %#x\n", notification);
@@ -1751,6 +1796,12 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
 			break;
 		}
 		break;
+	case BATTMGR_USB_PROPERTY_SET:
+		if (payload_len == sizeof(resp->intval))
+			battmgr->error = le32_to_cpu(resp->intval.result);
+		else
+			battmgr->error = 0;
+		break;
 	case BATTMGR_REQUEST_NOTIFICATION:
 	case BATTMGR_CHG_CTRL_LIMIT_EN:
 		battmgr->error = 0;
@@ -1779,6 +1830,79 @@ static void qcom_battmgr_callback(const void *data, size_t len, void *priv)
 		qcom_battmgr_sm8350_callback(battmgr, data, len);
 }
 
+static void qcom_battmgr_otg_worker(struct work_struct *work)
+{
+	struct qcom_battmgr *battmgr = container_of(work, struct qcom_battmgr, otg_work);
+	unsigned long flags;
+	bool enable;
+	int ret;
+
+	for (;;) {
+		spin_lock_irqsave(&battmgr->otg_lock, flags);
+		enable = battmgr->otg_requested;
+		if (enable == battmgr->otg_active) {
+			spin_unlock_irqrestore(&battmgr->otg_lock, flags);
+			break;
+		}
+		spin_unlock_irqrestore(&battmgr->otg_lock, flags);
+
+		if (enable) {
+			if (battmgr->service_up) {
+				mutex_lock(&battmgr->lock);
+				ret = qcom_battmgr_request_property(battmgr,
+								    BATTMGR_USB_PROPERTY_SET,
+								    OPLUS_USB_OTG_EN, 1);
+				mutex_unlock(&battmgr->lock);
+				if (ret)
+					dev_warn(battmgr->dev,
+						 "failed to enable OTG boost: %d\n", ret);
+			}
+			gpiod_set_value_cansleep(battmgr->otg_en_gpio, 1);
+		} else {
+			gpiod_set_value_cansleep(battmgr->otg_en_gpio, 0);
+			if (battmgr->service_up) {
+				mutex_lock(&battmgr->lock);
+				ret = qcom_battmgr_request_property(battmgr,
+								    BATTMGR_USB_PROPERTY_SET,
+								    OPLUS_USB_OTG_EN, 0);
+				mutex_unlock(&battmgr->lock);
+				if (ret)
+					dev_warn(battmgr->dev,
+						 "failed to disable OTG boost: %d\n", ret);
+			}
+		}
+
+		spin_lock_irqsave(&battmgr->otg_lock, flags);
+		battmgr->otg_active = enable;
+		spin_unlock_irqrestore(&battmgr->otg_lock, flags);
+	}
+}
+
+static void qcom_battmgr_otg_cleanup(void *data)
+{
+	struct qcom_battmgr *battmgr = data;
+
+	cancel_work_sync(&battmgr->otg_work);
+	gpiod_set_value_cansleep(battmgr->otg_en_gpio, 0);
+}
+
+static void qcom_battmgr_otg_enable_drp(struct qcom_battmgr *battmgr)
+{
+	int ret;
+
+	mutex_lock(&battmgr->lock);
+	ret = qcom_battmgr_request_property(battmgr, BATTMGR_USB_PROPERTY_SET,
+					    OPLUS_USB_OTG_AP_ENABLE, 1);
+	if (ret)
+		dev_warn(battmgr->dev, "failed to set OTG AP enable: %d\n", ret);
+
+	ret = qcom_battmgr_request_property(battmgr, BATTMGR_USB_PROPERTY_SET,
+					    OPLUS_USB_OTG_SWITCH, 1);
+	if (ret)
+		dev_warn(battmgr->dev, "failed to enable Type-C DRP switch: %d\n", ret);
+	mutex_unlock(&battmgr->lock);
+}
+
 static void qcom_battmgr_enable_worker(struct work_struct *work)
 {
 	struct qcom_battmgr *battmgr = container_of(work, struct qcom_battmgr, enable_work);
@@ -1790,8 +1914,13 @@ static void qcom_battmgr_enable_worker(struct work_struct *work)
 	int ret;
 
 	ret = qcom_battmgr_request(battmgr, &req, sizeof(req));
-	if (ret)
+	if (ret) {
 		dev_err(battmgr->dev, "failed to request power notifications\n");
+		return;
+	}
+
+	if (battmgr->otg_drp_enable)
+		qcom_battmgr_otg_enable_drp(battmgr);
 }
 
 static void qcom_battmgr_pdr_notify(void *priv, int state)
@@ -1803,6 +1932,14 @@ static void qcom_battmgr_pdr_notify(void *priv, int state)
 		schedule_work(&battmgr->enable_work);
 	} else {
 		battmgr->service_up = false;
+		if (battmgr->otg_drp_enable) {
+			unsigned long flags;
+
+			spin_lock_irqsave(&battmgr->otg_lock, flags);
+			battmgr->otg_requested = false;
+			spin_unlock_irqrestore(&battmgr->otg_lock, flags);
+			schedule_work(&battmgr->otg_work);
+		}
 	}
 }
 
@@ -1944,10 +2081,30 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
 					     "failed to register wireless charing power supply\n");
 	}
 
+	spin_lock_init(&battmgr->otg_lock);
+	battmgr->otg_en_gpio = devm_gpiod_get_optional(dev, "otg-en", GPIOD_OUT_LOW);
+	if (IS_ERR(battmgr->otg_en_gpio))
+		return dev_err_probe(dev, PTR_ERR(battmgr->otg_en_gpio),
+				     "failed to acquire OTG enable GPIO\n");
+
+	if (battmgr->variant == QCOM_BATTMGR_SM8350 && battmgr->otg_en_gpio)
+		battmgr->otg_drp_enable = true;
+
 	ret = devm_work_autocancel(dev, &battmgr->enable_work,
 				   qcom_battmgr_enable_worker);
 	if (ret)
 		return ret;
+
+	ret = devm_work_autocancel(dev, &battmgr->otg_work,
+				   qcom_battmgr_otg_worker);
+	if (ret)
+		return ret;
+
+	if (battmgr->otg_en_gpio) {
+		ret = devm_add_action_or_reset(dev, qcom_battmgr_otg_cleanup, battmgr);
+		if (ret)
+			return ret;
+	}
 
 	battmgr->client = devm_pmic_glink_client_alloc(dev, PMIC_GLINK_OWNER_BATTMGR,
 						       qcom_battmgr_callback,

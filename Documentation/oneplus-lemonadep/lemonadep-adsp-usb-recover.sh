@@ -30,6 +30,9 @@ fi
 
 UDC_FILE="/sys/kernel/config/usb_gadget/${GADGET_NAME}/UDC"
 DWC3_DRV="/sys/bus/platform/drivers/dwc3"
+UCSI_DRV="/sys/bus/auxiliary/drivers/ucsi_glink.pmic_glink_ucsi"
+UCSI_DEV="pmic_glink.ucsi.0"
+UCSI_REBIND=0
 
 if [ ! -w "${UDC_FILE}" ]; then
 	echo "lemonadep-adsp-usb-recover: ${UDC_FILE} not writable; refusing to unbind ${UDC_DEV}" >&2
@@ -37,6 +40,11 @@ if [ ! -w "${UDC_FILE}" ]; then
 fi
 
 echo "" > "${UDC_FILE}" 2>/dev/null || true
+
+if [ -e "${UCSI_DRV}/${UCSI_DEV}" ]; then
+	echo "${UCSI_DEV}" > "${UCSI_DRV}/unbind"
+	UCSI_REBIND=1
+fi
 
 if [ -e "${DWC3_DRV}/${UDC_DEV}" ]; then
 	echo "${UDC_DEV}" > "${DWC3_DRV}/unbind"
@@ -56,6 +64,10 @@ if [ ! -e "/sys/class/udc/${UDC_DEV}" ]; then
 fi
 
 echo "${UDC_DEV}" > "${UDC_FILE}"
+
+if [ "${UCSI_REBIND}" -eq 1 ] && [ ! -e "${UCSI_DRV}/${UCSI_DEV}" ]; then
+	echo "${UCSI_DEV}" > "${UCSI_DRV}/bind"
+fi
 
 sleep 1
 if [ -d /sys/class/net/usb0 ]; then
