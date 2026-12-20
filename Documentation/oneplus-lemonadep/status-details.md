@@ -1316,3 +1316,25 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   - `ModemManager`: `state: failed`, `failed reason: sim-missing`, `primary-sim-slot: 2`, `sim: --`, `sim-slots: [1: /, 2: /]`.
   - `DMS`: `Mode: 'shutting-down'`, `HW restricted: 'no'`; `NAS`: `not-registered-searching`, `CS: detached`, `PS: detached`, `none`; `WDA` (`ep-type=embedded,ep-iface-number=1`): `raw-ip`, UL/DL aggregation `disabled`; `WDS`: `disconnected`.
 - **Exact limit:** Both UIM slots remain physically empty (`absent` / `no-atr-received`), so no registration or data call was attempted; SIM registration, WDS data call, and cellular data transfer remain untested (`#153` stays open). The `CONFIG_RMNET` / IPA QMAP driver defect (`ece7111ac`) is fixed and live-verified.
+
+### GNSS / QMI LOC Current-Kernel Re-Check (`#154`, `2026-12-20`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, running kernel `7.3.8-gece7111ac4b0` (`#18 SMP PREEMPT Sun Dec 20 19:10:30 UTC 2026`, code commit `ece7111ac4b09d5cb80966e1e430c0e1a2a07880`, docs base `85cdd79e5`), boot ID `477e02f8-1277-4834-b10b-efd3214d98e5`, `2026-12-20` (`19:35`–`19:39 UTC`). No suspend/freeze performed; no `gpio`/`pinctrl`/`regulator` debugfs read; no coordinates logged.
+- **Boot & service baseline:**
+  - `/usr/local/sbin/lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b` (`/dev/sde43` `10350592` B sha256 `c9bd895844b0d0b7072a067591fb9e5cd21b0b3ab60d8fbd7bde6d3c9175230d`; `/dev/sde55` `201326592` B sha256 `9efb31ea56d7892793019afa1bc5a67ef724303a6ffe1b77275ea164b310a13a`).
+  - `/proc/sys/kernel/tainted` = `0`, `systemctl is-system-running` = `running`, `systemctl --failed` = `0` loaded units; `remoteproc0` (`adsp`), `remoteproc1` (`modem`), and `remoteproc2` (`slpi`) all `running` before and after.
+  - `qrtr-lookup`: `Service 16 Version 2 Instance 0 Node 0 Port 109` (`Location service (~ PDS v2)`).
+- **LOC configuration & XTRA (`qmicli 1.38.0 -p -d qrtr://0`):**
+  - `--loc-set-operation-mode=standalone` succeeded and read back `standalone`.
+  - `--loc-set-engine-lock=none` succeeded; `--loc-get-engine-lock` (`0x003B`) returned `Indication Status: success` with TLV `0x12 = 00:00:00:00:00:00:00:00` (`qmicli` prints `couldn't get engine lock: missing` as it expects TLV `0x10`). Left at `standalone` and `none` (`00`) after the session.
+  - `--loc-set-nmea-types=all` succeeded and read back `gga, rmc, gsv, gsa, vtg, pqxfi, pstis` (up from boot-default `none`).
+  - `--loc-get-predicted-orbits-data-source`: `https://path1.xtracloud.net/xtra3Mgrbeji.bin`, `https://path2.xtracloud.net/xtra3Mgrbeji.bin`, `https://path3.xtracloud.net/xtra3Mgrbeji.bin`.
+  - `--loc-get-predicted-orbits-data-validity`: `2026-11-29T10:00:00Z, valid for 168 hours` (expired `2026-12-06T10:00:00Z`).
+- **Bounded 45 s indoor streaming session (`AF_QIPCRTR` -> `(0, 109)`, `45.00 s`, counts/statuses only):**
+  - `REG_EVENTS` (`0x0021`, `uint64` mask `0x187`) and `START` (`0x0022`, `sessionId=1`, periodic `1000 ms`, intermediate reports enabled) both returned `rc=0 err=0` (`FIX_SESSION_STATE_IND` `0x002B` = `[1]`).
+  - `POSITION_REPORT_IND` (`0x0024`): `45` packets in `45.00 s` (`1.000 Hz`), `45/45` `sessionStatus=1` (`in-progress`), `0` fixes (`ttff=None`, no coordinates produced).
+  - `GNSS_SV_INFO_IND` (`0x0025`): `44` packets (`~1 Hz`), `sv_max_cnt=0`, `sv_max_track=0`.
+  - `NMEA_IND` (`0x0026`): `132` sentences (`$GPGSV`: `44`, `$GLGSV`: `44`, `$GAGSV`: `44`), `gsv_max_in_view=1`, `gsv_max_snr=31` (`dB-Hz`), `0` `$GNGSA`/`$GNGGA`/`$GNRMC` fix sentences.
+  - Other indications: `0x002c` (`1`, `INJECT_PREDICTED_ORBITS_REQ_IND`).
+  - `STOP` (`0x0023`, `sessionId=1`) returned `rc=0 err=0`; `journalctl -k --since "2026-12-20 19:35:00 UTC"` logged `0` matching warning/error/LOC/QMI/QRTR/modem/remoteproc lines and `/proc/sys/kernel/tainted` remained `0`.
+- **Exact limit:** No open-sky fix is possible indoors on the unattended bench, so outdoor TTFF, satellites used, and fix accuracy remain unmeasured (`#154` stays open).
