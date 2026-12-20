@@ -192,7 +192,7 @@ install_omnipha_stack() {
 
 install_venus_overlays_and_modules() {
 	local root="$1"
-	local rb_tmp ssc_tmp
+	local rb_tmp ssc_tmp raw10_tmp
 
 	sudo -n "${SCRIPT_DIR}/venus-rootfs-sync" --root "${root}" --src "${SCRIPT_DIR}"
 	sudo -n "${SCRIPT_DIR}/build-venus-sensors.sh" --root "${root}" >>"${LOG}" 2>&1
@@ -212,6 +212,13 @@ install_venus_overlays_and_modules() {
 	sudo -n install -d -m 0755 "${root}/usr/local/bin"
 	sudo -n install -m 0755 "${ssc_tmp}" "${root}/usr/local/bin/venus-ssc-probe"
 	rm -f "${ssc_tmp}"
+
+	raw10_tmp="$(mktemp "${BUILD_DIR}/venus-raw10-decode.XXXXXX")"
+	aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
+		"${REPO_ROOT}/tools/venus_raw10_decode.c" -lm -o "${raw10_tmp}"
+	sudo -n install -m 0755 "${raw10_tmp}" "${root}/usr/local/bin/venus-raw10-decode"
+	rm -f "${raw10_tmp}"
+	sudo -n install -m 0755 "${REPO_ROOT}/tools/venus-ov13b10-camera" "${root}/usr/local/bin/venus-ov13b10-camera"
 
 	if [ "${INSTALL_MODULES}" -eq 1 ] && [ -f "${KERNEL_OUT}/.config" ]; then
 		local krel
@@ -250,7 +257,8 @@ verify_rootfs_contract() {
 	for required in \
 		keel deck deck-common deck-mobile-tweaks deck-plugins rudder rudder-common \
 		openssh-server systemd seatd sudo kbd \
-		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy; do
+		mesa-vulkan-drivers vulkan-tools hexagonrpcd iio-sensor-proxy \
+		v4l-utils gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad; do
 		grep -q "^${required}	" "${PKG_LIST}" || die "required package missing: ${required}"
 	done
 	for bin in \
@@ -265,6 +273,9 @@ verify_rootfs_contract() {
 		usr/libexec/hexagonrpc/hexagonrpcd \
 		usr/bin/monitor-sensor \
 		usr/libexec/iio-sensor-proxy \
+		usr/bin/media-ctl \
+		usr/bin/v4l2-ctl \
+		usr/bin/gst-launch-1.0 \
 		sbin/init \
 		sbin/reboot-bootloader \
 		usr/local/sbin/venus-early-setup \
@@ -275,11 +286,14 @@ verify_rootfs_contract() {
 		usr/local/sbin/venus-ufs-verify \
 		usr/local/sbin/venus-rootfs-sync \
 		usr/local/sbin/gadget-setup.sh \
-		usr/local/bin/venus-ssc-probe; do
+		usr/local/bin/venus-ssc-probe \
+		usr/local/bin/venus-raw10-decode \
+		usr/local/bin/venus-ov13b10-camera; do
 		sudo -n test -x "${root}/${bin}" || die "missing executable in rootfs: /${bin}"
 	done
 	if command -v qemu-aarch64 >/dev/null 2>&1; then
 		qemu-aarch64 "${root}/usr/local/bin/venus-ssc-probe" --self-test >>"${LOG}" 2>&1 || die "venus-ssc-probe self-test failed"
+		qemu-aarch64 "${root}/usr/local/bin/venus-raw10-decode" --self-test >>"${LOG}" 2>&1 || die "venus-raw10-decode self-test failed"
 	fi
 	sudo -n test -s "${root}/usr/share/vulkan/icd.d/freedreno_icd.json" || die "missing freedreno Vulkan ICD JSON"
 	sudo -n test -s "${root}/usr/lib/aarch64-linux-gnu/libvulkan_freedreno.so" || die "missing freedreno Vulkan ICD library"
@@ -327,7 +341,7 @@ main() {
 		systemd systemd-sysv udev dbus-broker dbus-user-session dconf-cli
 		sudo openssh-server ca-certificates curl nano less procps psmisc iproute2 e2fsprogs gdisk dosfstools parted python3 libglib2.0-bin libcap2-bin kmod kbd
 		seatd polkitd upower gnome-session-bin gnome-session-common gnome-settings-daemon librsvg2-common gnome-backgrounds desktop-file-utils
-		libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gsettings-desktop-schemas mutter-common feedbackd
+		libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-tools gsettings-desktop-schemas mutter-common feedbackd
 		gnome-console libgl1-mesa-dri libegl-mesa0 libgbm1 libgles2 mesa-utils-bin mesa-vulkan-drivers vulkan-tools libinput-bin libinput-tools evtest grim slurp wlr-randr
 		network-manager wpasupplicant iw wireless-regdb bluez rfkill systemd-timesyncd
 		rmtfs tqftpserv qrtr-tools libqmi-utils modemmanager gnss-share hexagonrpcd iio-sensor-proxy
