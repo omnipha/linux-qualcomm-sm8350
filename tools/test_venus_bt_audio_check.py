@@ -353,6 +353,10 @@ class VenusBtAudioCheckTest(unittest.TestCase):
             self.assertEqual(jconf.get("Journal", "RateLimitIntervalSec"), "30s")
             self.assertEqual(jconf.get("Journal", "RateLimitBurst"), "1000")
 
+            nokmsg = configparser.ConfigParser()
+            nokmsg.read(os.path.join(root, "etc", "systemd", "journald.conf.d", "90-venus-no-kmsg.conf"))
+            self.assertEqual(nokmsg.get("Journal", "ReadKMsg"), "no")
+
             jd_dropin = configparser.ConfigParser()
             jd_dropin.read(
                 os.path.join(root, "etc", "systemd", "system", "systemd-journald.service.d", "10-venus-timeout.conf")

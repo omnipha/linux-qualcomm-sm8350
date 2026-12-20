@@ -257,6 +257,12 @@ RateLimitIntervalSec=30s
 RateLimitBurst=1000
 EOF
 chmod 0644 "${ROOT}/etc/systemd/journald.conf.d/99-venus-persistent.conf"
+# Break systemd-journald's self-sustaining /dev/kmsg -> qcom-battmgr-bat/uevent D-state loop (#129).
+cat > "${ROOT}/etc/systemd/journald.conf.d/90-venus-no-kmsg.conf" <<'EOF'
+[Journal]
+ReadKMsg=no
+EOF
+chmod 0644 "${ROOT}/etc/systemd/journald.conf.d/90-venus-no-kmsg.conf"
 journal_gid="$(awk -F: '$1=="systemd-journal"{print $3; exit}' "${ROOT}/etc/group" 2>/dev/null || true)"
 if [ -n "${journal_gid}" ]; then
 	chown "0:${journal_gid}" "${ROOT}/var/log/journal"
