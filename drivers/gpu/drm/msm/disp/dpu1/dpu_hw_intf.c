@@ -7,6 +7,7 @@
 #include "dpu_hwio.h"
 #include "dpu_hw_catalog.h"
 #include "dpu_hw_intf.h"
+#include "dpu_crtc_vblank_helper.h"
 #include "dpu_kms.h"
 #include "dpu_trace.h"
 
@@ -356,6 +357,26 @@ static u32 dpu_hw_intf_get_line_count(struct dpu_hw_intf *intf)
 	return DPU_REG_READ(c, INTF_LINE_COUNT);
 }
 
+static int dpu_hw_intf_get_tear_line_count(struct dpu_hw_intf *intf)
+{
+	struct dpu_hw_blk_reg_map *c;
+	u32 init, height, count;
+
+	if (!intf)
+		return -EINVAL;
+
+	c = &intf->hw;
+
+	if (!(DPU_REG_READ(c, INTF_TEAR_TEAR_CHECK_EN) & BIT(0)))
+		return -EAGAIN;
+
+	init = DPU_REG_READ(c, INTF_TEAR_VSYNC_INIT_VAL);
+	height = DPU_REG_READ(c, INTF_TEAR_SYNC_CONFIG_HEIGHT);
+	count = DPU_REG_READ(c, INTF_TEAR_INT_COUNT_VAL);
+
+	return dpu_tear_line_count_from_regs(init, height, count);
+}
+
 static void dpu_hw_intf_setup_misr(struct dpu_hw_intf *intf)
 {
 	dpu_hw_setup_misr(&intf->hw, INTF_MISR_CTRL, 0x1);
@@ -659,6 +680,7 @@ struct dpu_hw_intf *dpu_hw_intf_init(struct drm_device *dev,
 			c->ops.vsync_sel = dpu_hw_intf_vsync_sel_v8;
 		else
 			c->ops.vsync_sel = dpu_hw_intf_vsync_sel;
+		c->ops.get_tear_line_count = dpu_hw_intf_get_tear_line_count;
 		c->ops.disable_autorefresh = dpu_hw_intf_disable_autorefresh;
 	}
 

@@ -131,10 +131,29 @@ static void test_reentrant_vblank_callback_while_spinlock_held(void)
 			 "vblank/scanout lookup succeeds without re-acquiring enc_spinlock\n");
 }
 
+static void test_tear_line_count_from_regs(void)
+{
+	bool ok =
+		/* LE2123 1080x2412: init=2412, height=4848 (2*vtotal) */
+		dpu_tear_line_count_from_regs(2412, 4848, 2412) == 0 &&
+		dpu_tear_line_count_from_regs(2412, 4848, 2413) == 1 &&
+		dpu_tear_line_count_from_regs(2412, 4848, 3624) == 1212 &&
+		dpu_tear_line_count_from_regs(2412, 4848, 4836) == 2424 &&
+		/* Missed TE wrapped past height=4848 back to 0..init-1 */
+		dpu_tear_line_count_from_regs(2412, 4848, 0) == 2436 &&
+		dpu_tear_line_count_from_regs(2412, 4848, 12) == 2448 &&
+		/* Invalid height <= init */
+		dpu_tear_line_count_from_regs(2412, 2412, 2412) == -EINVAL &&
+		dpu_tear_line_count_from_regs(2412, 1000, 100) == -EINVAL;
+
+	ksft_test_result(ok,
+			 "tearcheck line count handles TE offset, wraparound, and invalid bounds\n");
+}
+
 int main(void)
 {
 	ksft_print_header();
-	ksft_set_plan(6);
+	ksft_set_plan(7);
 
 	test_legacy_encoder_crtc_null_uses_assigned_crtc();
 	test_clone_mode_prefers_realtime_over_virtual();
@@ -142,6 +161,7 @@ int main(void)
 	test_unassigned_crtc_returns_null();
 	test_missing_encoder_classification();
 	test_reentrant_vblank_callback_while_spinlock_held();
+	test_tear_line_count_from_regs();
 
 	ksft_finished();
 }

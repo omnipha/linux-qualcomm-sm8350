@@ -3,8 +3,10 @@
 #define _DPU_CRTC_VBLANK_HELPER_H_
 
 #ifdef __KERNEL__
+#include <linux/errno.h>
 #include <linux/types.h>
 #else
+#include <errno.h>
 #include <stdbool.h>
 #endif
 
@@ -54,6 +56,32 @@ static inline void *dpu_crtc_prefer_encoder(void *curr,
 		return candidate;
 
 	return curr;
+}
+
+/**
+ * dpu_tear_line_count_from_regs - compute TE-relative line offset
+ * @init: tearcheck VSYNC_INIT_VAL (lower 16 bits)
+ * @height: tearcheck SYNC_CONFIG_HEIGHT (lower 16 bits)
+ * @raw_count: tearcheck INT_COUNT_VAL read-pointer line count (lower 16 bits)
+ *
+ * Returns the line offset since the TE reset point (>= 0), accounting for
+ * wraparound at @height if a TE edge was missed, or -EINVAL on invalid bounds.
+ */
+static inline int dpu_tear_line_count_from_regs(unsigned int init,
+						unsigned int height,
+						unsigned int raw_count)
+{
+	init &= 0xffffU;
+	height &= 0xffffU;
+	raw_count &= 0xffffU;
+
+	if (height <= init)
+		return -EINVAL;
+
+	if (raw_count < init)
+		return (int)(raw_count + (height - init));
+
+	return (int)(raw_count - init);
 }
 
 #endif /* _DPU_CRTC_VBLANK_HELPER_H_ */

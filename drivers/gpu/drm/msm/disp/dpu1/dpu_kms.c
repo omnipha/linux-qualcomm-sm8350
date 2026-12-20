@@ -429,12 +429,23 @@ static int dpu_kms_parse_data_bus_icc_path(struct dpu_kms *dpu_kms)
 
 static int dpu_kms_enable_vblank(struct msm_kms *kms, struct drm_crtc *crtc)
 {
-	return dpu_crtc_vblank(crtc, true);
+	struct dpu_kms *dpu_kms = to_dpu_kms(kms);
+	int ret;
+
+	pm_runtime_get_sync(&dpu_kms->pdev->dev);
+	ret = dpu_crtc_vblank(crtc, true);
+	pm_runtime_put_sync(&dpu_kms->pdev->dev);
+
+	return ret;
 }
 
 static void dpu_kms_disable_vblank(struct msm_kms *kms, struct drm_crtc *crtc)
 {
+	struct dpu_kms *dpu_kms = to_dpu_kms(kms);
+
+	pm_runtime_get_sync(&dpu_kms->pdev->dev);
 	dpu_crtc_vblank(crtc, false);
+	pm_runtime_put_sync(&dpu_kms->pdev->dev);
 }
 
 static void dpu_kms_enable_commit(struct msm_kms *kms)
@@ -1264,8 +1275,12 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 	dev->mode_config.max_height = DPU_MAX_IMG_HEIGHT;
 
 	dev->max_vblank_count = 0xffffffff;
-	/* Disable vblank irqs aggressively for power-saving */
-	dev->vblank_disable_immediate = true;
+	/*
+	 * dpu_crtc_get_vblank_counter() relies on IRQ-driven vsync_cnt, so
+	 * immediate disable thrashes vblank IRQs every frame in command mode
+	 * and drops missed-frame accounting across idle gaps.
+	 */
+	dev->vblank_disable_immediate = false;
 
 	/*
 	 * _dpu_kms_drm_obj_init should create the DRM related objects

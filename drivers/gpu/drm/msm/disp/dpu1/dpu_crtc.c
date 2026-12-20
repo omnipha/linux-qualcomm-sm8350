@@ -11,6 +11,7 @@
 #include <linux/debugfs.h>
 #include <linux/ktime.h>
 #include <linux/bits.h>
+#include <linux/pm_runtime.h>
 
 #include <drm/drm_atomic.h>
 #include <drm/drm_blend.h>
@@ -311,11 +312,18 @@ static bool dpu_crtc_get_scanout_position(struct drm_crtc *crtc,
 					   ktime_t *stime, ktime_t *etime,
 					   const struct drm_display_mode *mode)
 {
+	struct dpu_kms *dpu_kms = _dpu_crtc_get_kms(crtc);
 	struct drm_encoder *encoder;
 	int line, vsw, vbp, vactive_start, vactive_end, vfp_end;
+	int pm_ret;
 
 	encoder = dpu_crtc_get_vblank_encoder(crtc);
 	if (!encoder)
+		return false;
+
+	/* Avoid unclocked DPU register reads while command mode is in IDLE_PC */
+	pm_ret = pm_runtime_get_if_in_use(&dpu_kms->pdev->dev);
+	if (pm_ret == 0)
 		return false;
 
 	vsw = mode->crtc_vsync_end - mode->crtc_vsync_start;
@@ -337,6 +345,12 @@ static bool dpu_crtc_get_scanout_position(struct drm_crtc *crtc,
 		*stime = ktime_get();
 
 	line = dpu_encoder_get_linecount(encoder);
+
+	if (pm_ret > 0)
+		pm_runtime_put(&dpu_kms->pdev->dev);
+
+	if (line < 0)
+		return false;
 
 	if (line < vactive_start)
 		line -= vactive_start;
@@ -1256,6 +1270,8 @@ static void dpu_crtc_disable(struct drm_crtc *crtc,
 	drm_crtc_vblank_off(crtc);
 
 	if (!crtc->state->self_refresh_active) {
+		/* Drain queued vblank disable work before detaching the encoder */
+		flush_workqueue(_dpu_crtc_get_kms(crtc)->base.wq);
 		WRITE_ONCE(dpu_crtc->enabled, false);
 		smp_wmb();
 	}

@@ -523,7 +523,16 @@ static int dpu_encoder_phys_cmd_get_line_count(
 
 	if (phys_enc->has_intf_te) {
 		hw_intf = phys_enc->hw_intf;
-		if (!hw_intf || !hw_intf->ops.get_line_count)
+		if (!hw_intf)
+			return -EINVAL;
+		/*
+		 * In command mode, INTF_LINE_COUNT is idle between frame
+		 * transfers; read the continuous TE read-pointer counter
+		 * instead so vblank timestamps match the panel scanout phase.
+		 */
+		if (hw_intf->ops.get_tear_line_count)
+			return hw_intf->ops.get_tear_line_count(hw_intf);
+		if (!hw_intf->ops.get_line_count)
 			return -EINVAL;
 		return hw_intf->ops.get_line_count(hw_intf);
 	}
