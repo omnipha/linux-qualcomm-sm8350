@@ -31,6 +31,7 @@ import argparse
 import ctypes
 import fcntl
 import glob
+import math
 import mmap
 import os
 import select
@@ -63,8 +64,22 @@ TEE_ATTR_MEMREF_INOUT = 7
 
 # Oplus G_OPTICAL_G3S TA targets and command IDs
 TARGET_FPCORE = 1000
+TARGET_ALGO = 1001
 TARGET_SENSOR = 1002
 TARGET_PT = 1003
+
+CMD_FPCORE_SET_ACTIVE_GROUP = 0
+CMD_FPCORE_AUTHENTICATE = 1
+CMD_FPCORE_PRE_ENROLL = 2
+CMD_FPCORE_ENROLL = 3
+CMD_FPCORE_POST_ENROLL = 4
+CMD_FPCORE_ENUMERATE = 7
+CMD_FPCORE_CANCEL = 8
+CMD_FPCORE_GEN_CHALLENGE = 14
+
+CMD_ALGO_INIT = 0
+CMD_ALGO_ENROLL_IMG = 1
+CMD_ALGO_AUTH_IMG = 2
 
 CMD_SENSOR_PRE_DETECT = 0
 CMD_SENSOR_DETECT = 1
@@ -73,10 +88,16 @@ CMD_SENSOR_CAPTURE_IMG = 3
 CMD_SENSOR_GET_IRQ_TYPE = 5
 CMD_SENSOR_SLEEP = 8
 CMD_SENSOR_WAKEUP = 9
+
+CMD_PT_UNTRUSTED_MODE = 3
 CMD_PT_CAPTURE_IMAGE = 12
-CMD_FPCORE_GEN_CHALLENGE = 14
+CMD_PT_FACTORY_CAPTURE_IMAGE = 17
 
 G3S_HDR_LEN = 28
+G3S_IMG_WIDTH = 224
+G3S_IMG_HEIGHT = 192
+G3S_IMG_PIXELS = G3S_IMG_WIDTH * G3S_IMG_HEIGHT
+PT_CAPTURE_PAY_LEN = 0x15070
 
 
 def read_firmware_name() -> str:
@@ -168,6 +189,168 @@ def tee_invoke_g3s(
     return ret, orig, reset_flag, out_target, out_cmd, out_errno
 
 
+def _pt_capture_once(
+    tee_fd: int,
+    c_sess: int,
+    req_id: int,
+    req_mm: mmap.mmap,
+    rsp_id: int,
+    rsp_mm: mmap.mmap,
+    pay_id: int,
+    pay_mm: mmap.mmap,
+    label: str,
+    expotime: int = 50,
+    gain: int = 1,
+) -> int:
+    """Capture a normal-world 16-bit empty-sensor raw frame via TARGET_PT cmd=17."""
+    t0 = time.monotonic()
+    ret, orig, rst, _ot, _oc, err = tee_invoke_g3s(
+        tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm,
+        TARGET_PT, CMD_PT_FACTORY_CAPTURE_IMAGE, PT_CAPTURE_PAY_LEN,
+        prep=lambda m: struct.pack_into("<II", m, G3S_HDR_LEN, expotime, gain),
+    )
+    dt_ms = int(round((time.monotonic() - t0) * 1000))
+    px = struct.unpack_from(f"<{G3S_IMG_PIXELS}H", pay_mm, G3S_HDR_LEN + 8)
+    mean = sum(px) / len(px)
+    stddev = math.sqrt(sum((x - mean) ** 2 for x in px) / len(px))
+    print(
+        f"pt_capture[{label}]: ret={ret:#x} orig={orig:#x} reset={rst} "
+        f"errno={err} size={len(px) * 2} ({len(px)} px) min={min(px)} "
+        f"max={max(px)} mean={mean:.2f} stddev={stddev:.2f} time_ms={dt_ms}"
+    )
+    return 0 if (ret == 0 and err == 0) else 1
+
+
+def _run_pt_capture(
+    tee_fd: int,
+    c_sess: int,
+    req_id: int,
+    req_mm: mmap.mmap,
+    rsp_id: int,
+    rsp_mm: mmap.mmap,
+    pay_id: int,
+    pay_mm: mmap.mmap,
+    hbm,
+) -> int:
+    """Measure empty-sensor PT cmd=17 image statistics at HBM=0 and HBM=1."""
+    rc = _pt_capture_once(
+        tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm, "hbm0"
+    )
+
+    def _cap_hbm1() -> int:
+        time.sleep(0.05)
+        print(hbm.snapshot().format("pt_hbm_active"))
+        return _pt_capture_once(
+            tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm, "hbm1"
+        )
+
+    rc |= hbm.pulse(callback=_cap_hbm1)
+    print(hbm.snapshot().format("pt_hbm_restored"))
+    return rc
+
+
+def _run_reject_probe(
+    tee_fd: int,
+    c_sess: int,
+    req_id: int,
+    req_mm: mmap.mmap,
+    rsp_id: int,
+    rsp_mm: mmap.mmap,
+    pay_id: int,
+    pay_mm: mmap.mmap,
+    hbm,
+) -> int:
+    """Verify non-interactive enroll/auth paths and empty-sensor rejection."""
+    def invoke(target: int, cmd_id: int, pay_len: int, prep=None):
+        return tee_invoke_g3s(
+            tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm,
+            target, cmd_id, pay_len, prep=prep,
+        )
+
+    rc = 0
+    r_algo = invoke(
+        TARGET_ALGO, CMD_ALGO_INIT, 0x1E4,
+        prep=lambda m: struct.pack_into("<I", m, 36, 1),
+    )
+    print(f"szalgo_init: ret={r_algo[0]:#x} errno={r_algo[5]}")
+
+    def _prep_grp(m: mmap.mmap) -> None:
+        grp_path = b"/data/vendor/tzstorage/\x00"
+        struct.pack_into("<I", m, G3S_HDR_LEN, 0)
+        m[32 : 32 + len(grp_path)] = grp_path
+
+    r_grp = invoke(TARGET_FPCORE, CMD_FPCORE_SET_ACTIVE_GROUP, 0x140, prep=_prep_grp)
+    r_enum = invoke(TARGET_FPCORE, CMD_FPCORE_ENUMERATE, 0x90)
+    r_pre = invoke(TARGET_FPCORE, CMD_FPCORE_PRE_ENROLL, 0x48)
+    chal = struct.unpack_from("<Q", pay_mm, 32)[0]
+    print(
+        f"fpcore_group_enum_pre: grp={r_grp[5]} enum={r_enum[5]} "
+        f"preEnroll={r_pre[5]} chal_nonzero={chal != 0}"
+    )
+
+    r_nohat = invoke(TARGET_FPCORE, CMD_FPCORE_ENROLL, 0x8C)
+    print(f"fpcore_enroll_no_hat: ret={r_nohat[0]:#x} errno={r_nohat[5]}")
+
+    untrusted_on = False
+    try:
+        r_untr = invoke(
+            TARGET_PT, CMD_PT_UNTRUSTED_MODE, 0x20,
+            prep=lambda m: struct.pack_into("<I", m, G3S_HDR_LEN, 1),
+        )
+        untrusted_on = r_untr[5] == 0
+        r_enr = invoke(TARGET_FPCORE, CMD_FPCORE_ENROLL, 0x8C)
+        print(f"fpcore_enroll_untrusted: mode_err={r_untr[5]} enroll_err={r_enr[5]}")
+
+        def _enroll_empty() -> int:
+            time.sleep(0.05)
+            r_cap = invoke(
+                TARGET_SENSOR, CMD_SENSOR_CAPTURE_IMG, 0x48,
+                prep=lambda m: struct.pack_into("<II", m, G3S_HDR_LEN, 1, 1),
+            )
+            r_ei = invoke(TARGET_ALGO, CMD_ALGO_ENROLL_IMG, 0x4C)
+            gid, fid, prog, tot = struct.unpack_from("<4I", pay_mm, G3S_HDR_LEN)
+            print(
+                f"enroll_empty[hbm1]: cap={r_cap[5]} algo_enroll_err={r_ei[5]} "
+                f"gid={gid} fid_nonzero={fid != 0} progress={prog}/{tot}"
+            )
+            return 0 if (r_ei[5] != 0 and prog == 0) else 1
+
+        rc |= hbm.pulse(callback=_enroll_empty)
+        r_can = invoke(TARGET_FPCORE, CMD_FPCORE_CANCEL, 0x1C)
+        r_post = invoke(TARGET_FPCORE, CMD_FPCORE_POST_ENROLL, 0x1C)
+        print(f"fpcore_enroll_cleanup: cancel={r_can[5]} postEnroll={r_post[5]}")
+    finally:
+        if untrusted_on:
+            invoke(
+                TARGET_PT, CMD_PT_UNTRUSTED_MODE, 0x20,
+                prep=lambda m: struct.pack_into("<I", m, G3S_HDR_LEN, 0),
+            )
+
+    def _auth_empty(label: str) -> int:
+        r_a = invoke(TARGET_FPCORE, CMD_FPCORE_AUTHENTICATE, 0x48)
+        r_c = invoke(
+            TARGET_SENSOR, CMD_SENSOR_CAPTURE_IMG, 0x48,
+            prep=lambda m: struct.pack_into("<II", m, G3S_HDR_LEN, 1, 1),
+        )
+        r_ai = invoke(TARGET_ALGO, CMD_ALGO_AUTH_IMG, 0xD8)
+        fid = struct.unpack_from("<I", pay_mm, 28)[0]
+        gid = struct.unpack_from("<I", pay_mm, 36)[0]
+        score = struct.unpack_from("<I", pay_mm, 64)[0]
+        q1, q2, q3 = struct.unpack_from("<III", pay_mm, 140)
+        r_can = invoke(TARGET_FPCORE, CMD_FPCORE_CANCEL, 0x1C)
+        matched = fid != 0 or score != 0
+        print(
+            f"reject_check[{label}]: auth={r_a[5]} cap={r_c[5]} "
+            f"algo_auth={r_ai[5]} fid={fid} gid={gid} score={score} "
+            f"qual=({q1},{q2},{q3}) cancel={r_can[5]} matched={matched}"
+        )
+        return 1 if matched else 0
+
+    rc |= _auth_empty("hbm0")
+    rc |= hbm.pulse(callback=lambda: (time.sleep(0.05), _auth_empty("hbm1"))[1])
+    return rc
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Goodix G_OPTICAL_G3S QSEECOM TA probe for OnePlus 9 Pro (LE2123)"
@@ -176,6 +359,16 @@ def main() -> int:
         "--hbm-capture",
         action="store_true",
         help="Also pulse S6E3HC3 HBM and invoke sensor_capture_img + sensor_get_irq_type",
+    )
+    parser.add_argument(
+        "--pt-capture",
+        action="store_true",
+        help="Capture empty-sensor raw images via TARGET_PT cmd=17 at HBM=0 and HBM=1",
+    )
+    parser.add_argument(
+        "--reject-probe",
+        action="store_true",
+        help="Probe non-interactive enroll/auth paths and verify empty-sensor rejection",
     )
     args = parser.parse_args()
 
@@ -247,35 +440,48 @@ def main() -> int:
                 irq_mask = struct.unpack_from("<I", pay_mm, G3S_HDR_LEN)[0]
                 print(f"  irq_mask={irq_mask:#x}")
 
-        if args.hbm_capture:
+        probe_rc = 0
+        if args.hbm_capture or args.pt_capture or args.reject_probe:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
             from s6e3hc3_hbm import HbmController
 
             hbm = HbmController()
             hbm.wake_display()
-            print(hbm.snapshot().format("hbm_before"))
 
-            def _do_cap() -> int:
-                time.sleep(0.05)
-                print(hbm.snapshot().format("hbm_active"))
-                r1, _, rst1, _, _, e1 = tee_invoke_g3s(
-                    tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm,
-                    TARGET_SENSOR, CMD_SENSOR_CAPTURE_IMG, 4096,
-                    prep=lambda m: struct.pack_into("<II", m, G3S_HDR_LEN, 1, 1),
-                )
-                r, _, _ = select.select([nl], [], [], 0.35)
-                nl_cap = nl.recv(256)[16:20].hex() if r else None
-                r2, _, rst2, _, _, e2 = tee_invoke_g3s(
-                    tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm,
-                    TARGET_SENSOR, CMD_SENSOR_GET_IRQ_TYPE, 256,
-                )
-                irq_post = struct.unpack_from("<I", pay_mm, G3S_HDR_LEN)[0]
-                print(f"sensor_capture_img: ret={r1:#x} reset={rst1} errno={e1} nl={nl_cap}")
-                print(f"sensor_get_irq_post: ret={r2:#x} reset={rst2} errno={e2} irq_mask={irq_post:#x}")
-                return 0
+            if args.hbm_capture:
+                print(hbm.snapshot().format("hbm_before"))
 
-            hbm.pulse(callback=_do_cap)
-            print(hbm.snapshot().format("hbm_restored"))
+                def _do_cap() -> int:
+                    time.sleep(0.05)
+                    print(hbm.snapshot().format("hbm_active"))
+                    r1, _, rst1, _, _, e1 = tee_invoke_g3s(
+                        tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm,
+                        TARGET_SENSOR, CMD_SENSOR_CAPTURE_IMG, 4096,
+                        prep=lambda m: struct.pack_into("<II", m, G3S_HDR_LEN, 1, 1),
+                    )
+                    r, _, _ = select.select([nl], [], [], 0.35)
+                    nl_cap = nl.recv(256)[16:20].hex() if r else None
+                    r2, _, rst2, _, _, e2 = tee_invoke_g3s(
+                        tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm,
+                        TARGET_SENSOR, CMD_SENSOR_GET_IRQ_TYPE, 256,
+                    )
+                    irq_post = struct.unpack_from("<I", pay_mm, G3S_HDR_LEN)[0]
+                    print(f"sensor_capture_img: ret={r1:#x} reset={rst1} errno={e1} nl={nl_cap}")
+                    print(f"sensor_get_irq_post: ret={r2:#x} reset={rst2} errno={e2} irq_mask={irq_post:#x}")
+                    return 0
+
+                hbm.pulse(callback=_do_cap)
+                print(hbm.snapshot().format("hbm_restored"))
+
+            if args.pt_capture:
+                probe_rc |= _run_pt_capture(
+                    tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm, hbm
+                )
+
+            if args.reject_probe:
+                probe_rc |= _run_reject_probe(
+                    tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm, hbm
+                )
 
         ret, orig, rst, out_t, out_c, out_err = tee_invoke_g3s(
             tee_fd, c_sess, req_id, req_mm, rsp_id, rsp_mm, pay_id, pay_mm,
@@ -296,7 +502,7 @@ def main() -> int:
                 r, _, _ = select.select([ev_fd], [], [], 0.02)
             os.close(ev_fd)
             print(f"INPUT_EVENTS ({ev_path}): {events}")
-        return 0
+        return probe_rc
     finally:
         if tee_fd >= 0 and c_sess:
             fcntl.ioctl(tee_fd, TEE_IOC_CLOSE_SESSION, struct.pack("<I", c_sess))
