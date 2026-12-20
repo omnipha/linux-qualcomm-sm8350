@@ -438,6 +438,25 @@ PubkeyAuthentication yes
 EOF
 chmod 0644 "${ROOT}/etc/ssh/sshd_config.d/99-venus-ssh.conf"
 
+# Dedicated non-PAM, non-syslog rescue sshd config (restrict via VENUS_RESCUE_ALLOW_USERS="user@<host> root@<host>").
+rescue_allow_users="${VENUS_RESCUE_ALLOW_USERS:-user root}"
+cat > "${ROOT}/etc/ssh/sshd_rescue_config" <<EOF
+Port 2222
+ListenAddress 0.0.0.0
+PidFile /run/sshd-rescue.pid
+UsePAM no
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+AuthorizedKeysFile .ssh/authorized_keys
+AllowUsers ${rescue_allow_users}
+PrintMotd no
+EOF
+chmod 0644 "${ROOT}/etc/ssh/sshd_rescue_config"
+
 if [ -d "${ROOT}/etc/systemd/system" ]; then
 	install -d -m 0755 \
 		"${ROOT}/etc/systemd/system/multi-user.target.wants" \
@@ -489,8 +508,8 @@ Wants=network.target
 [Service]
 Type=simple
 ExecStartPre=/bin/mkdir -p -m 0755 /run/sshd
-ExecStartPre=/usr/sbin/sshd -t -o PidFile=/run/sshd-rescue.pid -o UsePAM=no
-ExecStart=/usr/sbin/sshd -D -e -p 2222 -o PidFile=/run/sshd-rescue.pid -o UsePAM=no -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PubkeyAuthentication=yes -o PermitRootLogin=prohibit-password -o PrintMotd=no
+ExecStartPre=/usr/sbin/sshd -t -f /etc/ssh/sshd_rescue_config
+ExecStart=/usr/sbin/sshd -D -e -f /etc/ssh/sshd_rescue_config
 StandardInput=null
 StandardOutput=null
 StandardError=null

@@ -321,12 +321,30 @@ class VenusBtAudioCheckTest(unittest.TestCase):
             with open(os.path.join(ssh_unit_dir, "ssh.service"), "w", encoding="utf-8") as f:
                 f.write("[Unit]\nDescription=stub\n")
 
+            env = os.environ.copy()
+            env["VENUS_RESCUE_ALLOW_USERS"] = "user@mgmt.internal root@mgmt.internal"
             subprocess.run(
                 [ROOTFS_SYNC, "--root", root, "--src", os.path.dirname(ROOTFS_SYNC)],
                 check=True,
                 capture_output=True,
                 text=True,
+                env=env,
             )
+
+            with open(os.path.join(root, "etc", "ssh", "sshd_rescue_config"), encoding="utf-8") as f:
+                rescue_cfg = f.read()
+            for required in (
+                "Port 2222",
+                "UsePAM no",
+                "PasswordAuthentication no",
+                "KbdInteractiveAuthentication no",
+                "PermitEmptyPasswords no",
+                "PubkeyAuthentication yes",
+                "AuthenticationMethods publickey",
+                "PermitRootLogin prohibit-password",
+                "AllowUsers user@mgmt.internal root@mgmt.internal",
+            ):
+                self.assertIn(required, rescue_cfg)
 
             jconf = configparser.ConfigParser()
             jconf.read(os.path.join(root, "etc", "systemd", "journald.conf.d", "99-venus-persistent.conf"))
@@ -353,16 +371,9 @@ class VenusBtAudioCheckTest(unittest.TestCase):
             rescue = configparser.ConfigParser(strict=False)
             rescue.read(rescue_path)
             exec_start = rescue.get("Service", "ExecStart")
-            for required in (
-                "-p 2222",
-                "-e",
-                "UsePAM=no",
-                "PasswordAuthentication=no",
-                "KbdInteractiveAuthentication=no",
-                "PubkeyAuthentication=yes",
-                "PermitRootLogin=prohibit-password",
-            ):
-                self.assertIn(required, exec_start)
+            self.assertIn("-e", exec_start)
+            self.assertIn("-f /etc/ssh/sshd_rescue_config", exec_start)
+            self.assertEqual(rescue.get("Service", "StandardInput"), "null")
             self.assertEqual(rescue.get("Service", "StandardError"), "null")
             self.assertEqual(rescue.get("Service", "StandardOutput"), "null")
 
