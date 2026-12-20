@@ -252,6 +252,9 @@ cat > "${ROOT}/etc/systemd/journald.conf.d/99-venus-persistent.conf" <<'EOF'
 Storage=persistent
 Compress=yes
 SystemMaxUse=128M
+SystemMaxFileSize=4M
+RateLimitIntervalSec=30s
+RateLimitBurst=1000
 EOF
 chmod 0644 "${ROOT}/etc/systemd/journald.conf.d/99-venus-persistent.conf"
 journal_gid="$(awk -F: '$1=="systemd-journal"{print $3; exit}' "${ROOT}/etc/group" 2>/dev/null || true)"
@@ -442,6 +445,8 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 		"${ROOT}/etc/systemd/system/graphical.target.wants" \
 		"${ROOT}/etc/systemd/system/sysinit.target.wants" \
 		"${ROOT}/etc/systemd/system/ssh.service.d" \
+		"${ROOT}/etc/systemd/system/systemd-journald.service.d" \
+		"${ROOT}/etc/systemd/system/user@0.service.d" \
 		"${ROOT}/etc/systemd/system/rmtfs.service.d" \
 		"${ROOT}/etc/systemd/system/hexagonrpcd.service.d" \
 		"${ROOT}/etc/systemd/system/deck.service.d"
@@ -460,6 +465,42 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 ExecStartPre=/bin/mkdir -p -m 0755 /run/sshd
 EOF
 	chmod 0644 "${ROOT}/etc/systemd/system/ssh.service.d/10-runtime-dir.conf"
+
+	cat > "${ROOT}/etc/systemd/system/systemd-journald.service.d/10-venus-timeout.conf" <<'EOF'
+[Service]
+TimeoutStartSec=30s
+TimeoutStopSec=15s
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/systemd-journald.service.d/10-venus-timeout.conf"
+
+	cat > "${ROOT}/etc/systemd/system/user@0.service.d/10-venus-timeout.conf" <<'EOF'
+[Service]
+TimeoutStartSec=15s
+TimeoutStopSec=15s
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/user@0.service.d/10-venus-timeout.conf"
+
+	cat > "${ROOT}/etc/systemd/system/venus-ssh-rescue.service" <<'EOF'
+[Unit]
+Description=Xiaomi Mi 11 (venus) non-PAM SSH rescue listener (port 2222)
+After=local-fs.target network.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/mkdir -p -m 0755 /run/sshd
+ExecStartPre=/usr/sbin/sshd -t -o PidFile=/run/sshd-rescue.pid -o UsePAM=no
+ExecStart=/usr/sbin/sshd -D -e -p 2222 -o PidFile=/run/sshd-rescue.pid -o UsePAM=no -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PubkeyAuthentication=yes -o PermitRootLogin=prohibit-password -o PrintMotd=no
+StandardInput=null
+StandardOutput=null
+StandardError=null
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/venus-ssh-rescue.service"
 
 	cat > "${ROOT}/etc/systemd/system/venus-early-setup.service" <<'EOF'
 [Unit]
@@ -626,6 +667,10 @@ EOF
 	if [ -f "${ROOT}/usr/lib/systemd/system/ssh.service" ]; then
 		ln -sf /usr/lib/systemd/system/ssh.service \
 			"${ROOT}/etc/systemd/system/multi-user.target.wants/ssh.service"
+	fi
+	if [ -f "${ROOT}/usr/lib/systemd/system/ssh.service" ] || [ -x "${ROOT}/usr/sbin/sshd" ]; then
+		ln -sf /etc/systemd/system/venus-ssh-rescue.service \
+			"${ROOT}/etc/systemd/system/multi-user.target.wants/venus-ssh-rescue.service"
 	fi
 fi
 

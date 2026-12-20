@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Host-side verification for #129 PipeWire/WirePlumber BT audio staging and probe."""
 
+import configparser
 import importlib.machinery
 import importlib.util
 import json
@@ -311,6 +312,65 @@ class VenusBtAudioCheckTest(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(strict_bad.returncode, 1)
+
+    def test_rootfs_sync_installs_ssh_rescue_and_journal_timeout_safeguards(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "etc", "systemd", "system"), exist_ok=True)
+            ssh_unit_dir = os.path.join(root, "usr", "lib", "systemd", "system")
+            os.makedirs(ssh_unit_dir, exist_ok=True)
+            with open(os.path.join(ssh_unit_dir, "ssh.service"), "w", encoding="utf-8") as f:
+                f.write("[Unit]\nDescription=stub\n")
+
+            subprocess.run(
+                [ROOTFS_SYNC, "--root", root, "--src", os.path.dirname(ROOTFS_SYNC)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            jconf = configparser.ConfigParser()
+            jconf.read(os.path.join(root, "etc", "systemd", "journald.conf.d", "99-venus-persistent.conf"))
+            self.assertEqual(jconf.get("Journal", "Storage"), "persistent")
+            self.assertEqual(jconf.get("Journal", "SystemMaxFileSize"), "4M")
+            self.assertEqual(jconf.get("Journal", "RateLimitIntervalSec"), "30s")
+            self.assertEqual(jconf.get("Journal", "RateLimitBurst"), "1000")
+
+            jd_dropin = configparser.ConfigParser()
+            jd_dropin.read(
+                os.path.join(root, "etc", "systemd", "system", "systemd-journald.service.d", "10-venus-timeout.conf")
+            )
+            self.assertEqual(jd_dropin.get("Service", "TimeoutStartSec"), "30s")
+            self.assertEqual(jd_dropin.get("Service", "TimeoutStopSec"), "15s")
+
+            u0_dropin = configparser.ConfigParser()
+            u0_dropin.read(
+                os.path.join(root, "etc", "systemd", "system", "user@0.service.d", "10-venus-timeout.conf")
+            )
+            self.assertEqual(u0_dropin.get("Service", "TimeoutStartSec"), "15s")
+            self.assertEqual(u0_dropin.get("Service", "TimeoutStopSec"), "15s")
+
+            rescue_path = os.path.join(root, "etc", "systemd", "system", "venus-ssh-rescue.service")
+            rescue = configparser.ConfigParser(strict=False)
+            rescue.read(rescue_path)
+            exec_start = rescue.get("Service", "ExecStart")
+            for required in (
+                "-p 2222",
+                "-e",
+                "UsePAM=no",
+                "PasswordAuthentication=no",
+                "KbdInteractiveAuthentication=no",
+                "PubkeyAuthentication=yes",
+                "PermitRootLogin=prohibit-password",
+            ):
+                self.assertIn(required, exec_start)
+            self.assertEqual(rescue.get("Service", "StandardError"), "null")
+            self.assertEqual(rescue.get("Service", "StandardOutput"), "null")
+
+            want_link = os.path.join(
+                root, "etc", "systemd", "system", "multi-user.target.wants", "venus-ssh-rescue.service"
+            )
+            self.assertTrue(os.path.islink(want_link))
+            self.assertEqual(os.readlink(want_link), "/etc/systemd/system/venus-ssh-rescue.service")
 
 
 if __name__ == "__main__":
