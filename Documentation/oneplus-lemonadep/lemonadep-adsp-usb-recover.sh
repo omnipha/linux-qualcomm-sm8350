@@ -29,10 +29,24 @@ if [ ! -d /sys/kernel/config/usb_gadget ]; then
 fi
 
 UDC_FILE="/sys/kernel/config/usb_gadget/${GADGET_NAME}/UDC"
+ROLE_FILE="/sys/class/usb_role/${UDC_DEV}-role-switch/role"
 DWC3_DRV="/sys/bus/platform/drivers/dwc3"
 UCSI_DRV="/sys/bus/auxiliary/drivers/ucsi_glink.pmic_glink_ucsi"
 UCSI_DEV="pmic_glink.ucsi.0"
 UCSI_REBIND=0
+
+if [ "${FORCE:-0}" -ne 1 ] && [ -r "${ROLE_FILE}" ] &&
+   [ "$(cat "${ROLE_FILE}" 2>/dev/null || true)" = "host" ]; then
+	echo "lemonadep-adsp-usb-recover: ${UDC_DEV} already in host role; skipping unbind"
+	exit 0
+fi
+
+rebind_ucsi() {
+	if [ "${UCSI_REBIND}" -eq 1 ] && [ ! -e "${UCSI_DRV}/${UCSI_DEV}" ]; then
+		echo "${UCSI_DEV}" > "${UCSI_DRV}/bind" || true
+	fi
+}
+trap rebind_ucsi EXIT
 
 if [ ! -w "${UDC_FILE}" ]; then
 	echo "lemonadep-adsp-usb-recover: ${UDC_FILE} not writable; refusing to unbind ${UDC_DEV}" >&2
@@ -65,9 +79,7 @@ fi
 
 echo "${UDC_DEV}" > "${UDC_FILE}"
 
-if [ "${UCSI_REBIND}" -eq 1 ] && [ ! -e "${UCSI_DRV}/${UCSI_DEV}" ]; then
-	echo "${UCSI_DEV}" > "${UCSI_DRV}/bind"
-fi
+rebind_ucsi
 
 sleep 1
 if [ -d /sys/class/net/usb0 ]; then

@@ -354,11 +354,11 @@ static void pmic_glink_altmode_worker(struct work_struct *work)
 
 	typec_switch_set(alt_port->typec_switch, alt_port->orientation);
 
-	dev_info(altmode->dev,
-		 "port%u: orient=%d mux_ctrl=%u svid=%#x mode=%u hpd=%u irq=%u\n",
-		 alt_port->index, alt_port->orientation, alt_port->mux_ctrl,
-		 alt_port->svid, alt_port->mode, alt_port->hpd_state,
-		 alt_port->hpd_irq);
+	dev_dbg(altmode->dev,
+		"port%u: orient=%d mux_ctrl=%u svid=%#x mode=%u hpd=%u irq=%u\n",
+		alt_port->index, alt_port->orientation, alt_port->mux_ctrl,
+		alt_port->svid, alt_port->mode, alt_port->hpd_state,
+		alt_port->hpd_irq);
 
 	/*
 	 * MUX_CTRL_STATE_DP4LN/USB3_DP may only be set if SVID=DP, but we need
@@ -521,18 +521,11 @@ static void pmic_glink_altmode_callback(const void *data, size_t len, void *priv
 	opcode = le32_to_cpu(hdr->opcode) & 0xff;
 	svid = le32_to_cpu(hdr->opcode) >> 16;
 
-	dev_info(altmode->dev,
-		 "cb: owner=%u type=%u opcode=%#x svid=%#x len=%zu\n",
-		 le32_to_cpu(hdr->owner), le32_to_cpu(hdr->type),
-		 opcode, svid, len);
-
 	switch (opcode) {
 	case USBC_CMD_WRITE_REQ:
 		complete(&altmode->pan_ack);
 		break;
 	case USBC_NOTIFY_IND:
-		print_hex_dump(KERN_INFO, "pmic_glink_altmode: ",
-			       DUMP_PREFIX_NONE, 16, 1, data, min(len, 64UL), false);
 		pmic_glink_altmode_sc8280xp_notify(altmode, svid, data, len);
 		break;
 	case USBC_SC8180X_NOTIFY_IND:
@@ -564,8 +557,6 @@ static void pmic_glink_altmode_enable_worker(struct work_struct *work)
 	ret = pmic_glink_altmode_request(altmode, ALTMODE_PAN_EN, 0);
 	if (ret)
 		dev_err(altmode->dev, "failed to request altmode notifications: %d\n", ret);
-	else
-		dev_info(altmode->dev, "ALTMODE_PAN_EN acked (owner=%u)\n", altmode->owner_id);
 }
 
 static void pmic_glink_altmode_pdr_notify(void *priv, int state)

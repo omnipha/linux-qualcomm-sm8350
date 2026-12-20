@@ -1691,6 +1691,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\tvdda-pll-supply = <0x716>;
 \t\t\t#clock-cells = <0x01>;
 \t\t\t#phy-cells = <0x01>;
+\t\t\tmode-switch;
 \t\t\torientation-switch;
 \t\t\tphandle = <0x721>;
 
@@ -1948,6 +1949,7 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 
 \t\t\t\t\t\tendpoint {
 \t\t\t\t\t\t\tremote-endpoint = <0x7f7>;
+\t\t\t\t\t\t\tdata-lanes = <0 1 2 3>;
 \t\t\t\t\t\t\tphandle = <0x7f6>;
 \t\t\t\t\t\t};
 \t\t\t\t\t};
