@@ -177,6 +177,8 @@ install -d -m 0755 "${ROOT}/etc/chromium.d"
 cat > "${ROOT}/etc/chromium.d/99-no-keyring" <<'EOF'
 # Do not call gnome-keyring. Passwords are stored unencrypted in the profile.
 export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"
+# Always expose CDP on localhost so the on-device agent can drive Chromium.
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --remote-debugging-port=9222"
 EOF
 chmod 0644 "${ROOT}/etc/chromium.d/99-no-keyring"
 
