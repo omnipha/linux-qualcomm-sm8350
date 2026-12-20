@@ -23,6 +23,7 @@ PARTLABEL=userdata /home  ext4  defaults,noatime  0 2
 The rootfs runs Debian arm64 (`forky`) with:
 
 - **Omnipha UI stack (`0.59.0`):** `keel` (Wayland compositor), `deck` + `deck-common` + `deck-mobile-tweaks` + `deck-plugins` + `libdeck-0.45-0` (mobile shell), and `rudder` + `rudder-common` + `rudder-uim` (on-screen keyboard), built from `omnipha/keel`, `omnipha/deck`, and `omnipha/rudder`.
+- **Apps (`2026-12-19`):** `chromium` (`156.0.8078.149`, Debian forky main, `--password-store=basic` via `/etc/chromium.d/99-no-keyring`), `gnome-calls` (`51.1`), `chatty` (`0.9.0~rc1`), `gnome-system-monitor` (`51.1`).
 - **Session & display plumbing:** `gnome-session-bin`, `gnome-session-common`, `gnome-settings-daemon`, `seatd`, `libcap2-bin` (`capsh`), `kbd` (`chvt`), `mesa-libgallium` (`freedreno` `FD660`), `grim`, `libinput-tools`.
 - **Non-root session user:** `user` (`uid 1000`, `gid 1000`, groups `tty,dialout,sudo,audio,video,plugdev,systemd-journal,input,render,netdev,bluetooth`) with `/etc/sudoers.d/90-user` and `/etc/default/locale` (`LANG=C.UTF-8`).
 - **Networking & SSH:** `openssh-server` listening on `0.0.0.0:22` (key-only), `wpasupplicant`, `iw`, `rfkill`, `wireless-regdb`, `busybox` (`udhcpc`), `hostapd`, `dnsmasq-base`, `nftables`. Provisioned WLAN credentials live only at `/etc/wpa_supplicant/lemonadep-wlan.conf` (`0600`) on the device, never in git.

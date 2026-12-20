@@ -172,6 +172,14 @@ for sleep_target in sleep suspend hibernate hybrid-sleep; do
 	ln -sf /dev/null "${ROOT}/etc/systemd/system/${sleep_target}.target"
 done
 
+# Chromium must not ask for the gnome-keyring password (owner, 2026-12-19).
+install -d -m 0755 "${ROOT}/etc/chromium.d"
+cat > "${ROOT}/etc/chromium.d/99-no-keyring" <<'EOF'
+# Do not call gnome-keyring. Passwords are stored unencrypted in the profile.
+export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --password-store=basic"
+EOF
+chmod 0644 "${ROOT}/etc/chromium.d/99-no-keyring"
+
 printf 'pci-pwrctrl-pwrseq\nath11k_pci\nhci_uart\n' > "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"
 chmod 0644 "${ROOT}/etc/modules-load.d/lemonadep-wifi-bt.conf"
 
