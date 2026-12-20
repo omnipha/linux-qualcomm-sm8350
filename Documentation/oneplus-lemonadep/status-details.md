@@ -1450,3 +1450,25 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   - `WDS`: `disconnected`; `5` 3GPP profiles present (default profile `5`, credentials omitted). `PDC`: `25` software configs (`Commercial-DT-VOLTE`, `0xA011F1F`, `Active`).
   - `ModemManager`: `/org/freedesktop/ModemManager1/Modem/0` (`qcom-soc`, `qrtr0 (qmi), rmnet_ipa0 (net)`, `state: failed`, `failed reason: sim-missing`, `slot 1: none`, `slot 2: none (active)`). Initial setup warning `GW primary session index unknown` matches missing SIM provisioning session.
 - **Exact limit:** No physical SIM card is inserted in either slot (`absent` / `no-atr-received (3)`), so SIM registration, WDS data call and cellular data transfer cannot be tested (`#153` stays open per handoff comment `7892974905`).
+
+### GNSS / QMI LOC Re-Verification on `7.3.8-g80d289648b95` (`#154`, `2026-12-20`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, running kernel `7.3.8-g80d289648b95` (`#19 SMP PREEMPT Sun Dec 20 20:14:29 UTC 2026`, code commit `80d289648b95266e11e9a40fdae4575cb3de1485`, docs base `0dbb3e528`), boot ID `9f34d602-daf8-4b5e-907b-010dd9090a2e`, `2026-12-20` (`23:04`–`23:06 UTC`). No suspend/freeze performed; no `gpio`/`pinctrl`/`regulator` debugfs read; no coordinates logged.
+- **Boot & service baseline:**
+  - `/usr/local/sbin/lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b` (`/dev/sde43` `10350592` B sha256 `f7286859add0b1177a3b6260d2ee890704f9ea99371ccf37ea87e4e939a97393`; `/dev/sde55` `201326592` B sha256 `15aa66ce52f0fa57a40e2c03198bf0f57132e4063ba07d09c839fa3c81e43a2a`).
+  - `/proc/sys/kernel/tainted` = `0`, `systemctl is-system-running` = `running`, `systemctl --failed` = `0` loaded units; `remoteproc0` (`adsp`), `remoteproc1` (`modem`), and `remoteproc2` (`slpi`) all `running` before and after.
+  - `qrtr-lookup`: `Service 16 Version 2 Instance 0 Node 0 Port 108` (`Location service (~ PDS v2)`).
+- **LOC configuration & XTRA (`qmicli 1.38.0 -p -d qrtr://0`):**
+  - `--loc-get-operation-mode` returned `standalone`; `--loc-set-operation-mode=standalone` succeeded and read back `standalone`.
+  - `--loc-get-engine-lock` (`0x003B`) initially returned TLV `0x12 = 03:00:00:00:00:00:00:00` (boot default; `qmicli` prints `couldn't get engine lock: missing` as it expects TLV `0x10`); `--loc-set-engine-lock=none` succeeded, clearing TLV `0x12` to `00:00:00:00:00:00:00:00`, and was left at `none` (`00`) after the session.
+  - `--loc-get-nmea-types` returned boot-default `none`; `--loc-set-nmea-types=all` succeeded and read back `gga, rmc, gsv, gsa, vtg, pqxfi, pstis`.
+  - `--loc-get-predicted-orbits-data-source`: `https://path1.xtracloud.net/xtra3Mgrbeji.bin`, `https://path2.xtracloud.net/xtra3Mgrbeji.bin`, `https://path3.xtracloud.net/xtra3Mgrbeji.bin`.
+  - `--loc-get-predicted-orbits-data-validity`: `2026-11-29T10:00:00Z, valid for 168 hours` (expired `2026-12-06T10:00:00Z`).
+- **Bounded 45 s indoor streaming session (`AF_QIPCRTR` -> `(0, 108)`, `45.00 s`, counts/statuses only):**
+  - `REG_EVENTS` (`0x0021`, `uint64` mask `0x187`) and `START` (`0x0022`, `sessionId=1`, periodic `1000 ms`, intermediate reports enabled) both returned `(0, 0)` (`FIX_SESSION_STATE_IND` `0x002B` = `[1]`).
+  - `POSITION_REPORT_IND` (`0x0024`): `45` packets in `45.00 s` (`1.000 Hz`), `45/45` `sessionStatus=1` (`in-progress`), `0` fixes (`ttff=None`, no coordinates produced).
+  - `GNSS_SV_INFO_IND` (`0x0025`): `44` packets (`~1 Hz`), `sv_max_cnt=0`, `sv_max_track=0`.
+  - `NMEA_IND` (`0x0026`): `132` sentences (`$GPGSV`: `44`, `$GLGSV`: `44`, `$GAGSV`: `44`), `gsv_max_in_view=0`, `gsv_max_snr=0`, `fix_nmea_count=0`.
+  - Other indications: `0x002c` (`1`, `INJECT_PREDICTED_ORBITS_REQ_IND`).
+  - `STOP` (`0x0023`, `sessionId=1`) returned `(0, 0)`; `journalctl -k --since "2026-12-20 23:04:40 UTC"` logged `0` matching warning/error/LOC/QMI/QRTR/modem/remoteproc lines and `/proc/sys/kernel/tainted` remained `0`.
+- **Exact limit:** No outdoor sky view at `mb016` (unit is indoors and unattended), so outdoor TTFF, satellites used, and fix accuracy remain unmeasured (`#154` stays open).
