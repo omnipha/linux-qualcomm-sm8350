@@ -1365,6 +1365,21 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
             lambda b: del_prop(set_prop(b, "status", '\t\t\tstatus = "disabled";'), "compatible"),
         )
 
+    # Disable unused stock dp_display@ae90000 (replaced by mainline
+    # displayport-controller@ae90000 inside display-subsystem-ml@ae00000) while
+    # keeping its node path and phandle 0x2a8 intact for /__symbols__ and dtbo_b.
+    try:
+        dts = replace_node(
+            dts,
+            "/soc/qcom,dp_display@ae90000",
+            '\t\tqcom,dp_display@ae90000 {\n'
+            '\t\t\tstatus = "disabled";\n'
+            '\t\t\tphandle = <0x2a8>;\n'
+            '\t\t};',
+        )
+    except KeyError:
+        pass
+
     # Disable display RSC (not used by mainline boot; avoids spurious bcm_voter)
     dts = replace_node_body(
         dts,
@@ -1700,6 +1715,15 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\tphandle = <0x727>;
 \t\t\t\t\t};
 \t\t\t\t};
+
+\t\t\t\tport@2 {
+\t\t\t\t\treg = <2>;
+
+\t\t\t\t\tendpoint {
+\t\t\t\t\t\tremote-endpoint = <0x7f6>;
+\t\t\t\t\t\tphandle = <0x7f7>;
+\t\t\t\t\t};
+\t\t\t\t};
 \t\t\t};
 \t\t};
 
@@ -1853,6 +1877,15 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\t\tphandle = <0x743>;
 \t\t\t\t\t\t};
 \t\t\t\t\t};
+
+\t\t\t\t\tport@2 {
+\t\t\t\t\t\treg = <2>;
+
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tremote-endpoint = <0x7f5>;
+\t\t\t\t\t\t\tphandle = <0x7f4>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
 \t\t\t\t};
 
 \t\t\t\topp-table {
@@ -1876,6 +1909,71 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 
 \t\t\t\t\topp-460000000 {
 \t\t\t\t\t\topp-hz = /bits/ 64 <460000000>;
+\t\t\t\t\t\trequired-opps = <0x706>;
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+
+\t\t\tdisplayport-controller@ae90000 {
+\t\t\t\tcompatible = "qcom,sm8350-dp";
+\t\t\t\treg = <0xae90000 0x200 0xae90200 0x200 0xae90400 0x600 0xae91000 0x400 0xae91400 0x400>;
+\t\t\t\tinterrupt-parent = <0x740>;
+\t\t\t\tinterrupts = <12>;
+\t\t\t\tclocks = <0x33 0 0x33 12 0x33 18 0x33 21 0x33 26 0x33 22>;
+\t\t\t\tclock-names = "core_iface", "core_aux", "ctrl_link", "ctrl_link_iface", "stream_pixel", "stream_1_pixel";
+\t\t\t\tassigned-clocks = <0x33 19 0x33 27 0x33 23>;
+\t\t\t\tassigned-clock-parents = <0x721 1 0x721 2 0x721 2>;
+\t\t\t\tphys = <0x721 1>;
+\t\t\t\tphy-names = "dp";
+\t\t\t\t#sound-dai-cells = <0>;
+\t\t\t\toperating-points-v2 = <0x7f8>;
+\t\t\t\tpower-domains = <0x702 6>;
+\t\t\t\tstatus = "okay";
+
+\t\t\t\tports {
+\t\t\t\t\t#address-cells = <1>;
+\t\t\t\t\t#size-cells = <0>;
+
+\t\t\t\t\tport@0 {
+\t\t\t\t\t\treg = <0>;
+
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tremote-endpoint = <0x7f4>;
+\t\t\t\t\t\t\tphandle = <0x7f5>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+
+\t\t\t\t\tport@1 {
+\t\t\t\t\t\treg = <1>;
+
+\t\t\t\t\t\tendpoint {
+\t\t\t\t\t\t\tremote-endpoint = <0x7f7>;
+\t\t\t\t\t\t\tphandle = <0x7f6>;
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+\t\t\t\t};
+
+\t\t\t\topp-table {
+\t\t\t\t\tcompatible = "operating-points-v2";
+\t\t\t\t\tphandle = <0x7f8>;
+
+\t\t\t\t\topp-162000000 {
+\t\t\t\t\t\topp-hz = /bits/ 64 <162000000>;
+\t\t\t\t\t\trequired-opps = <0x704>;
+\t\t\t\t\t};
+
+\t\t\t\t\topp-270000000 {
+\t\t\t\t\t\topp-hz = /bits/ 64 <270000000>;
+\t\t\t\t\t\trequired-opps = <0x704>;
+\t\t\t\t\t};
+
+\t\t\t\t\topp-540000000 {
+\t\t\t\t\t\topp-hz = /bits/ 64 <540000000>;
+\t\t\t\t\t\trequired-opps = <0x705>;
+\t\t\t\t\t};
+
+\t\t\t\t\topp-810000000 {
+\t\t\t\t\t\topp-hz = /bits/ 64 <810000000>;
 \t\t\t\t\t\trequired-opps = <0x706>;
 \t\t\t\t\t};
 \t\t\t\t};
