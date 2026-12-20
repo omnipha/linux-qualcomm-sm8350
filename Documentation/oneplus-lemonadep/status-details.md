@@ -1338,3 +1338,21 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   - Other indications: `0x002c` (`1`, `INJECT_PREDICTED_ORBITS_REQ_IND`).
   - `STOP` (`0x0023`, `sessionId=1`) returned `rc=0 err=0`; `journalctl -k --since "2026-12-20 19:35:00 UTC"` logged `0` matching warning/error/LOC/QMI/QRTR/modem/remoteproc lines and `/proc/sys/kernel/tainted` remained `0`.
 - **Exact limit:** No open-sky fix is possible indoors on the unattended bench, so outdoor TTFF, satellites used, and fix accuracy remain unmeasured (`#154` stays open).
+
+### NFC / SN100T Current-Kernel Re-Check (`#155`, `2026-12-20`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, running kernel `7.3.8-gece7111ac4b0` (code commit `ece7111ac4b09d5cb80966e1e430c0e1a2a07880`, docs base `5633eb9b9`), boot ID `477e02f8-1277-4834-b10b-efd3214d98e5`, `2026-12-20` (`19:49`–`19:50 UTC`). No suspend/freeze performed; no `gpio`/`pinctrl`/`regulator` debugfs read; counts and statuses only (no tag identifiers).
+- **Boot baseline (`19:49:27 UTC`):**
+  - `/usr/local/sbin/lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b` (`/dev/sde43` `10350592` B sha256 `c9bd895844b0d0b7072a067591fb9e5cd21b0b3ab60d8fbd7bde6d3c9175230d`; `/dev/sde55` `201326592` B sha256 `9efb31ea56d7892793019afa1bc5a67ef724303a6ffe1b77275ea164b310a13a`).
+  - `/proc/sys/kernel/tainted` = `0`, `systemctl is-system-running` = `running`, `systemctl list-units --failed` = `0` units; `remoteproc0` (`adsp`), `remoteproc1` (`modem`), and `remoteproc2` (`slpi`) all `running`.
+- **Device, modules & rfkill:** `i2c` client `8-0028` (`of:NnfcT(null)Cnxp,nxp-nci-i2c`) bound to `nxp-nci_i2c`; `/sys/class/nfc/nfc0` present; `nxp_nci_i2c`, `nxp_nci`, `nci`, `nfc` loaded; `rfkill1` (`name=nfc0`, `type=nfc`) unblocked (`soft=0`, `hard=0`, `state=1`).
+- **Genetlink (`family=nfc` `id=27`, multicast `events` `id=13`), `AF_NFC` `SOCK_RAW` NCI summary & IRQ progression (`irq 223` `msmgpio 87 Edge nxp-nci_i2c`, `irq 161` `884000.i2c`, `19:50:25 UTC`):**
+  - Initial: `NFC_CMD_GET_DEVICE` (`rc=0`, `idx=0`, `name=nfc0`, `protos=0xfe`, `powered=0`, `rf_mode=2`), `NFC_CMD_GET_SE` (`rc=0`, `count=0`), `NFC_CMD_GET_TARGET` (`rc=0`, `count=0`), `irq 223` = `0`, `irq 161` = `48`.
+  - `NFC_CMD_DEV_UP` (`rc=0`, `irq 223` `0->4` `+4`, `irq 161` `48->62` `+14`): `CORE_RESET` (`RSP status=0x00` + `CORE_RESET_NTF` `reason=0x02`, `nci_ver=0x20`), `CORE_INIT` (`RSP status=0x00`), `RF_DISCOVER_MAP` (`RSP status=0x00`).
+  - `NFC_CMD_START_POLL` (`IM=0xfe`, `rc=0`, `irq 223` `4->7` `+3`, `irq 161` `62->74` `+12`): `CORE_SET_CONFIG` x2 (`RSP status=0x00`), `RF_DISCOVER` (`RSP status=0x00`).
+  - Short listen window (`4.801 s`): `0` NCI frames, `0` genetlink multicast `events`, `NFC_CMD_GET_TARGET` (`rc=0`, `count=0`), `irq 223` `7->7` (`+0`), `irq 161` `74->74` (`+0`).
+  - `NFC_CMD_STOP_POLL` (`rc=0`, `irq 223` `7->8` `+1`, `irq 161` `74->80` `+6`): `RF_DEACTIVATE` (`RSP status=0x00`).
+  - `NFC_CMD_DEV_DOWN` (`rc=0`, `irq 223` `8->10` `+2`, `irq 161` `80->86` `+6`): `CORE_RESET` (`RSP status=0x00` + `CORE_RESET_NTF` `reason=0x02`, `nci_ver=0x20`).
+  - Totals: `8` TX CMD, `8` RX RSP (`8` `status=0x00`, `0` errors), `2` RX NTF (`CORE_RESET_NTF`), `0` RX DATA; `nxp-nci_i2c` IRQ delta `+10` (`0->10`), `884000.i2c` IRQ delta `+38` (`48->86`).
+- **State restoration & journal:** Final `NFC_CMD_GET_DEVICE` restored `powered=0`, `rf_mode=2`; `rfkill1` remained `soft=0`, `hard=0`, `state=1`; `journalctl -k -b 0` logged `0` NFC/NCI errors or warnings (only `NFC Core ver 0.1` and `Registered PF_NFC protocol family`); `/proc/sys/kernel/tainted` = `0`, `running`, `0` failed units.
+- **Exact limit:** No physical NFC tag is present on the bench, so physical tag detection and readback remain untested (`#155` stays open).
