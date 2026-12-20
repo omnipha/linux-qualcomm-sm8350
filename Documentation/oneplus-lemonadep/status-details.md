@@ -1402,3 +1402,28 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   - `upower -i DisplayDevice`: `charging`, `3%`, `0.255936 Wh` / `9.16571 Wh`, `2.72732 W`, `3.3 hours` to full, `warning-level: none`.
   - `/proc/sys/kernel/tainted` = `0`, `lemonadep-kernel-update --verify` = `VERIFY OK: slot=_b`, `0` I2C/`bq27xxx` errors in `journalctl -k -b`.
 - **Software check & limit:** Added `tools/lemonadep_battery_check.py` (unit tests `tools/test_lemonadep_battery_check.py`, `2/2 OK`). Limit: this heavily aged `1,892`-cycle pack (`~0.79 Ω` ESR, `charge_full` oscillating `814–1,425 mAh` since Dec 11) needs an uninterrupted full charge-rest-discharge-rest learning cycle to stabilize `bq28z610` Impedance Track `FCC`/`RC` estimates (no gauge reset/data-flash writes performed).
+
+### Deck Windowing & App Placement on External Monitor (`#178`, `2026-12-20`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, running kernel `7.3.8-g80d289648b95` (commit `80d289648`), slot `_b` (`lemonadep-kernel-update --verify` `VERIFY OK: slot=_b`), `2026-12-20` (`22:18–22:34 UTC`).
+- **Installed packages & source commits:**
+  - `omnipha/keel` `98894fe` (`keel 0.59.0-1omnipha11`, upgraded from `0.59.0-1omnipha7`): bumped `phosh_private` to version `9` and added `move_to_output(toplevel, output)` backed by `phoc_view_move_to_output()` (also reused by `phoc_view_move_to_next_output()` using view center coordinates); added `phoc_view_leave_output()` on output disable/destroy before `wlr_output_layout_remove()`, unfullscreens views on disabled outputs, and updated `handle_layout_change()` / `move_to_layout_space_iter()` to re-arrange mapped views whose center falls outside active layout outputs onto the built-in (or center) fallback output at its usable size.
+  - `omnipha/deck` `a7fae84` (installed on `mb016` as `deck 0.59.0-1omnipha16` prior to upstream `e99b7f1` Wi-Fi commit; rebased changelog on `origin/main` is `0.59.0-1omnipha17`): bumped `phosh_private` to version `9` (gracefully skipping on older compositors), tracked `wl_output` enter/leave in `PhoshToplevel`, added `phosh_toplevel_get_output()` and `phosh_toplevel_move_to_output()`, and added a `video-display-symbolic` move-to-next-display button on `PhoshActivity` cards in the overview whenever `n-monitors > 1` (hidden on single-monitor setups).
+- **Test suites:**
+  - `keel` (`_build`, embedded wlroots `0.20.2` + `hwdata` + `glslang-tools`): `24/25` passed (`phosh-private`, `xdg-shell`, `layer-shell`, `layer-shell-effects`, `xwayland`, `workspace-manager`, `outputs-states`, `check-indent` OK); `xx-cutouts/external-panel` pre-existing failure (`result->current.corners->len == 0 != 4`).
+  - `deck` (`_build`, `-Dphoc_tests=disabled`): `63/66` passed (`activity`, `overview`, etc. OK); `battery-info`, `util`, `wwan-info` hit pre-existing `GTestDBus` `Weak notify timeout` on Debian forky GLib `2.90.2`.
+- **Nested headless multi-output Chromium & `deck` verification (`HEADLESS-1` `1080x2412@2x` at `0,0` + `HEADLESS-2` `1920x1080@1x` at `540,0`):**
+  - Pixel capture (`grim`, real Wayland Chromium `#208040` page):
+    - `s1_h1.png`: `1080x2412`, `87.3%` green (`center_rgb=(32,128,64)`), `s1_h2.png`: `1920x1080`, `0.0%` green.
+    - After `phosh_private.move_to_output` -> `HEADLESS-2`: `s2_h1.png` `0.0%` green; `s2_h2.png` `1920x1080`, `86.4%` green (`center_rgb=(32,128,64)`).
+    - After `wlr-randr --output HEADLESS-2 --off`: `s3_h1.png` `1080x2412`, `87.3%` green (`center_rgb=(32,128,64)`).
+    - After `wlr-randr --output HEADLESS-2 --on --custom-mode 1920x1080 --scale 1 --pos 540,0`: `s4_h1.png` `87.3%` green, `s4_h2.png` `0.0%` green.
+  - 6-step `zwlr_foreign_toplevel_handle_v1` output tracking after adding `phoc_view_leave_output()`: S1 `outputs=[HEADLESS-1]` -> S2 move `HEADLESS-2` `outputs=[HEADLESS-2]` -> S3 `--off` `outputs=[HEADLESS-1]` -> S4 `--on` `outputs=[HEADLESS-1]` (no stale `HEADLESS-2`) -> S5 move `HEADLESS-2` `outputs=[HEADLESS-2]` -> S6 move `HEADLESS-1` `outputs=[HEADLESS-1]`.
+  - Nested `keel` + `deck` + Chromium with `org.gnome.Shell.Screenshot.Screenshot(false, false, ...)`: 2-output `4920x2412` (`deck_2out.png`), after `HEADLESS-2 --off` `1080x2412` (`deck_1out.png`, `deck` alive), after `HEADLESS-2 --on` `4920x2412` (`deck_replug.png`, `deck` alive).
+- **Live `mb016` verification after package install & `systemctl restart deck.service`:**
+  - `deck.service` (system): `active`; `systemctl --user is-active deck`: `active` (`Deck ready after 0.60s`).
+  - `wlr-randr`: `DSI-1` `Enabled: yes`, `1080x2412 px, 120.000000 Hz (preferred, current)`, `Position: 0,0`, `Scale: 2.000000`; `card1-DP-1: disconnected`.
+  - `org.gnome.Shell.Screenshot.Screenshot`: `1080x2412` RGBA PNG (`live_dsi1.png`: top panel + `No SIM` / Wi-Fi / BT / clock / battery + bottom home bar intact).
+  - `libinput`: `Synaptics TCM Oncell Touchscreen` bound on `/dev/input/event2`.
+  - `/proc/sys/kernel/tainted` = `0`, `0` failed systemd units, `lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b` (`/dev/sde43` `f7286859...`, `/dev/sde55` `15aa66ce...`).
+- **Limit:** `DP-1` was physically disconnected on `mb016` during `#178` (`card1-DP-1: disconnected`), so external-monitor window placement and hot-unplug/replug were verified via nested headless 2-output `keel` + `deck` + real Wayland Chromium (`1080x2412@2x` + `1920x1080@1x` at `540,0`), not on the physical `GWD ARZOPA` panel.
