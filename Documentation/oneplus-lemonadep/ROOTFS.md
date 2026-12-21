@@ -138,3 +138,28 @@ Measured on OnePlus 9 Pro 5G (`LE2123`, `lemonadep`, `SM8350`, hostname `mb016`)
   - In-tree `/lib/modules/7.3.8-g10b71d0a42c6/kernel/drivers/media/i2c/ov08a10.ko` (`intree: Y`) probed `0` from the flashed DTB (`ov08a10 13-0036: detected OmniVision OV08A10 (chip id 0x0841)`), creating `/dev/media0` entity `436` (`/dev/v4l-subdev30`) -> `msm_csiphy0:0` `[ENABLED,IMMUTABLE]` and ancillary `lens-focus` link `id=33554871` (`436 -> 438` `ak7375 13-000f` `/dev/v4l-subdev31`, flags `0x20000003`; entity IDs shifted from `444 -> 446` in the runtime-overlay `#36` run because `ov08a10` now probes natively at boot).
   - 5-frame raw capture via `msm_csiphy0 -> msm_csid0 -> msm_vfe0_rdi0 -> /dev/video0` at negotiated `3264x2448` `pBAA` (`stride=4080`, `sizeimage=9,987,840` B): `49,939,200` B (`29.99 fps`, `delta 33.213–33.468 ms`), `97.63–97.76%` raw non-zero (`100.00%` sampled 10-bit pixels non-zero, `min=57..58`, `max=77..81`, `mean=63.99..64.06`, `std=0.68..0.72` lens-down), `0` CAMSS/SMMU errors.
   - All sibling sensors and actuators still probe cleanly (`imx789 11-001a` chip id `0x0789` + `ak7375 11-000c`, `imx766 12-001a` + `lc898229 12-0072` `hw=0xa5 fw=0xb2`, `gc02m1 12-0037`, `imx471 14-0010`) and return to `runtime_status=suspended`.
+
+## 5. Patched `callaudiod` for Disjoint Voice Call Profiles (`#182`)
+
+On PipeWire `1.6.12` (`libspa-alsa` ACP), ALSA UCM2 `Voice Call` exposes `Earpiece` and `Speaker` as disjoint profiles (`Voice Call (Earpiece, Mic1)` / `Voice Call (Mic1, Speaker)`) with single-port sinks instead of switchable ports on one sink. Stock Debian `callaudiod 0.1.99-1+b1` only implements `EnableSpeaker` via sink-port switching and therefore never leaves the earpiece profile.
+
+The local patch [`Documentation/oneplus-lemonadep/callaudiod/0001-enable-speaker-switch-disjoint-voice-profile.patch`](callaudiod/0001-enable-speaker-switch-disjoint-voice-profile.patch) clears cached `speaker_port`/`earpiece_port` on sink removal/replacement, switches to the highest-priority available `Voice Call` card profile matching the requested output port when the active sink lacks it (only while a `Voice Call` profile is active), and skips the competing profile switch for `cad_pulse_select_mode()`'s internal speaker reset (`callback == NULL`, `enable == FALSE`). `SelectMode` behavior is unchanged.
+
+To rebuild and install on-device (version `0.1.99-1+b1+lemonadep1`, without editing system `/etc/apt/sources.list` permanently):
+
+```sh
+mkdir -p ~/build/callaudiod-src ~/build/callaudiod-apt/lists/partial
+printf 'deb [signed-by="/usr/share/keyrings/debian-archive-keyring.pgp"] http://deb.debian.org/debian forky main\ndeb-src [signed-by="/usr/share/keyrings/debian-archive-keyring.pgp"] http://deb.debian.org/debian forky main\n' > ~/build/callaudiod-apt/sources.list
+apt-get -o Dir::Etc::sourcelist="$HOME/build/callaudiod-apt/sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$HOME/build/callaudiod-apt/lists" update
+cd ~/build/callaudiod-src
+apt-get -o Dir::Etc::sourcelist="$HOME/build/callaudiod-apt/sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$HOME/build/callaudiod-apt/lists" source callaudiod
+cd callaudiod-0.1.99
+patch -p1 < /path/to/repo/Documentation/oneplus-lemonadep/callaudiod/0001-enable-speaker-switch-disjoint-voice-profile.patch
+# Register in debian/patches/series and prepend a 0.1.99-1+b1+lemonadep1 entry to debian/changelog
+dpkg-buildpackage -B -uc -us
+sudo -n dpkg -i ../callaudiod_0.1.99-1+b1+lemonadep1_arm64.deb
+sudo -n apt-mark hold callaudiod
+pkill -x callaudiod   # D-Bus reactivates on next call
+```
+
+Build dependency on `forky`: `libasound2-dev` (in addition to `gcc`, `meson`, `ninja`, `dpkg-buildpackage`, `libglib2.0-dev`, `libpulse-dev`, `libappstream-dev`, `pkgconf`, `dbus`). Note: if `apt-get install` refuses due to unrelated `-dbgsym` version mismatches, install `libasound2-dev` directly via `apt-get download libasound2-dev && sudo -n dpkg -i libasound2-dev_*.deb`.
