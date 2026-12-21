@@ -500,7 +500,7 @@ static int of_apr_add_pd_lookups(struct device *dev)
 	struct pdr_service *pds;
 	int ret;
 
-	for_each_child_of_node_scoped(dev->of_node, node) {
+	for_each_available_child_of_node_scoped(dev->of_node, node) {
 		ret = of_property_read_string_index(node, "qcom,protection-domain",
 						    0, &service_name);
 		if (ret < 0)
@@ -530,7 +530,7 @@ static void of_register_apr_devices(struct device *dev, const char *svc_path)
 	const char *service_path;
 	int ret;
 
-	for_each_child_of_node(dev->of_node, node) {
+	for_each_available_child_of_node(dev->of_node, node) {
 		u32 svc_id;
 		u32 domain_id;
 

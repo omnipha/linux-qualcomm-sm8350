@@ -853,6 +853,17 @@ class LemonadepHybridDtbTest(unittest.TestCase):
         self.assertIn("orientation-switch;", wcd_blk)
         self.assertIn("remote-endpoint = <0x7f3>;", wcd_blk)
 
+        # #180: Q6Voice APR services (MVM/CVS/CVP) and VoiceMMode1 FE link
+        mvm_blk = _node_text(dts, "/soc/remoteproc-ml@3000000/glink-edge/apr/service@9")
+        self.assertIn('compatible = "qcom,q6mvm";', mvm_blk)
+        self.assertIn('compatible = "qcom,q6voice-dais";', mvm_blk)
+        self.assertIn("phandle = <0x7f9>;", mvm_blk)
+        self.assertIn('compatible = "qcom,q6cvs";', _node_text(dts, "/soc/remoteproc-ml@3000000/glink-edge/apr/service@a"))
+        self.assertIn('compatible = "qcom,q6cvp";', _node_text(dts, "/soc/remoteproc-ml@3000000/glink-edge/apr/service@b"))
+        vm_blk = _node_text(dts, "/sound-ml/voicemmode1-dai-link")
+        self.assertIn('link-name = "VoiceMMode1";', vm_blk)
+        self.assertIn("sound-dai = <0x7f9 1>;", vm_blk)
+
         with tempfile.TemporaryDirectory() as td:
             dts_p = os.path.join(td, "hybrid.dts")
             dtb_p = os.path.join(td, "hybrid.dtb")

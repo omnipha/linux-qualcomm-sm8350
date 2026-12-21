@@ -27,6 +27,7 @@
 #include <dt-bindings/leds/common.h>
 #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include <dt-bindings/sound/qcom,q6voice.h>
 #include "sm8350.dtsi"
 #include "pm8350.dtsi"
 #include "pm8350b.dtsi"
@@ -590,6 +591,24 @@
 	status = "okay";
 };
 
+&q6mvm {
+	status = "okay";
+};
+
+&q6cvs {
+	status = "okay";
+};
+
+&q6cvp {
+	status = "okay";
+};
+
+&q6voicedai {
+	dai@1 {
+		reg = <VOICEMMODE1>;
+	};
+};
+
 &q6afedai {
 	dai@20 {
 		reg = <TERTIARY_MI2S_RX>;
@@ -807,6 +826,14 @@
 
 		platform {
 			sound-dai = <&q6routing>;
+		};
+	};
+
+	voicemmode1-dai-link {
+		link-name = "VoiceMMode1";
+
+		cpu {
+			sound-dai = <&q6voicedai VOICEMMODE1>;
 		};
 	};
 };

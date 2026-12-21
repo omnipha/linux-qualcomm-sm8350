@@ -2880,6 +2880,36 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\t\t\t\t\tphandle = <0x793>;
 \t\t\t\t\t\t};
 \t\t\t\t\t};
+
+\t\t\t\t\tservice@9 {
+\t\t\t\t\t\tcompatible = "qcom,q6mvm";
+\t\t\t\t\t\treg = <9>;
+\t\t\t\t\t\tqcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
+
+\t\t\t\t\t\tdais {
+\t\t\t\t\t\t\tcompatible = "qcom,q6voice-dais";
+\t\t\t\t\t\t\t#address-cells = <1>;
+\t\t\t\t\t\t\t#size-cells = <0>;
+\t\t\t\t\t\t\t#sound-dai-cells = <1>;
+\t\t\t\t\t\t\tphandle = <0x7f9>;
+
+\t\t\t\t\t\t\tdai@1 {
+\t\t\t\t\t\t\t\treg = <1>;
+\t\t\t\t\t\t\t};
+\t\t\t\t\t\t};
+\t\t\t\t\t};
+
+\t\t\t\t\tservice@a {
+\t\t\t\t\t\tcompatible = "qcom,q6cvs";
+\t\t\t\t\t\treg = <10>;
+\t\t\t\t\t\tqcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
+\t\t\t\t\t};
+
+\t\t\t\t\tservice@b {
+\t\t\t\t\t\tcompatible = "qcom,q6cvp";
+\t\t\t\t\t\treg = <11>;
+\t\t\t\t\t\tqcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
+\t\t\t\t\t};
 \t\t\t\t};
 \t\t\t};
 \t\t};
@@ -3789,6 +3819,11 @@ def build_hybrid_dts(stock_dtb0: bytes, bootargs: str) -> str:
 \t\t\tcodec { sound-dai = <0x79e 1 0x79c 0 0x79b 0>; };
 \t\t\tcpu { sound-dai = <0x790 120>; };
 \t\t\tplatform { sound-dai = <0x793>; };
+\t\t};
+
+\t\tvoicemmode1-dai-link {
+\t\t\tlink-name = "VoiceMMode1";
+\t\t\tcpu { sound-dai = <0x7f9 1>; };
 \t\t};
 \t};
 

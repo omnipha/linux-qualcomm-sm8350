@@ -75,7 +75,7 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 		install -d -m 0755 \
 			"${ROOT}/usr/share/alsa/ucm2/Qualcomm/sm8250/OnePlus-9-Pro" \
 			"${ROOT}/usr/share/alsa/ucm2/conf.d/sm8250"
-		for ucm_file in OnePlus-9-Pro.conf HiFi.conf; do
+		for ucm_file in OnePlus-9-Pro.conf HiFi.conf VoiceCall.conf; do
 			install_if_present \
 				"${SRC}/ucm2/Qualcomm/sm8250/OnePlus-9-Pro" \
 				"${ucm_file}" \
