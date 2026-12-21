@@ -82,11 +82,36 @@ typedef uint64_t __le64;
 #define WLS_CURR_NOW                0x3
 #define WLS_CURR_MAX                0x4
 
+#define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
+
+enum power_supply_property {
+	POWER_SUPPLY_PROP_STATUS = 0,
+	POWER_SUPPLY_PROP_ONLINE = 4,
+	POWER_SUPPLY_PROP_VOLTAGE_MAX = 11,
+	POWER_SUPPLY_PROP_VOLTAGE_NOW = 13,
+	POWER_SUPPLY_PROP_CURRENT_MAX = 19,
+	POWER_SUPPLY_PROP_CURRENT_NOW = 21,
+};
+
+struct mutex {
+	int locked;
+};
+
+static inline __attribute__((unused)) void mutex_lock(struct mutex *m)
+{
+	m->locked++;
+}
+
+static inline __attribute__((unused)) void mutex_unlock(struct mutex *m)
+{
+	m->locked--;
+}
+
 struct completion {
 	unsigned int done;
 };
 
-static inline void complete(struct completion *c)
+static inline __attribute__((unused)) void complete(struct completion *c)
 {
 	c->done++;
 }
@@ -147,6 +172,7 @@ struct qcom_battmgr_wireless {
 struct qcom_battmgr {
 	void *dev;
 	struct completion ack;
+	struct mutex lock;
 	int error;
 	struct qcom_battmgr_info info;
 	struct qcom_battmgr_status status;
@@ -182,8 +208,8 @@ struct qcom_battmgr_message {
 	};
 };
 
-static inline int qcom_battmgr_parse_usb_type(struct qcom_battmgr *battmgr,
-					      unsigned int val)
+static inline __attribute__((unused)) int
+qcom_battmgr_parse_usb_type(struct qcom_battmgr *battmgr, unsigned int val)
 {
 	(void)battmgr;
 	return (int)val;
@@ -301,6 +327,122 @@ class QcomBattmgrCallbackTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             c_path = os.path.join(tmpdir, "test_cb.c")
             bin_path = os.path.join(tmpdir, "test_cb")
+            with open(c_path, "w", encoding="utf-8") as f:
+                f.write(c_program)
+            subprocess.run(
+                [cc, "-Wall", "-Wextra", "-Werror", c_path, "-o", bin_path],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            subprocess.run([bin_path], check=True, capture_output=True, text=True)
+
+    def test_wls_sm8350_update_clears_offline_properties(self) -> None:
+        cc = shutil.which("clang") or shutil.which("gcc") or shutil.which("cc")
+        if not cc:
+            self.skipTest("no host C compiler available")
+
+        with open(BATTMGR_SRC, encoding="utf-8") as f:
+            src = f.read()
+
+        self.assertIn('"bq28z610-0"', src)
+        self.assertIn("ARRAY_SIZE(qcom_battmgr_battery)", src)
+
+        wls_map_match = re.search(
+            r"static const u8 sm8350_wls_prop_map\[\]\s*=\s*\{.*?\};",
+            src,
+            re.S,
+        )
+        self.assertIsNotNone(wls_map_match)
+        wls_update_src = extract_c_function(
+            src, r"^static int qcom_battmgr_wls_sm8350_update\([^\)]*\)\s*\{"
+        )
+
+        wls_test_harness = r"""
+static int mock_online = 0;
+static int mock_curr_now = 997000;
+static int mock_curr_queries = 0;
+
+static int qcom_battmgr_request_property(struct qcom_battmgr *battmgr, int opcode,
+					 int property, u32 value)
+{
+	(void)opcode;
+	(void)value;
+	if (property == WLS_ONLINE) {
+		battmgr->wireless.online = mock_online;
+		return 0;
+	}
+	if (property == WLS_CURR_NOW) {
+		mock_curr_queries++;
+		battmgr->wireless.current_now = mock_curr_now;
+		return 0;
+	}
+	return 0;
+}
+"""
+        wls_test_main = r"""
+int main(void)
+{
+	struct qcom_battmgr battmgr;
+
+	memset(&battmgr, 0, sizeof(battmgr));
+	battmgr.wireless.online = true;
+	battmgr.wireless.voltage_now = 2000;
+	battmgr.wireless.voltage_max = 9000000;
+	battmgr.wireless.current_now = 997000;
+	battmgr.wireless.current_max = 1000000;
+
+	/* Offline wireless supply must zero stale/USB-bleed properties without querying WLS_CURR_NOW. */
+	mock_online = 0;
+	mock_curr_queries = 0;
+	if (qcom_battmgr_wls_sm8350_update(&battmgr, POWER_SUPPLY_PROP_CURRENT_NOW) != 0)
+		return 1;
+	if (battmgr.lock.locked != 0 || mock_curr_queries != 0 ||
+	    battmgr.wireless.online || battmgr.wireless.voltage_now ||
+	    battmgr.wireless.voltage_max || battmgr.wireless.current_now ||
+	    battmgr.wireless.current_max) {
+		fprintf(stderr, "FAIL offline clear: locked=%d queries=%d online=%d V=%d I=%d\n",
+			battmgr.lock.locked, mock_curr_queries, battmgr.wireless.online,
+			battmgr.wireless.voltage_now, battmgr.wireless.current_now);
+		return 2;
+	}
+
+	/* Online wireless supply queries requested property and reports live current. */
+	mock_online = 1;
+	mock_curr_now = 1234000;
+	mock_curr_queries = 0;
+	if (qcom_battmgr_wls_sm8350_update(&battmgr, POWER_SUPPLY_PROP_CURRENT_NOW) != 0)
+		return 3;
+	if (battmgr.lock.locked != 0 || mock_curr_queries != 1 ||
+	    !battmgr.wireless.online || battmgr.wireless.current_now != 1234000) {
+		fprintf(stderr, "FAIL online query: locked=%d queries=%d online=%d I=%d\n",
+			battmgr.lock.locked, mock_curr_queries, battmgr.wireless.online,
+			battmgr.wireless.current_now);
+		return 4;
+	}
+
+	/* POWER_SUPPLY_PROP_ONLINE only queries WLS_ONLINE once. */
+	mock_curr_queries = 0;
+	if (qcom_battmgr_wls_sm8350_update(&battmgr, POWER_SUPPLY_PROP_ONLINE) != 0)
+		return 5;
+	if (battmgr.lock.locked != 0 || mock_curr_queries != 0)
+		return 6;
+
+	return 0;
+}
+"""
+        c_program = "\n".join(
+            [
+                HARNESS_HEADER,
+                wls_map_match.group(0),
+                wls_test_harness,
+                wls_update_src,
+                wls_test_main,
+            ]
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            c_path = os.path.join(tmpdir, "test_wls.c")
+            bin_path = os.path.join(tmpdir, "test_wls")
             with open(c_path, "w", encoding="utf-8") as f:
                 f.write(c_program)
             subprocess.run(

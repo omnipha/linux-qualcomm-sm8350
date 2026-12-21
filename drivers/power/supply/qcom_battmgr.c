@@ -1265,7 +1265,24 @@ static int qcom_battmgr_wls_sm8350_update(struct qcom_battmgr *battmgr,
 	prop = sm8350_wls_prop_map[psp];
 
 	mutex_lock(&battmgr->lock);
-	ret = qcom_battmgr_request_property(battmgr, BATTMGR_WLS_PROPERTY_GET, prop, 0);
+	ret = qcom_battmgr_request_property(battmgr, BATTMGR_WLS_PROPERTY_GET,
+					    WLS_ONLINE, 0);
+	if (ret)
+		goto out_unlock;
+
+	if (!battmgr->wireless.online) {
+		battmgr->wireless.voltage_now = 0;
+		battmgr->wireless.voltage_max = 0;
+		battmgr->wireless.current_now = 0;
+		battmgr->wireless.current_max = 0;
+		goto out_unlock;
+	}
+
+	if (psp != POWER_SUPPLY_PROP_ONLINE)
+		ret = qcom_battmgr_request_property(battmgr, BATTMGR_WLS_PROPERTY_GET,
+						    prop, 0);
+
+out_unlock:
 	mutex_unlock(&battmgr->lock);
 
 	return ret;
@@ -1956,7 +1973,7 @@ static const struct of_device_id qcom_battmgr_of_variants[] = {
 	{}
 };
 
-static char *qcom_battmgr_battery[] = { "battery" };
+static char *qcom_battmgr_battery[] = { "battery", "bq28z610-0" };
 
 static bool qcom_battmgr_has_external_fg(void)
 {
@@ -2000,7 +2017,7 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
 	psy_cfg_supply.drv_data = battmgr;
 	psy_cfg_supply.fwnode = dev_fwnode(&adev->dev);
 	psy_cfg_supply.supplied_to = qcom_battmgr_battery;
-	psy_cfg_supply.num_supplicants = 1;
+	psy_cfg_supply.num_supplicants = ARRAY_SIZE(qcom_battmgr_battery);
 
 	mutex_init(&battmgr->lock);
 	init_completion(&battmgr->ack);
