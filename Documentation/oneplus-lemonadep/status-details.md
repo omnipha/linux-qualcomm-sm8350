@@ -1585,3 +1585,27 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   - `gdbus introspect`: `HasAccelerometer = true`, `AccelerometerOrientation = 'normal'`, `AccelerometerTilt = 'vertical'`, `HasAmbientLight = true` (`LightLevelUnit = 'lux'`), `HasProximity = true`, `ProximityNear = false`, `HasCompass = true`, `CompassHeading = 109.70595550537109`.
   - `timeout 4 monitor-sensor --accel --compass`: `Has accelerometer (orientation: normal, tilt: vertical)`, `Compass heading changed: 162.520615 -> 109.705956`.
 - **Conclusion & limit:** No new software defect found; all `9` SLPI motion streams emit plausible resting values with expected units and `iio-sensor-proxy` exposes accelerometer (`normal`/`vertical`) and compass (`109.71°`). Because the phone is stationary on the bench with no person to move or rotate it, dynamic motion traces, axis-sign checks under movement, `#173` mount-matrix rotation behavior, and figure-8 magnetometer calibration remain untested (`#163` stays open).
+
+### Proximity Sensor Software Re-Verification on `7.3.8-g80d289648b95` (`#164`, `2026-12-21`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, running kernel `7.3.8-g80d289648b95` (`#19 SMP PREEMPT Sun Dec 20 20:14:29 UTC 2026`), boot ID `9f34d602-daf8-4b5e-907b-010dd9090a2e`, `2026-12-21` (`00:34`–`00:36 UTC`). No reboot, flash, or suspend/freeze performed; no `gpio`/`pinctrl`/`regulator` debugfs read; no factory calibration/self-test command sent.
+- **Pre/post health:**
+  - `/proc/sys/kernel/tainted` = `0` before and after; `systemctl is-system-running` = `running`; `remoteproc0..2` (`adsp`/`modem`/`slpi`) = `running`; `hexagonrpcd` (`0.4.0-2`), `pd-mapper`, `iio-sensor-proxy` (`3.9-1`), `rmtfs`, `tqftpserv`, and `qrtr-ns` = `active` (`libssc-bin`/`libssc2` `0.4.4-2.1`).
+  - `journalctl -k -b 0`: `err=19`, `warn=129` before and after (`0` new kernel log lines since `2026-12-21 00:34:00 UTC`). `oplus-sensor-devinfo soc:oplus_sensor: populated SMEM 130 (6792 bytes): mag(name=2 p0=9903) als(name=8 bus=0 irq=0) ps(name=1 bus=5 irq=89) cct_rear(name=1 bus=1 pub=7)`.
+- **SLPI registry calibration (read-only):**
+  - `devinfo.ps` maps `cal_path` to `alsps_platform.prox.fac_cal` (`offset=1168.0`, `dynamic_cali_offset=1118.0` `ver=180474`, `cali_goal=50.0`, `3cm_threshold=239.0`, `delta=219.0`, `cali_up_thrd=30000.0`, `cali_para=0.0`, `cali_flag=0.0`). `offset - dynamic_cali_offset = 50.0`, matching `cali_goal=50.0`.
+  - `default_sensors.proximity.attr_0` sets attr `16` = `1`; `alsps.prox.config` has `is_dri=1`.
+- **`ssccli` & direct SLPI QRTR (`qrtr://9:13`, service `400`, `stk33502`) measurements:**
+  - SUID discovery returned one `proximity` SUID: `(10768824012944716066, 4549230543391252889)` (plus `sar` `(16087203885126759717, 15414506705771115394)` and `ambient_light` `(3977614444543044961, 6872316367756931376)`; `alsps`/`stk33502`/`prox` empty).
+  - Decoded `mid=128` attributes: `name='stk33502'`, `vendor='oplus'`, `data-type='proximity'`, `api='sns_proximity.proto'`, `stream-type=1` (`on-change`), `available=true`, `version=205`, `rates=[5.0, 10.0, 100.0] Hz`, `ranges=[[0.0, 5.0]]`, `op_modes=['LPM', 'NORMAL']`, `active_current=100 uA`, `dri=true`, `stream_sync=false`, `physical_sensor=true`, `physical_sensor_tests=[3, 2]` (not run), `event_size=1`.
+  - `ssccli --sensor proximity --timeout 2`: `Proximity sensor measurement: FAR`.
+  - `ssccli -v --sensor proximity --timeout 2` (`00:34:33 UTC`): `mid=768` (`NORMAL`, `active_current_uA=100`, `dri_enabled=True`, `range=[0.0, 5.0]`), `mid=769` payload `08:00:10:36:18:03` (`type=0` `FAR`, `raw_adc=54`, `status=3` high accuracy), disabled cleanly (`Result=SUCCESS`).
+  - Direct QRTR `mid=514` (`on-change`, `5.0 s` window): `1` `mid=769` event at `t=0.115 s`, payload `08:00:10:33:18:03` (`type=0` `FAR`, `raw_adc=51`, `status=3`), disabled cleanly (`Result=0`).
+  - Direct QRTR `mid=513` (`5.0 Hz` streaming request, `2.0 s` window): `1` `mid=769` event at `t=0.116 s`, payload `08:00:10:32:18:03` (`type=0` `FAR`, `raw_adc=50`, `status=3`), confirming `stk33502` emits strictly `on-change`, disabled cleanly (`Result=0`).
+  - Live `raw_adc` varied across reads (`54` -> `51` -> `50`, vs `41` on `2026-12-17` `af05b3059`), centered around `cali_goal=50.0`, confirming live hardware sampling rather than a static stub.
+- **`iio-sensor-proxy` (`3.9-1`) & `libssc` (`0.4.4-2.1`) checks:**
+  - `udevadm info /dev/fastrpc-sdsp` sets `IIO_SENSOR_PROXY_TYPE=ssc-light ssc-compass ssc-accel ssc-proximity` (`/etc/udev/rules.d/81-lemonadep-iio-sensor-proxy.rules`). `journalctl -u iio-sensor-proxy -b 0` shows no proximity errors (only the two known firmware mount-matrix fallback lines).
+  - `gdbus introspect`: `HasProximity = true`, `ProximityNear = false`. `timeout 3 monitor-sensor --proximity`: `=== Has proximity sensor (near: 0)`.
+  - `Gio.DBusProxy` session: `before={'HasProximity': True, 'ProximityNear': False}`, `ClaimProximity()` -> `()`, live `org.freedesktop.DBus.Properties.Get` `ProximityNear` -> `(False,)`, `ReleaseProximity()` -> `()`, `after={'HasProximity': True, 'ProximityNear': False}`.
+  - `libssc.so.2` exports `ssc_sensor_proximity_{new,open,close}{,_sync,_finish}` and `ssccli` carries `SscProximityResponse`/`NEAR` decoding strings; `iio-sensor-proxy` carries `ssc-proximity`/`ProximityNear` handling.
+- **Limit:** No person is present on the bench to cover and uncover the proximity sensor, so `FAR`/`NEAR` transitions remain untested (`#164` stays open).
