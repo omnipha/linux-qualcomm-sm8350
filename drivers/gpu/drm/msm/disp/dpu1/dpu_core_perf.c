@@ -11,11 +11,20 @@
 #include <linux/sort.h>
 #include <linux/clk.h>
 #include <linux/bitmap.h>
+#include <linux/time.h>
 
 #include "dpu_kms.h"
 #include "dpu_trace.h"
 #include "dpu_crtc.h"
+#include "dpu_encoder.h"
 #include "dpu_core_perf.h"
+
+/*
+ * Active-frame transfer budget for >= 120 Hz command-mode panels (e.g.
+ * AMB670YF01 1080x2412@120 Hz, 8.333 ms TE period, vendor transfer_time_us
+ * 6000). Keeps DPU pixel push time well inside the external TE window.
+ */
+#define DPU_CMD_MODE_120HZ_TRANSFER_TIME_US	6000
 
 /**
  * enum dpu_perf_mode - performance tuning mode
@@ -77,6 +86,19 @@ static u64 _dpu_core_perf_calc_bw(const struct dpu_perf_cfg *perf_cfg,
 	return crtc_plane_bw;
 }
 
+static bool _dpu_core_perf_has_cmd_intf(struct drm_crtc *crtc,
+					struct drm_crtc_state *state)
+{
+	struct drm_encoder *encoder;
+
+	drm_for_each_encoder_mask(encoder, crtc->dev, state->encoder_mask) {
+		if (dpu_encoder_get_intf_mode(encoder) == INTF_MODE_CMD)
+			return true;
+	}
+
+	return false;
+}
+
 /**
  * _dpu_core_perf_calc_clk() - to calculate clock per crtc
  * @perf_cfg: performance configuration
@@ -95,6 +117,23 @@ static u64 _dpu_core_perf_calc_clk(const struct dpu_perf_cfg *perf_cfg,
 	mode = &state->adjusted_mode;
 
 	mode_clk = (u64)mode->vtotal * mode->hdisplay * drm_mode_vrefresh(mode);
+
+	/*
+	 * Command-mode panels refresh from GRAM on external TE, so high-refresh
+	 * panels need enough core clock to finish pushing the active frame well
+	 * inside the TE period rather than matching the nominal mode clock.
+	 * On SM8350 1080x2412@120 Hz, 2424*1080*120*1.05 = 329.9 MHz rounds to
+	 * 345 MHz (7.551 ms push time); a 6 ms transfer budget requests
+	 * 455.9 MHz, selecting the 460 MHz OPP (5.663 ms push time).
+	 */
+	if (drm_mode_vrefresh(mode) >= 120 &&
+	    _dpu_core_perf_has_cmd_intf(crtc, state)) {
+		u64 cmd_clk = (u64)mode->vdisplay * mode->hdisplay;
+
+		cmd_clk = DIV_ROUND_UP_ULL(cmd_clk * USEC_PER_SEC,
+					   DPU_CMD_MODE_120HZ_TRANSFER_TIME_US);
+		mode_clk = max(mode_clk, cmd_clk);
+	}
 
 	drm_atomic_crtc_for_each_plane(plane, crtc) {
 		pstate = to_dpu_plane_state(plane->state);
