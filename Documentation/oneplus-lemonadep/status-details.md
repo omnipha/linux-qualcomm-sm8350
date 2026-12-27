@@ -1928,3 +1928,28 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   - Minor delta: mainline `clk_trail` (`TIMING_CTRL_3`) omits `-1` vs downstream `v4_0` (`0x08` vs `0x07`, `9×=85.59` vs `8×=76.08 ns`, still inside `[60.00, 99.26] ns` calc range); `hs_exit` `0x23` vs `0x17`.
 - **OnePlusOSS `amb670yf01` comparison (U14 `e93fa114f7`, R11 `2578666fe1`):** `qcom,mdss-dsi-panel-phy-timings` adds **exactly `+3` bclk** to `hs_rqst` at all 3 rates (`825.6 Mbps`: `0x05→0x08`, `1100 Mbps`: `0x06→0x09`, `1372 Mbps`: `0x08→0x0B`), whereas `amb655x` adds `+0` (`0x06`). Thus `0x08` is **extra `+3` bclk panel/DT margin**, not a spec fix.
 - **Verdict:** **Compliant-by-HW-compensation — no MIPI D-PHY spec violation in `msm_dsi_dphy_timing_calc_v4()`.** No Candidate 3 patch proposed; no build/flash/reboot performed. `TIMING_CTRL_8` `0x08` remains only an optional visual/camera A/B. `#175` stays **open**.
+
+### Follow-up: 60 Hz vs 120 Hz A/B Feasibility Check (`#175`, `2026-12-27`, measurement only, no build/flash/reboot)
+
+- **State:** `LE2123` (`lemonadep`, `mb016`), running kernel `7.3.8-g189df029fb64` (`189df029f`, `HEAD == origin/main` `5dfa39c5c`), `VERIFY OK: slot=_b` (`/dev/sde43` `10350592 B` sha256 `5a2a8401bde27ea148efb6a2af20e95d28e253df95b6cfd799851b549e5a047c`; `/dev/sde55` `201326592 B` sha256 `70a5726426a62fe9b9b1469217f94327ce95c623e15db06a169ca3e153f7075c`), `tainted=0`, `0` failed units.
+- **Mode enumeration (`DSI-1` woken via `wlr-randr --output DSI-1 --on`):**
+  - `wlr-randr`: single mode `1080x2412 px, 120.000000 Hz (preferred, current)`.
+  - `/sys/class/drm/card1-DSI-1/modes`: `1080x2412`.
+  - `modetest -M msm -c`: connector `36` (`DSI-1`), `1` mode (`#0 1080x2412 120.00`, `clock=349638 kHz`).
+  - Driver source (`drivers/gpu/drm/panel/panel-samsung-s6e3hc3.c`): `s6e3hc3_get_modes()` exposes only `s6e3hc3_amb670yf01_mode` (`1080x2412@120 Hz`); `s6e3hc3_on()` hardcodes `fhd_sdc_120` (`0xb9 0x02`, `0x60 0x00`, `0xbd+0x10=0x10`), with no `fhd_sdc_60` (`0xb9 0x05`, `0x60 0x01`, `0xbd+0x10=0x00`) mode or dynamic timing-switch callback.
+  - Why `wlr-randr --custom-mode 1080x2412@60` was **not** applied (`--dryrun` only parses CLI args): `dsi_mgr_bridge_mode_set()` + `dpu_encoder_phys_cmd_tearcheck_config()` would reprogram only host/DPU clocks and tearcheck (`vsync_count` `132` vs `66`, `189df029f` skipped below `120 Hz`) while leaving the DDIC in `fhd_sdc_120` (`8.333 ms` TE), creating a host/DDIC mismatch rather than a valid `60 Hz` panel mode.
+
+| Mode / phase | Source | `dsi0vco_clk` | `pclk0` | `byte0` | `disp_cc_mdss_mdp_clk` (`core_clk_rate`) | TE / `vsync Hz` | `ctl_to_done` min/p50/p99/max (ms) | `>16.67 ms` | `underrun` / `fdc` / `err24` / `j_err` / `flicker` / `missed_te` |
+|---|---|---|---|---|---|---|---|---|---|
+| `120 Hz` live check | measured (`2026-12-27`) | `841.225 MHz` | `140.204 MHz` | `105.153 MHz` | `460.000 MHz` (`455.868 MHz`) | `120 Hz` (TE `8.333 ms`) | n/a (snapshot) | n/a | `encoder-0`: `vsync=335217`, `underrun=0`, `fdc=0` |
+| `120 Hz` `idle` (Cand2 ref) | `/home/user/trace-cand2-mdp460.json` (`603.98 s`) | `841.225 MHz` | `140.204 MHz` | `105.153 MHz` | `460.000 MHz` | `89.059` (`IDLE_PC` gated) | `n=6`: `9.377` / `10.165` / `14.520` / `14.520` | `0` (`0.0%`) | `0` / `0` / `0` / `0` / `0` / `18688` |
+| `120 Hz` `touch` (Cand2 ref) | `/home/user/trace-cand2-mdp460.json` (`603.66 s`) | `841.225 MHz` | `140.204 MHz` | `105.153 MHz` | `460.000 MHz` | `119.951` | `n=1871`: `6.276` / `10.310` / `14.517` / `14.719` | `0` (`0.0%`) | `0` / `0` / `0` / `0` / `0` / `30` |
+| `60 Hz` `idle` / `touch` | **unmeasured (not exposed)** | n/a (no mode) | n/a (no mode) | n/a (no mode) | source calc: `164.929 MHz` → `200 MHz` OPP (`189df029f` skipped `<120 Hz`) | n/a (`~16.67 ms` requires DDIC `fhd_sdc_60`) | not run | not run | not run |
+
+- **Conclusion (5 lines):**
+  1. **No `60 Hz` mode exists on `DSI-1`** (`wlr-randr`, sysfs, `modetest`, `panel-samsung-s6e3hc3.c`), so the `10+10 min` `60 Hz` A/B trace cannot be measured without a kernel/panel-driver change (out of scope for measurement-only).
+  2. **No mode switch was attempted** (`--custom-mode 1080x2412@60` would only halve host/DPU clocks while leaving the DDIC at `120 Hz` TE), so no mode-switch error was triggered or observed.
+  3. **Transfer margin at `60 Hz` is unmeasured:** `189df029f`'s `460 MHz` MDP floor applies only to `vrefresh >= 120` (`dpu_core_perf.c:129`); nominal `60 Hz` would request `2424×1080×60×1.05 = 164.929 MHz` (`200 MHz` OPP in `sm8350.dtsi:3391`).
+  4. **`60 Hz` is not currently a usable fallback** on `lemonadep`; exposing it requires adding `fhd_sdc_60` (`0xb9 0x05`, `0x60 0x01`, `0xbd+0x10=0x00`) and DCS timing-switch support in `panel-samsung-s6e3hc3.c`.
+  5. **State intact:** `1080x2412 @ 120.000 Hz`, `drm.debug=0`, `hw_log_mask=0x00000001`, `idle-delay=300`, `bl=160/160/0`, `panel_state` `rddpm=0x9f(1) rdctrld=0x28(1) rddisbv=0x00a0(160,2)`, `tainted=0`, `0` failed units, `VERIFY OK: slot=_b`. `#175` remains **open**.
+
