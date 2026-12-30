@@ -1968,3 +1968,41 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
 - `hwmon36` (`qcom_battmgr_wls`): `curr1_input=0`, `in0_input=0`. `journalctl -k -b 0`: `0` lines matching `battmgr|wls`. Defect `current_now` leak fixed and live-verified.
 - **Open:** `supplied_to` of `qcom-battmgr-wls` and `qcom-battmgr-usb` is empty on the running kernel, so the `bq28z610-0` wiring part of `b81954b68` is not visible in sysfs; a Qi pad is still needed to measure wireless charge current. `#160` remains open.
 
+### Follow-up: Post-Reboot Verification & `60 Hz` A/B Trace (`4de0e1414`, `#175`, `2026-12-30`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, running kernel `7.3.8-g4de0e1414e55` (commit `4de0e1414e55c57c72c35b5647a03406fc558892`, boot `8f8aa897-671a-4999-8715-adf30191164b`, `2026-12-30`, `07:39`–`08:01 UTC`). No build, flash, or reboot performed; no suspend/freeze; no `gpio`/`pinctrl`/`regulator` debugfs reads.
+- **Post-reboot boot & slot verification:**
+  - `uname -r`: `7.3.8-g4de0e1414e55`; `/proc/sys/kernel/tainted`: `0`; `systemctl --failed`: `0 loaded units listed`.
+  - `lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b` (`/dev/sde43` `10350592` B `sha256=bf6c95fa674578ed3ca02e0508121967d25390e31da1a6afa682c2a6fc2bc9ba`; `/dev/sde55` `201326592` B untouched `sha256=70a5726426a62fe9b9b1469217f94327ce95c623e15db06a169ca3e153f7075c`).
+  - `lemonadep-ufs-verify`: `boot_lun_enabled: 0x00000002`, `SLOT _a` untouched (`Active=0 Successful=1 Bootable=0`), `SLOT _b` (`Active=1 Successful=1 Bootable=1`), `/` on `/dev/sda21`.
+- **Mode enumeration & DDIC timing switch (`DSI-1`):**
+  - `wlr-randr`: `1080x2412 px, 120.000000 Hz (preferred, current)` and `1080x2412 px, 60.000000 Hz`.
+  - `modetest -M msm -c` (connector `36`): `#0 1080x2412 120.00` (`htot=1202`, `vtot=2424`, `349638` kHz, preferred) and `#1 1080x2412 60.00` (`htot=1200`, `vtot=2424`, `174528` kHz).
+  - `dmesg` `panel mode` log lines: boot `[    4.330714] panel-samsung-s6e3hc3 ae94000.dsi.0: panel mode 1080x2412@120 Hz (fhd_sdc_120)`; `wlr-randr --output DSI-1 --mode 1080x2412@60` -> `[  229.607788] panel-samsung-s6e3hc3 ae94000.dsi.0: panel mode 1080x2412@60 Hz (fhd_sdc_60)` (survived `wlr-randr --output DSI-1 --on`); restore -> `[ 1509.178807] panel-samsung-s6e3hc3 ae94000.dsi.0: panel mode 1080x2412@120 Hz (fhd_sdc_120)`.
+  - Initial `5.0749 s` live `60 Hz` check: `encoder-0/status` `vsync_delta=304` (`59.902 Hz`, `underrun=0`, `fdc=0`), `IRQ[12,2]` (`dpu_encoder_phys_cmd_te_rd_ptr_irq`) `delta=304` (`59.902 Hz`).
+  - Clocks (`clk_summary`, `DSI-1` `dpms=On`, `bl=160/160/0`):
+    - `60 Hz`: `dsi0vco_clk=837734326`, `disp_cc_mdss_pclk0_clk=69811194`, `disp_cc_mdss_byte0_clk=52358395`, `disp_cc_mdss_byte0_intf_clk=26179198`, `disp_cc_mdss_mdp_clk=200000000`, `disp_cc_mdss_vsync_clk=19200000` Hz.
+    - `120 Hz` (restored): `dsi0vco_clk=841225488`, `disp_cc_mdss_pclk0_clk=140204248`, `disp_cc_mdss_byte0_clk=105153186`, `disp_cc_mdss_byte0_intf_clk=52576593`, `disp_cc_mdss_mdp_clk=460000000`, `disp_cc_mdss_vsync_clk=19200000` Hz.
+- **10+10 min trace comparison (`/home/user/lemonadep_display_trace.py`, `3×10 s` `kmsg` `hw_log_mask=0x08` + `drm.debug=0x02` windows/phase, `touch-mode=drag`, `crc-sec=3`):**
+
+  | Run / phase | `dur` | `vsync` (`Hz`) | `te_mean` (ms) | `missed_te` (rate) | `underrun` | `fdc` | `err24` | `j_err` | `flicker` | `n` | `min` | `p50` | `p99` | `max` | `mean` | `>16.67 ms` |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | `120 Hz` `idle` (Cand2 `189df029f`, `/home/user/trace-cand2-mdp460.json`) | `603.98 s` | `53790` (`89.059`) | `11.229`\* | `18688` (`@120`) | `0` | `0` | `0` | `0` | `0` | `6` | `9.377` | `10.165` | `14.520` | `14.520` | `11.354` | `0` (`0.0%`) |
+  | `60 Hz` `idle` (`4de0e1414`, `/home/user/trace-60hz-4de0e1414.json`) | `603.52 s` | `13769` (`22.815`) | `43.831`\* | `22442` (`@60`)\*\* | `0` | `0` | `0` | `0` | `0` | `14` | `14.220` | `16.644` | `26.526` | `26.535` | `19.586` | `5` (`35.71%`) |
+  | `120 Hz` `touch` (Cand2 `189df029f`) | `603.66 s` | `72410` (`119.951`) | `8.337` | `30` (`@120`)\*\*\* | `0` | `0` | `0` | `0` | `0` | `1871` | `6.276` | `10.310` | `14.517` | `14.719` | `10.312` | `0` (`0.0%`) |
+  | `60 Hz` `touch` (`4de0e1414`) | `603.85 s` | `36225` (`59.991`) | `16.669` | `6` (`@60`)\*\* | `0` | `0` | `0` | `0` | `0` | `1855` | `13.521` | `16.412` | `16.725` | `28.368` | `16.388` | `54` (`2.91%`) |
+
+  - \*`idle` `vsync_hz` is `IDLE_PC`-gated (`1s` range `0.0..125.89 Hz` at `120 Hz`, `0.0..63.98 Hz` at `60 Hz`).
+  - \*\*Computed from `elapsed_sec` and `vsync_delta` at `60.0 Hz`: `round(603.52*60)-13769=22442` (`idle`), `round(603.85*60)-36225=6` (`touch`). `lemonadep_display_trace.py` hardcodes `120.0` (`missed_te_est=58653`/`36236`).
+  - \*\*\*Cand2 JSON `missed_te_est=30` uses unrounded `wall_elapsed` (`round(603.66*120)-72410=29` from rounded `elapsed_sec`).
+  - `60 Hz` per-window `touch` (`3×10 s`): `@1.02 s` `ctl=604`/`done=604`/`err24=0`/`n=603` (`min=14.220`/`p50=16.391`/`p99=16.766`/`max=28.368`, `>16.67=21`); `@295.31 s` `ctl=628`/`done=628`/`err24=0`/`n=626` (`min=13.521`/`p50=16.456`/`p99=16.724`/`max=16.824`, `>16.67=29`); `@588.51 s` `ctl=628`/`done=628`/`err24=0`/`n=626` (`min=14.508`/`p50=16.352`/`p99=16.653`/`max=16.763`, `>16.67=4`).
+  - `isr_hist`: `0xaa20af00` on every frame (`14/14` `idle`, `1860/1860` `touch`); `core_irq` `0,26` (underrun) `= 0`, `0,8`/`1,9` `= 36197` (`touch`), `12,2` `= 36226` (`touch`), `irq_deltas` (`touch`) `msm=108616`/`dp_display_isr=0`/`dsi_isr=36203`, `vp_stats=37041`, `bl_chg=0`, `dpms_chg=0`, `modeset=0`, `crc_encoder` `n=1`/`unique=1` in both phases.
+  - Boot-wide kernel log check: `0` display/kernel errors (`ramoops` header lines only); user `Modesetting` lines matched only boot `120 Hz`, `60 Hz` switch, two `wlr-randr --on` calls at `60 Hz`, and `120 Hz` restore.
+- **Separate `10 s` `60 Hz` per-edge TE-interval & TE-phase decomposition (`drm.debug=0x22` + `hw_log_mask=0x08`, `drag`, `off_us=10925`):**
+  - `te_edges=601`, **`600/600` consecutive TE intervals in `[16.65, 16.69)` ms** (`min=16.664`/`p50=16.671`/`p99=16.678`/`max=16.679`/`mean=16.671 ms`), `isr_hist=0xaa20af00` (`601/601`).
+  - Decomposed `n=600` frames: `ctl_to_done` `15.260`/`16.380`/`16.693`/`16.738` ms (`>16.67=10`), `wait_to_te` `2.555`/`3.666`/`3.868`/`3.875` ms (`mean=3.627`), **`te_start_to_done` `12.670`/`12.696`/`12.911`/`12.984` ms (`mean=12.736`), `xfers_over_16p67=0`**.
+  - Top `5` `ctl_to_done > 16.67 ms` frames were `(16.738, wait=3.844, xfer=12.894)`, `(16.737, 3.797, 12.940)`, `(16.714, 3.816, 12.898)`, `(16.713, 3.836, 12.877)`, `(16.700, 3.868, 12.832)` — confirming every `>16.67 ms` `ctl_to_done` is `wait_to_next_te + ~12.7 ms` transfer (not a 2-TE overrun). Worst-case transfer finishes `3.687 ms` (`22.1%` of `16.671 ms`) before the next TE edge (median margin `3.975 ms`).
+- **Restored state & verdict:**
+  - Restored `DSI-1` `1080x2412@120` (`fhd_sdc_120`, clocks back at `841.225`/`140.204`/`105.153`/`460.000 MHz`), `drm.debug=0`, `hw_log_mask=0x00000001`, `idle-delay=300`, `bl=160/160/0`, `dpms=On`, `panel_state` `prepared=1 enabled=1 hbm=0 saved_bl=160 rddpm=0x9f(1) rdctrld=0x28(1) rddisbv=0x00a0(160,2)`, `tainted=0`, `0` failed units, `VERIFY OK: slot=_b`.
+  - **`#175` remains open:** `4de0e1414` works cleanly as a `60 Hz` (`fhd_sdc_60`) mode and DCS timing switch with zero software-observable errors across `10+10 min`, **but does not identify or prove a fix for the owner-reported intermittent flicker** (`flicker_events=0` at both `120 Hz` and `60 Hz`; no camera and no eye on the panel). Next requires visual/camera A/B on `gnome-system-monitor`: `60 Hz` vs `120 Hz`, `0xbd+0x10=0x00`, `MIPI_DSI_CLOCK_NON_CONTINUOUS` off, `bl=1024` vs `160`, D-PHY `TIMING_CTRL_8` override.
+
