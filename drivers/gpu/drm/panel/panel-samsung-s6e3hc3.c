@@ -19,10 +19,11 @@
 
 #include <drm/display/drm_dsc.h>
 #include <drm/display/drm_dsc_helper.h>
+#include <drm/drm_connector.h>
+#include <drm/drm_crtc.h>
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
-#include <drm/drm_probe_helper.h>
 
 #include <video/mipi_display.h>
 
@@ -33,11 +34,13 @@
 struct s6e3hc3_desc {
 	u8 dsc_version_minor;
 	bool amb670yf01_ltpo_init;
-	const struct drm_display_mode *mode;
+	const struct drm_display_mode *modes;
+	unsigned int num_modes;
 };
 
 struct s6e3hc3 {
 	struct drm_panel panel;
+	struct drm_connector *connector;
 	struct mipi_dsi_device *dsi;
 	const struct s6e3hc3_desc *desc;
 	struct drm_dsc_config dsc;
@@ -73,10 +76,40 @@ static void s6e3hc3_reset(struct s6e3hc3 *ctx)
 	usleep_range(10000, 11000);
 }
 
+static const struct drm_display_mode *
+s6e3hc3_get_current_mode(struct s6e3hc3 *ctx)
+{
+	const struct drm_connector *connector = ctx->connector;
+	const struct drm_crtc_state *crtc_state;
+	unsigned int i;
+
+	/* Fall back to the preferred (first) mode before a CRTC is attached */
+	if (!connector || !connector->state || !connector->state->crtc ||
+	    !connector->state->crtc->state)
+		return &ctx->desc->modes[0];
+
+	crtc_state = connector->state->crtc->state;
+
+	for (i = 0; i < ctx->desc->num_modes; i++) {
+		if (drm_mode_match(&crtc_state->mode, &ctx->desc->modes[i],
+				   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))
+			return &ctx->desc->modes[i];
+	}
+
+	return &ctx->desc->modes[0];
+}
+
 static int s6e3hc3_on(struct s6e3hc3 *ctx)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
+	const struct drm_display_mode *mode = s6e3hc3_get_current_mode(ctx);
+	unsigned int refresh = drm_mode_vrefresh(mode);
+	bool is_60hz = ctx->desc->amb670yf01_ltpo_init && refresh == 60;
+	/* OnePlusOSS AMB670YF01 fhd_sdc_60 vs fhd_sdc_120 DCS parameters */
+	u8 te_sel = is_60hz ? 0x05 : 0x02;
+	u8 freq_sel = is_60hz ? 0x01 : 0x00;
+	u8 hop_sel = is_60hz ? 0x00 : 0x10;
 	u8 dsc_ver = (1 << 4) | (ctx->desc->dsc_version_minor & 0xf);
 
 	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
@@ -103,7 +136,7 @@ static int s6e3hc3_on(struct s6e3hc3 *ctx)
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00, 0x22, 0xb9);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb9, 0xa1, 0xb1);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00, 0x3a, 0xb9);
-	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb9, 0x02);
+	mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0xb9, te_sel);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00, 0x26, 0xb9);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb9, 0x00, 0x00);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf7, 0x0f);
@@ -113,7 +146,7 @@ static int s6e3hc3_on(struct s6e3hc3 *ctx)
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00, 0x24, 0xb9);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb9, 0x21);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00, 0x38, 0xb9);
-	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb9, 0x02);
+	mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0xb9, te_sel);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00, 0x2a, 0xb9);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb9, 0x00, 0x00);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf7, 0x0f);
@@ -125,9 +158,9 @@ static int s6e3hc3_on(struct s6e3hc3 *ctx)
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf2, 0x1b, 0x50);
 	if (ctx->desc->amb670yf01_ltpo_init) {
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x21, 0x02);
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x60, 0x00);
+		mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0x60, freq_sel);
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00, 0x10, 0xbd);
-		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x10);
+		mipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0xbd, hop_sel);
 	} else {
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00, 0x08, 0xcb);
 		mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcb, 0x24);
@@ -215,6 +248,11 @@ static int s6e3hc3_on(struct s6e3hc3 *ctx)
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb0, 0x00, 0x54, 0x1f);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x1f, 0x00);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf0, 0xa5, 0xa5);
+
+	if (!dsi_ctx.accum_err && ctx->desc->amb670yf01_ltpo_init)
+		dev_info(&dsi->dev, "panel mode %ux%u@%u Hz (%s)\n",
+			 mode->hdisplay, mode->vdisplay, refresh,
+			 is_60hz ? "fhd_sdc_60" : "fhd_sdc_120");
 
 	return dsi_ctx.accum_err;
 }
@@ -367,55 +405,97 @@ static int s6e3hc3_disable(struct drm_panel *panel)
 	return dsi_ctx.accum_err;
 }
 
-static const struct drm_display_mode s6e3hc3_amb670yf01_mode = {
-	.clock = 349638,
-	.hdisplay = 1080,
-	.hsync_start = 1080 + 64,
-	.hsync_end = 1080 + 64 + 8,
-	.htotal = 1080 + 64 + 8 + 50,
-	.vdisplay = 2412,
-	.vsync_start = 2412 + 2,
-	.vsync_end = 2412 + 2 + 2,
-	.vtotal = 2412 + 2 + 2 + 8,
-	.width_mm = 70,
-	.height_mm = 156,
-	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+static const struct drm_display_mode s6e3hc3_amb670yf01_modes[] = {
+	{
+		.clock = 349638,
+		.hdisplay = 1080,
+		.hsync_start = 1080 + 64,
+		.hsync_end = 1080 + 64 + 8,
+		.htotal = 1080 + 64 + 8 + 50,
+		.vdisplay = 2412,
+		.vsync_start = 2412 + 2,
+		.vsync_end = 2412 + 2 + 2,
+		.vtotal = 2412 + 2 + 2 + 8,
+		.width_mm = 70,
+		.height_mm = 156,
+		.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+	},
+	{
+		.clock = 174528,
+		.hdisplay = 1080,
+		.hsync_start = 1080 + 64,
+		.hsync_end = 1080 + 64 + 8,
+		.htotal = 1080 + 64 + 8 + 48,
+		.vdisplay = 2412,
+		.vsync_start = 2412 + 2,
+		.vsync_end = 2412 + 2 + 2,
+		.vtotal = 2412 + 2 + 2 + 8,
+		.width_mm = 70,
+		.height_mm = 156,
+		.type = DRM_MODE_TYPE_DRIVER,
+	},
 };
 
-static const struct drm_display_mode s6e3hc3_amb670yf07_mode = {
-	.clock = 349638,
-	.hdisplay = 1080,
-	.hsync_start = 1080 + 64,
-	.hsync_end = 1080 + 64 + 8,
-	.htotal = 1080 + 64 + 8 + 50,
-	.vdisplay = 2412,
-	.vsync_start = 2412 + 2,
-	.vsync_end = 2412 + 2 + 2,
-	.vtotal = 2412 + 2 + 2 + 8,
-	.width_mm = 70,
-	.height_mm = 155,
-	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+static const struct drm_display_mode s6e3hc3_amb670yf07_modes[] = {
+	{
+		.clock = 349638,
+		.hdisplay = 1080,
+		.hsync_start = 1080 + 64,
+		.hsync_end = 1080 + 64 + 8,
+		.htotal = 1080 + 64 + 8 + 50,
+		.vdisplay = 2412,
+		.vsync_start = 2412 + 2,
+		.vsync_end = 2412 + 2 + 2,
+		.vtotal = 2412 + 2 + 2 + 8,
+		.width_mm = 70,
+		.height_mm = 155,
+		.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+	},
 };
 
 static const struct s6e3hc3_desc s6e3hc3_amb670yf01_desc = {
 	.dsc_version_minor = 1,
 	.amb670yf01_ltpo_init = true,
-	.mode = &s6e3hc3_amb670yf01_mode,
+	.modes = s6e3hc3_amb670yf01_modes,
+	.num_modes = ARRAY_SIZE(s6e3hc3_amb670yf01_modes),
 };
 
 static const struct s6e3hc3_desc s6e3hc3_amb670yf07_desc = {
 	.dsc_version_minor = 2,
 	.amb670yf01_ltpo_init = false,
-	.mode = &s6e3hc3_amb670yf07_mode,
+	.modes = s6e3hc3_amb670yf07_modes,
+	.num_modes = ARRAY_SIZE(s6e3hc3_amb670yf07_modes),
 };
 
 static int s6e3hc3_get_modes(struct drm_panel *panel,
 			     struct drm_connector *connector)
 {
 	struct s6e3hc3 *ctx = to_s6e3hc3(panel);
+	unsigned int i;
+	int count = 0;
 
-	return drm_connector_helper_get_modes_fixed(connector,
-						    ctx->desc->mode);
+	for (i = 0; i < ctx->desc->num_modes; i++) {
+		struct drm_display_mode *mode;
+
+		mode = drm_mode_duplicate(connector->dev,
+					  &ctx->desc->modes[i]);
+		if (!mode)
+			return count ? count : -ENOMEM;
+
+		if (mode->name[0] == '\0')
+			drm_mode_set_name(mode);
+
+		drm_mode_probed_add(connector, mode);
+		count++;
+	}
+
+	if (ctx->desc->modes[0].width_mm)
+		connector->display_info.width_mm = ctx->desc->modes[0].width_mm;
+	if (ctx->desc->modes[0].height_mm)
+		connector->display_info.height_mm = ctx->desc->modes[0].height_mm;
+	ctx->connector = connector;
+
+	return count;
 }
 
 static const struct drm_panel_funcs s6e3hc3_panel_funcs = {
