@@ -2079,3 +2079,38 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   - Flashed via `sudo -n /usr/local/sbin/lemonadep-kernel-update --boot ... --modules ... --sha256sums ... --slot b` (no `--vendor-boot`, no `--reboot`), `--dry-run` OK, `--verify` OK (`/dev/sde43` `f17f47bb552c71bd9024388d23ba4950f9f4b31f7bed309cd9322cfc796488ac`, `/dev/sde55` untouched `70a5726426a62fe9b9b1469217f94327ce95c623e15db06a169ca3e153f7075c`, `SLOT _a` untouched). Not rebooted inside on-device `agy` session.
 - **Verdict & limit:** `MIPI_DSI_CLOCK_NON_CONTINUOUS` off (`cb38a39b9`) is a **confirmed regression** and is reverted in `40a6b520e` (post-reboot verification of `7.3.8-g40a6b520e1f1` pending). **Limit:** no camera / no eye on the panel. After this candidate, only `has_idle_pc=false` and `keel` damage tracking remain, so the remaining step requires a camera or owner photo. `#175` remains **open**.
 
+### Follow-up: Post-Reboot Verification of Revert `40a6b520e` (`7.3.8-g40a6b520e1f1`, `#175`, `2026-12-30`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, running kernel `7.3.8-g40a6b520e1f1` (`#22 SMP PREEMPT Wed Dec 30 09:45:54 CET 2026`, commit `40a6b520e1f1d51f2de2a330b86da99588ae3750`, boot `1c887abb-cc9b-402e-b856-177ed0192f97`, `08:49:48`–`09:00:38 UTC` / `641.44 s`+ uptime). No build, flash, or reboot performed; no suspend/freeze (`sleep`/`suspend`/`hibernate`/`hybrid-sleep.target` confirmed masked); no `gpio`/`pinctrl`/`regulator` debugfs reads.
+- **Checklist 1 — Kernel, slot, taint, units:**
+  - `uname -r`: `7.3.8-g40a6b520e1f1`; `/proc/sys/kernel/tainted`: `0`; `systemctl is-system-running`: `running`; `systemctl --failed`: `0 loaded units listed`.
+  - `lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b` (`/dev/sde43` `10350592` B `sha256=f17f47bb552c71bd9024388d23ba4950f9f4b31f7bed309cd9322cfc796488ac`; `/dev/sde55` `201326592` B untouched `sha256=70a5726426a62fe9b9b1469217f94327ce95c623e15db06a169ca3e153f7075c`).
+  - `lemonadep-ufs-verify`: `boot_lun_enabled: 0x00000002`, `Current slot: _b`, `SLOT _a` untouched (`Active=0 Successful=1 Bootable=0`), `SLOT _b` (`Active=1 Successful=1 Bootable=1`), `/` on `/dev/sda21`.
+- **Checklist 2 — Display, backlight, settings, clocks, `core_perf`:**
+  - `DSI-1` (`wlr-randr`, sysfs): `1080x2412 px, 120.000000 Hz (preferred, current)` and `60.000000 Hz`, `70x156 mm`, `scale=2.0`, `connected`, `enabled`, `dpms=On` (restored after idle-blank wakes).
+  - Backlight & parameters: `brightness=160`, `actual_brightness=160`, `bl_power=0`, `max_brightness=4095`, `idle-delay=uint32 300`, `idle-dim=true`, `drm.debug=0`, `hw_log_mask=0x00000001`. UI versions: `deck` `0.59.0-1omnipha16`, `keel` `0.59.0-1omnipha11`, `rudder` `0.59.0-1omnipha11`.
+  - Clocks (`clk_summary`): `dsi0vco_clk=841225488`, `disp_cc_mdss_pclk0_clk=140204248`, `disp_cc_mdss_byte0_clk=105153186`, `disp_cc_mdss_byte0_intf_clk=52576593`, `disp_cc_mdss_mdp_clk=460000000`, `disp_cc_mdss_vsync_clk=19200000` Hz.
+  - `core_perf`: `core_clk_rate=455868000`, `max_core_clk_rate=460000000`, `fix_core_clk_rate=0`, `perf_mode=mode 0`, `enable_bw_release=0`.
+- **Checklist 3 — `>= 10 min` uptime (`641.44 s`+) incl. 2 natural idle-blank + wake cycles:**
+  - Idle-blank cycle 1: `dpms=On` (`307.66 s`) -> natural blank `dpms=Off`, `brightness=160`, `actual_brightness=0`, `bl_power=4`, `prepared=0 enabled=0 hbm=0 saved_bl=160` (`311.57 s`) -> `wlr-randr --output DSI-1 --on` (`09:55:14 CET`) -> `panel_state` ×2: `prepared=1 enabled=1 hbm=0 saved_bl=160 rddpm=0x9f(1) rdctrld=0x28(1) rddisbv=0x00a0(160,2)`.
+  - Idle-blank cycle 2: natural blank `dpms=Off`, `brightness=160`, `actual_brightness=0`, `bl_power=4`, `prepared=0 enabled=0 hbm=0 saved_bl=160` (`641.44 s`) -> `wlr-randr --output DSI-1 --on` (`10:00:38 CET`) -> `panel_state` ×2: `prepared=1 enabled=1 hbm=0 saved_bl=160 rddpm=0x9f(1) rdctrld=0x28(1) rddisbv=0x00a0(160,2)`.
+  - `encoder-0/status` (`641+ s`): `intf:1 wb:-1 vsync: 48115 underrun: 0 frame_done_cnt:0 mode: INTF_MODE_CMD`.
+  - `core_irq`: `IRQ=[0, 8]` `505`, `IRQ=[1, 9]` `505`, `IRQ=[12, 2]` `48118` (`dpu_encoder_phys_cmd_te_rd_ptr_irq`).
+  - `dmesg` `panel mode` lines (`boot 0`): 3 clean `panel mode 1080x2412@120 Hz (fhd_sdc_120)` entries (`09:49:51`, `09:55:14`, `10:00:38`). `keel` user journal: `0` atomic commit / `EBUSY` / error / timeout / underrun lines.
+
+  | Pattern (`journalctl -k`) | `boot -1` (`cb38a39b9`, full boot incl. shutdown) | `boot 0` (`40a6b520e`, `641.44 s`+ incl. 2 idle-blanks) |
+  |---|---|---|
+  | `cmd dma tx failed` | `12` | **`0`** |
+  | `Set max pkt size failed` | `8` | **`0`** |
+  | `kickoff timeout` | `8` | **`0`** |
+  | `frame done timeout` | `21` | **`0`** |
+  | `wait_for_idle` (`-110` / total) | `21` / `29` | **`0`** |
+  | `Read cmd Tx failed` | `1` | **`0`** |
+  | `underrun` | `0` | **`0`** |
+  | `dpu error` | `50` | **`0`** |
+
+- **Honest evaluation of `#175` (software-only candidates exhausted):**
+  - Completed without a camera: (1) `80d289648` command-mode vblank/TE fix (`0` `keel` `EBUSY` / underrun / TE loss), (2) app matrix (`no_app`, Chromium, `gnome-system-monitor`, `wl_shm`/`egl` — not Chromium-specific), (3) `IDLE_PC` source audit + live capture (no power collapse, clock gating, TE disconnect, BW release, or DSC reset), (4) OnePlusOSS `AMB670YF01` DTSI byte-for-byte comparison (`80/80` pre-`0x29` init match vs S12/U14), (5) Cand1 `41deb8307` DSC `pclk` `bpp` fix (`715.565 -> 841.225 MHz`), (6) Cand2 `189df029f` CMD-mode `>=120 Hz` MDP `460 MHz` floor (`7.581 -> 6.276 ms`), (7) continuous post-DSC `INTF_1` CRC + TE-phase decomposition (`71,937` CRC frames, `0` orphan CRC changes, `26,985/26,986` TE edges in `[8.33, 8.35)` ms, `4,664` frames `0` 2-TE overruns), (8) D-PHY v4 timing source audit (`TIMING_CTRL_8=0x05` compliant by HW `+1` bclk), (9) `4de0e1414` `60 Hz` `fhd_sdc_60` A/B (`10+10 min` clean), (10) `10 Hz` `160<->161` DCS `0x51`/`rddisbv` + `bl=1024` vs `160` A/B (`12,106` writes, `0` errors), (11) `MIPI_DSI_CLOCK_NON_CONTINUOUS` off (`cb38a39b9`) ruled out by regression, reverted in `40a6b520e`, and verified post-reboot here.
+  - Because `flicker_events=0` was also measured on the original baseline kernel (`044ccaf3a`) where the owner saw flicker, no remaining candidate (`has_idle_pc=false`, `keel` full-frame damage, `0xbd+0x10=0x00`, `qcom,ulps-enabled`, `TIMING_CTRL_8=0x08`, `60 Hz` vs `120 Hz`, `bl=1024` vs `160`) can be evaluated blindly without physical observation — keeping `#175` **open** (revert fixed the `cb38a39b9` regression, not the original intermittent flicker report).
+  - **Limit:** No camera / no eye on the panel; the next step requires an owner visual check or camera/video A/B.
+
