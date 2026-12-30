@@ -173,6 +173,7 @@ struct msm_dsi_host {
 	unsigned int lanes;
 	enum mipi_dsi_pixel_format format;
 	unsigned long mode_flags;
+	u32 phy_hs_rqst_min;
 
 	/* lane data parsed via DT */
 	int dlane_swap;
@@ -1739,6 +1740,9 @@ static int dsi_host_attach(struct mipi_dsi_host *host,
 	msm_host->lanes = dsi->lanes;
 	msm_host->format = dsi->format;
 	msm_host->mode_flags = dsi->mode_flags;
+	msm_host->phy_hs_rqst_min =
+		of_device_is_compatible(dsi->dev.of_node,
+					"samsung,s6e3hc3-amb670yf01") ? 0x08 : 0;
 	if (dsi->dsc) {
 		msm_host->dsc = dsi->dsc;
 		if (dsi->mode_flags & MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT)
@@ -1781,6 +1785,7 @@ static int dsi_host_detach(struct mipi_dsi_host *host,
 {
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
 
+	msm_host->phy_hs_rqst_min = 0;
 	dsi_dev_detach(msm_host->pdev);
 
 	DBG("id=%d", msm_host->id);
@@ -2447,6 +2452,7 @@ void msm_dsi_host_get_phy_clk_req(struct mipi_dsi_host *host,
 	else
 		clk_req->bitclk_rate = msm_host->byte_clk_rate * 8;
 	clk_req->escclk_rate = msm_host->esc_clk_rate;
+	clk_req->hs_rqst_min = msm_host->phy_hs_rqst_min;
 }
 
 void msm_dsi_host_enable_irq(struct mipi_dsi_host *host)

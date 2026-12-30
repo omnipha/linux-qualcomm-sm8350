@@ -977,10 +977,22 @@ static int dsi_7nm_phy_enable(struct msm_dsi_phy *phy,
 
 	DBG("");
 
-	if (phy->cphy_mode)
+	if (phy->cphy_mode) {
 		ret = msm_dsi_cphy_timing_calc_v4(timing, clk_req);
-	else
+	} else {
 		ret = msm_dsi_dphy_timing_calc_v4(timing, clk_req);
+		/*
+		 * OnePlusOSS AMB670YF01 overrides D-PHY v4 TIMING_CTRL_8
+		 * (hs_rqst) to 0x08 (+3 byteclk T_LPX margin) on SM8350.
+		 */
+		if (!ret && phy->cfg == &dsi_phy_5nm_8350_cfgs &&
+		    clk_req->hs_rqst_min &&
+		    timing->hs_rqst < clk_req->hs_rqst_min) {
+			timing->hs_rqst = clk_req->hs_rqst_min;
+			DBG("DSI%d TIMING_CTRL_8 hs_rqst floor -> 0x%x",
+			    phy->id, timing->hs_rqst);
+		}
+	}
 	if (ret) {
 		DRM_DEV_ERROR(&phy->pdev->dev,
 			      "%s: PHY timing calculation failed\n", __func__);
