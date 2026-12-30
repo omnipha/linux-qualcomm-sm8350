@@ -2036,3 +2036,46 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   - Restored `DSI-1` `1080x2412@120` (clocks `841.225`/`140.204`/`105.153`/`460.000 MHz`), `drm.debug=0`, `hw_log_mask=0x00000001`, `idle-delay=300`, `bl=160/160/0`, `dpms=On`, `panel_state` `prepared=1 enabled=1 hbm=0 saved_bl=160 rddpm=0x9f(1) rdctrld=0x28(1) rddisbv=0x00a0(160,2)`, `tainted=0`, `0` failed units, `VERIFY OK: slot=_b`.
   - **`#175` remains open:** `10 Hz` `160 <-> 161` DCS `0x51` brightness writes cause zero software-observable errors, underruns, `err24`, TE drops, or 2-TE overruns (`rddisbv` `0` mismatches across pre/post checks; `flicker_excl_bl_chg=0`), and no kernel regression was found. Exact side effects noted (`udev` `change` events force `10.09` commits/s during `idle`, blocking `IDLE_PC`; `BLOCK_DMA_WITHIN_FRAME` defers `0x51` writes up to `10.34–12.49 ms` under `touch` and `105.17 ms` during wake `ctx->lock`). No cause of the owner-reported intermittent flicker is proven; **limit:** no camera and no eye on the panel.
 
+### Follow-up: `MIPI_DSI_CLOCK_NON_CONTINUOUS` Off Post-Reboot Verification & Revert (`cb38a39b9` -> `40a6b520e`, `#175`, `2026-12-30`)
+
+- **Measured on:** `LE2123`, `lemonadep`, `mb016`, running kernel `7.3.8-gcb38a39b925b` (commit `cb38a39b925bf800c2f65a61fc8197fb2cd294d1`, boot `e849846c-4cb4-4e8b-a406-cf42533c4994`, `2026-12-30`, `08:39`–`08:46 UTC`). No suspend/freeze; no `gpio`/`pinctrl`/`regulator` debugfs reads.
+- **Post-reboot state & health (checklist items 1–2):**
+  - `uname -r`: `7.3.8-gcb38a39b925b`; `/proc/sys/kernel/tainted`: `0`; `systemctl --failed`: `0 loaded units listed`.
+  - `lemonadep-kernel-update --verify`: `VERIFY OK: slot=_b` (`/dev/sde43` `10350592` B `sha256=d0b028e46ebfca950c4f82b5e2ade83ec1b4c03a27cdc4ae5a7a4336ef9e8ca9`; `/dev/sde55` `201326592` B untouched `sha256=70a5726426a62fe9b9b1469217f94327ce95c623e15db06a169ca3e153f7075c`).
+  - `lemonadep-ufs-verify`: `boot_lun_enabled: 0x00000002`, `Current slot: _b`, `SLOT _a` untouched (`Active=0 Successful=1 Bootable=0`), `SLOT _b` (`Active=1 Successful=1 Bootable=1`).
+  - `DSI-1`: `1080x2412 px, 120.000000 Hz (preferred, current)` + `60.000000 Hz`, `dpms=On`, `enabled`, `connected`, `bl=160/160/0`, `idle-delay=300`, `drm.debug=0`, `hw_log_mask=0x00000001`.
+  - Clocks (`clk_summary`): `dsi0vco_clk=841225488`, `disp_cc_mdss_pclk0_clk=140204248`, `disp_cc_mdss_byte0_clk=105153186`, `disp_cc_mdss_byte0_intf_clk=52576593`, `disp_cc_mdss_mdp_clk=460000000`, `disp_cc_mdss_vsync_clk=19200000` Hz (unchanged vs `4de0e1414` `120 Hz`).
+- **Confirmed regression (`panel_state` DCS TX timeouts & permanent command-mode MDP wedge):**
+  - Pre-`232.276 s` (boot through first `panel_state` read): `IRQ=[0, 8]` `234`, `IRQ=[1, 9]` `234`, `IRQ=[12, 2]` `8695`, `frame_done_cnt=0`, `underrun=0`, `0` DPU/DSI errors.
+  - First `panel_state` read (`~232.3 s` uptime): `prepared=1 enabled=1 hbm=0 saved_bl=160 rddpm=0x00(-110) rdctrld=0x00(-22) rddisbv=0x0000(0,-22)`; kernel logged `dsi_cmds2buf_tx: cmd dma tx failed, type=0x6, data0=0xa, len=4, ret=-110` (`msm_dsi_host_cmd_rx: Read cmd Tx failed, -110`), then `type=0x37, data0=0x1` and `data0=0x2` returning `-110` (mapped to `-EINVAL` `-22` by `msm_dsi_host_cmd_rx()` at `dsi_host.c:2295-2300`).
+  - Second (`247.552 s`) & third (`251.312 s`) `panel_state` reads: `rddpm=0x00(-22) rdctrld=0x00(-22) rddisbv=0x0000(0,-22)` (all three failed `type=0x37` `Set max pkt size` with `ret=-110`).
+  - Idle-blank TX failures (`309.872 s` & `310.076 s`): `dsi_cmds2buf_tx: cmd dma tx failed, type=0x39, data0=0x51, len=8, ret=-110` (brightness write) and `type=0x5, data0=0x28, len=4, ret=-110` (`DCS DISPLAY OFF`).
+  - Permanent command-mode MDP wedge from `251.832 s` onward: `enc35 frame done timeout` (`15`), `failed wait_for_idle: id:35 ret:-110 pp:0` (`15`), `kickoff timeout` (`2`, first `id:35 pp:0 kickoff timeout 0 cnt 1 koff_cnt 1` at `252.760 s`); `IRQ=[0, 8]` (`pp_tx_done`) frozen at `234`, `IRQ=[1, 9]` (`ctl_start`) `249` (`249 - 234 = 15`), `IRQ=[12, 2]` (`vsync`/TE) frozen at `8753`, `frame_done_cnt=15`, `underrun=0`. Total `boot 0` counts: `cmd_dma_tx_fail=11` (`1` `Read cmd Tx` + `8` `Set max pkt size` + `2` `0x51`/`0x28`), `frame_done_timeout=15`, `wait_for_idle_err=15`, `kickoff_timeout=2`.
+  - Contrast `boot -1` (`7.3.8-g4de0e1414e55`, `MIPI_DSI_CLOCK_NON_CONTINUOUS` ON): **`0`** matching errors (`panel_state` `rddpm=0x9f(1) rdctrld=0x28(1) rddisbv=0x00a0(160,2)`).
+  - Code-path match (mechanism consistent with observation): dropping `MIPI_DSI_CLOCK_NON_CONTINUOUS` causes `dsi_host.c:938-946` to clear `DSI_LANE_CTRL_HS_REQ_SEL_PHY`, set `DSI_LANE_CTRL_CLKLN_HS_FORCE_REQUEST`, and call `dsi_7nm_set_continuous_clock(phy, true)` (`BIT(5)|BIT(6)` in `REG_DSI_7nm_PHY_CMN_LANE_CTRL1`). Matches OnePlusOSS R11/S12/U14 keeping `force-clock-lane-hs` absent.
+- **Idle power (`20 × 1 s`, `DSI-1` `dpms=On`, `1080x2412@120 Hz`, `bl=160`, `DCP` USB-attached, `100%` Charging) & `10 s` TE probe:**
+
+  | Metric | Baseline `4de0e1414` (`NON_CONT` ON) | `cb38a39b9` (`NON_CONT` OFF) |
+  |---|---|---|
+  | `panel_state` | `rddpm=0x9f(1) rdctrld=0x28(1) rddisbv=0x00a0(160,2)` | `rddpm=0x00(-110/-22) rdctrld=0x00(-22) rddisbv=0x0000(0,-22)` |
+  | `cmd_dma_tx_fail` / `fdc` / `wait_for_idle` | `0` / `0` / `0` | `11` / `15` / `15` (`kickoff_timeout=2`, `underrun=0`) |
+  | `vsync` / `pp_tx_done` | `119.951 Hz` (`touch`, Cand2 ref) | frozen (`8753` / `234`) after `251.832 s` |
+  | `10+10 min` trace | clean (`Cand2` `189df029f` ref) | **aborted** (pipeline wedged) |
+  | `10 s` TE probe (`drm.debug=0x22`, `hw_log_mask=0x08`) | `1200/1200` in `[8.334, 8.342]` ms (`err24=0`) | `ctl=3`, `te_hits=0`, `isr={}`, `fdc` `5->8` (`err24` n/a) |
+  | `qcom-battmgr-usb` `V` (min/mean/max) | `5.011 / 5.074 / 5.091 V` | `4.965 / 5.086 / 5.113 V` |
+  | `qcom-battmgr-usb` `I` (min/mean/max) | `450.0 / 493.4 / 728.0 mA` | `303.0 / 434.9 / 997.0 mA` |
+  | `qcom-battmgr-usb` `P` (min/mean/max) | `2.286 / 2.503 / 3.648 W` | `1.549 / 2.206 / 4.950 W` |
+  | `bq28z610-0` `V` / `I` / `temp` | `8.713 V` mean / `1.0/1.8/2.0 mA` / `28.8 °C` | `8.711/8.712/8.713 V` / `4.0/4.850/5.0 mA` / `29.6/29.695/29.7 °C` |
+
+  - Idle-power caveat: USB `DCP` attached with active userspace, and the end-of-loop `panel_state` read at `~251.3 s` coincided with the first `enc35 frame done timeout` (`251.832 s`).
+  - `10 s` diagnostic probe (`274..284 s`, `drm.debug=0x22` + `hw_log_mask=0x08`, restored to `0` / `0x00000001`): `ctl=3` (`239->242`), `pp_tx_done=0` (`234->234`), `frame_done_cnt` `5->8`, `te_hits=0`, `isr={}` (`0` `CMD_MDP_DONE` IRQs); every commit hit `failed wait_for_idle: id:35 ret:-110 pp:0` + `enc35 frame done timeout`. `lemonadep_display_trace.py`'s `0.15 s` `/dev/kmsg` drain bug remains noted for future runs.
+- **Revert, rebuild & slot `_b` flash (pending reboot):**
+  - Reverted `cb38a39b9` in commit `40a6b520e` (`Revert "drm/panel: s6e3hc3: drop MIPI_DSI_CLOCK_NON_CONTINUOUS (#175)"`, `checkpatch.pl --strict`: `0 errors, 0 warnings, 0 checks`).
+  - Built `7.3.8-g40a6b520e1f1` (`out/dist-175-revert`, `initramfs.cpio.lz4` reused `2b4fdf6ae939d4382f28ca94e7a98064b8ed14d1352ee6405a1b8084c1992d81`, cmdline gate v3 OK; `vendor_boot.img` `e8f31b1d...` generated without `--stock-vendor-boot` was **not** flashed):
+    - `Image`: `6cd7777181ce0330b198870be28bb635870c9f821220c2b381b228cb69dd9d1f`
+    - `Image.gz`: `110a224ddf80b7c3563b129a70ab1aa28e029f5194599cabf58ba24e57128c7a`
+    - `boot.img` (`10350592` B): `f17f47bb552c71bd9024388d23ba4950f9f4b31f7bed309cd9322cfc796488ac`
+    - `modules.tar.gz` (`4.2M`, `578` entries, `0` bad prefixes, `19M` extracted, `755 root:root`): `ee9c376c6b68e4bbaefbbfe113b6e8bb11f40e0c0b5610132fff8c34cefe9062`
+  - Flashed via `sudo -n /usr/local/sbin/lemonadep-kernel-update --boot ... --modules ... --sha256sums ... --slot b` (no `--vendor-boot`, no `--reboot`), `--dry-run` OK, `--verify` OK (`/dev/sde43` `f17f47bb552c71bd9024388d23ba4950f9f4b31f7bed309cd9322cfc796488ac`, `/dev/sde55` untouched `70a5726426a62fe9b9b1469217f94327ce95c623e15db06a169ca3e153f7075c`, `SLOT _a` untouched). Not rebooted inside on-device `agy` session.
+- **Verdict & limit:** `MIPI_DSI_CLOCK_NON_CONTINUOUS` off (`cb38a39b9`) is a **confirmed regression** and is reverted in `40a6b520e` (post-reboot verification of `7.3.8-g40a6b520e1f1` pending). **Limit:** no camera / no eye on the panel. After this candidate, only `has_idle_pc=false` and `keel` damage tracking remain, so the remaining step requires a camera or owner photo. `#175` remains **open**.
+
