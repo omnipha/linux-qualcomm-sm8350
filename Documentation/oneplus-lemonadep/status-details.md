@@ -1953,3 +1953,18 @@ Measured on `OnePlus 9 Pro 5G` (`LE2123`, `lemonadep`, `mb016`); oops occurred o
   4. **`60 Hz` is not currently a usable fallback** on `lemonadep`; exposing it requires adding `fhd_sdc_60` (`0xb9 0x05`, `0x60 0x01`, `0xbd+0x10=0x00`) and DCS timing-switch support in `panel-samsung-s6e3hc3.c`.
   5. **State intact:** `1080x2412 @ 120.000 Hz`, `drm.debug=0`, `hw_log_mask=0x00000001`, `idle-delay=300`, `bl=160/160/0`, `panel_state` `rddpm=0x9f(1) rdctrld=0x28(1) rddisbv=0x00a0(160,2)`, `tainted=0`, `0` failed units, `VERIFY OK: slot=_b`. `#175` remains **open**.
 
+### Follow-up: `qcom-battmgr-wls` Offline Zeroing Live Verification (`b81954b68`, `#160`, `2026-12-30`, measurement only)
+
+- **State:** `LE2123` (`lemonadep`, `mb016`), running kernel `7.3.8-g189df029fb64` (`189df029f`), boot `e1c9e0ee-e5b7-4d26-b499-da95c7ce6650`, `VERIFY OK: slot=_b` (`/dev/sde43` `10350592 B` sha256 `5a2a8401bde27ea148efb6a2af20e95d28e253df95b6cfd799851b549e5a047c`; `/dev/sde55` `201326592 B` sha256 `70a5726426a62fe9b9b1469217f94327ce95c623e15db06a169ca3e153f7075c`), `tainted=0`, `0` failed units.
+- **Pre-fix reference (`2026-12-21`, `80d289648b95`):** `qcom-battmgr-wls` `online=0` with `current_now=994000..1000000` uA tracking `qcom-battmgr-usb`.
+- **Live on `189df029f` (`07:20:15`–`07:20:17 UTC`):**
+
+| Supply | `online` | `voltage_now` (uV) | `current_now` (uA) x3 | `current_max` (uA) |
+|---|---|---|---|---|
+| `qcom-battmgr-wls` | `0` | `0` | `0` / `0` / `0` | `0` |
+| `qcom-battmgr-usb` | `1` | `5061000` | `394000` / `369000` / `444000` | `3000000` |
+| `bq28z610-0` | n/a | `8713000` (`Not charging`, `100%`) | `0` | n/a |
+
+- `hwmon36` (`qcom_battmgr_wls`): `curr1_input=0`, `in0_input=0`. `journalctl -k -b 0`: `0` lines matching `battmgr|wls`. Defect `current_now` leak fixed and live-verified.
+- **Open:** `supplied_to` of `qcom-battmgr-wls` and `qcom-battmgr-usb` is empty on the running kernel, so the `bq28z610-0` wiring part of `b81954b68` is not visible in sysfs; a Qi pad is still needed to measure wireless charge current. `#160` remains open.
+
