@@ -422,6 +422,18 @@ Measured on `M2011K2G` (`VMWARE006`, `boot_id` `bc7d1aca-2a04-47cd-83a9-76722dcc
     - `venus-rootfs.simg`: `ccc88b9f684605e2fe551177da44c7e6b40dfac89c10087542837b6be93c29b3`
     - `venus-debian-trixie-arm64.packages.txt`: `fc619c73f95e565ceb94bf0fb46de41f68a44022fdade1039e3dc0a9f2849ff7`
 
+## PR #104 boot: WLAN association and battery ack (`7.3.8-ga4092b5a759b`, `2026-12-14`)
+
+Measured on `M2011K2G` after flashing PR #104 commit `a4092b5a759b658d940297b63562bbb7d706c346` to slot `_b` and installing the matching module set (`407` modules, `depmod` complete). Boot ID `4521011f-a485-49b2-b8a3-9e3e872b5987`. `/run/boot-ok` was present and key-only SSH executed commands over USB.
+
+- `ath11k_pci` created `wlp1s0`. The saved NetworkManager profile had a stale fixed channel (`9`) while the lab AP was on channel `5` (`2432 MHz`), so the first activation reported `ssid-not-found`. Clearing the channel binding associated successfully.
+- DHCP assigned an address, DNS resolved, HTTPS returned `200`, and a second key-only SSH session over WLAN executed a command. The host key matched the key read over the pinned USB session. Gateway ICMP from the phone failed. `iperf3`, Bluetooth rescan, and WLAN survival across another reboot were not measured.
+- `qcom_battmgr` registered `qcom-battmgr-bat` (`Full`, `100`, `4420000`). `time_to_full_avg` still returns no data, and `invalid payload length` appeared `12` times. Unlike the previous kernel, SSH continued to execute commands.
+- Read-only GPT attribute flags for `boot_b` were `002F000000000000`. `qbootctl` is absent, so the successful boot was not marked successful ([#107](https://github.com/omnipha/linux-qualcomm-sm8350/issues/107)).
+- A 15-second idle test blanked `card1-DSI-1` (`dpms=Off`, backlight `0` / `bl_power=4`). Restoring `idle-delay=300` and calling `org.gnome.ScreenSaver.SetActive false` turned the panel back on. The rootfs recipe on `main` still writes `idle-delay=0` ([#108](https://github.com/omnipha/linux-qualcomm-sm8350/issues/108)).
+
+No WLAN name, address, MAC, or serial is recorded here.
+
 ## WCN6855 WLAN Association, `ETHTOOL_GPERMADDR`, `qcom_battmgr` Ack & Bluetooth Check (`M2011K2G`, `7.3.8-ga4092b5a759b`, `2026-12-15`, Issues `#68` / `#104`)
 
 Measured on `M2011K2G` (`VMWARE006`, `boot_id` `3e65f108-b30b-4123-a89c-9ca6b74357ed`, `/run/boot-ok` present) running `fix/venus-battmgr-ack-and-wifi-mac` (`a4092b5a7`, kernel `7.3.8-ga4092b5a759b`) over WLAN SSH:
