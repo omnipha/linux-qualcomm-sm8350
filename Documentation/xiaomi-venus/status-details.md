@@ -363,6 +363,18 @@ Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0
 - **PMK8350 VADC (`iio:device0`, `c440000.qcom,spmi:qcom,pmk8350@0:adc-ml@3100`):**
   - All `18` `in_*_input` channels read cleanly, including `pm8350_cam_flash_therm` (`27101`), `pm8350_hot_pocket_therm` (`-40960`), `pm8350_wide_rfc_therm` (`29099`), `pm8350b_rear_tof_therm` (`56638`), `pm8350b_usb_conn_therm` (`31543`), `pm8350b_wl_chg_therm` (`54678`), `pm8350b_vbat_sns` (`4422534` uV), `pm8350b_usb_in_v_div_16` (`5086496` uV), `pm8350_vph_pwr` (`4455621` uV), and `pm8350b_vph_pwr` (`4460682` uV).
 
+## GPS / GNSS (`QMI LOC` over `QRTR`) (`M2011K2G`, `7.3.8-g1b13d737dcde`, `2026-12-14`, Issue `#73`)
+
+Measured on unit `M2011K2G` (`VMWARE006`, `boot_id` `70f6da84-2487-45d1-a819-bf0c40c4dcd6`) running integrated `main` (`7.3.8-g1b13d737dcde`, commit `1b13d737d`, `2026-12-14`):
+
+- **QRTR & QMI LOC service (`svc=16`):**
+  - `qrtr-lookup` registered `16  2  0  0  95  Location service (~ PDS v2)` alongside `rmtfs` (`active`) and `tqftpserv` (`active`).
+  - Direct `qmicli -d qrtr://0 --loc-get-operation-mode` returned **`Successfully retrieved operation mode: standalone`** (`qmicli -p` via `qmi-proxy` timed out while `ModemManager` held proxy/clients; `--loc-get-engine-lock` returned `missing`).
+  - `mmcli -m 0` reported `Location capabilities: 3gpp-lac-ci, gps-raw, gps-nmea, cdma-bs, agps-msa, agps-msb`.
+- **Open gaps (NMEA frames & `gnss-share`):**
+  - `timeout 12 qmicli -d qrtr://0 --loc-follow-nmea --loc-follow-gnss-sv-info --loc-follow-position-report` received `0` NMEA/SV frames indoors; `mmcli -m 0 --location-enable-gps-nmea --location-enable-gps-raw` failed with `Couldn't start GPS engine: QMI protocol error (46): 'GeneralError'`.
+  - `gnss-share.service` exited `1` (`startServer(): group: unknown group geoclue` in default `/etc/gnss-share.conf` with `device_driver="stm"` and `/dev/gnss0` absent because Qualcomm `QMI_LOC` runs over `QRTR` rather than `/dev/gnss*`). Live NMEA/satellite telemetry and `gnss-share` `mm` driver integration remain pending.
+
 ## Integrated `main` Partial Subsystem Re-Checks (`M2011K2G`, `7.3.8-g1b13d737dcde`, `2026-12-14`, Issue `#100`)
 
 Measured on `M2011K2G` (`7.3.8-g1b13d737dcde`, `boot_id` `70f6da84-2487-45d1-a819-bf0c40c4dcd6`, `deck.service` `active`, `card1-DSI-1` `connected` `1440x3200`, `a600000.usb` `configured`, `/run/boot-ok` present, `devices_deferred` = `6046000.replicator` + `6b06000.replicator` only):
