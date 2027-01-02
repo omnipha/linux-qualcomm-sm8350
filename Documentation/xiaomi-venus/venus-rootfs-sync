@@ -82,6 +82,15 @@ if [ -n "${SRC}" ] && [ -d "${SRC}" ]; then
 			"${repo_root}/tools/venus_ssc_probe.c" -o "${ROOT}/usr/local/bin/venus-ssc-probe"
 		chmod 0755 "${ROOT}/usr/local/bin/venus-ssc-probe"
 	fi
+	if [ -x "${SRC}/venus-gnss-probe" ]; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		install -m 0755 "${SRC}/venus-gnss-probe" "${ROOT}/usr/local/bin/venus-gnss-probe"
+	elif [ -n "${repo_root}" ] && [ -f "${repo_root}/tools/venus_gnss_probe.c" ] && command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+		install -d -m 0755 "${ROOT}/usr/local/bin"
+		aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
+			"${repo_root}/tools/venus_gnss_probe.c" -o "${ROOT}/usr/local/bin/venus-gnss-probe"
+		chmod 0755 "${ROOT}/usr/local/bin/venus-gnss-probe"
+	fi
 	if [ -x "${SRC}/build-venus-sensors.sh" ] && command -v bash >/dev/null 2>&1; then
 		if [ ! -s "${ROOT}/var/lib/venus/sensors/sensors/sns_reg.conf" ] || \
 		   grep -q '^# VENUS_SENSOR_PLACEHOLDER' "${ROOT}/var/lib/venus/sensors/sensors/sns_reg.conf" 2>/dev/null; then
@@ -121,6 +130,7 @@ install -d -m 0755 \
 	"${ROOT}/etc/systemd/timesyncd.conf.d" \
 	"${ROOT}/etc/systemd/user.conf.d" \
 	"${ROOT}/var/lib/systemd/linger" \
+	"${ROOT}/var/cache/gnss-share" \
 	"${ROOT}/var/lib/venus/sensors/sensors/config" \
 	"${ROOT}/var/lib/venus/sensors/sensors/registry"
 
@@ -262,6 +272,26 @@ cat > "${ROOT}/etc/systemd/timesyncd.conf.d/99-venus.conf" <<'EOF'
 FallbackNTP=0.debian.pool.ntp.org 1.debian.pool.ntp.org 2.debian.pool.ntp.org 3.debian.pool.ntp.org
 EOF
 chmod 0644 "${ROOT}/etc/systemd/timesyncd.conf.d/99-venus.conf"
+
+# Ensure gnss-share has its geoclue socket group and uses ModemManager QMI_LOC instead of /dev/gnss0 (#73).
+if [ -f "${ROOT}/etc/group" ] && ! grep -q '^geoclue:' "${ROOT}/etc/group"; then
+	if [ -z "${ROOT}" ] && command -v groupadd >/dev/null 2>&1; then
+		groupadd -r geoclue
+	elif [ -n "${ROOT}" ] && [ -x "${ROOT}/usr/sbin/groupadd" ] && [ "$(id -u)" -eq 0 ] &&
+	     chroot "${ROOT}" /usr/sbin/groupadd -r geoclue 2>/dev/null; then
+		:
+	else
+		next_gid="$(awk -F: '($3+0)>=100 && ($3+0)<1000 {used[$3+0]=1} END{for(g=999;g>=100;g--) if(!used[g]){print g; exit}}' "${ROOT}/etc/group")"
+		printf 'geoclue:x:%s:\n' "${next_gid:-999}" >> "${ROOT}/etc/group"
+	fi
+fi
+cat > "${ROOT}/etc/gnss-share.conf" <<'EOF'
+socket="/var/run/gnss-share.sock"
+group="geoclue"
+device_driver="mm"
+agps_directory="/var/cache/gnss-share"
+EOF
+chmod 0644 "${ROOT}/etc/gnss-share.conf"
 
 cat > "${ROOT}/usr/local/sbin/venus-early-setup" <<'EOF'
 #!/bin/sh
@@ -440,6 +470,8 @@ if [ -d "${ROOT}/etc/systemd/system" ]; then
 		"${ROOT}/etc/systemd/system/sysinit.target.wants" \
 		"${ROOT}/etc/systemd/system/ssh.service.d" \
 		"${ROOT}/etc/systemd/system/rmtfs.service.d" \
+		"${ROOT}/etc/systemd/system/ModemManager.service.d" \
+		"${ROOT}/etc/systemd/system/gnss-share.service.d" \
 		"${ROOT}/etc/systemd/system/hexagonrpcd.service.d" \
 		"${ROOT}/etc/systemd/system/deck.service.d"
 
@@ -607,6 +639,25 @@ Requires=user-runtime-dir@1000.service
 After=user-runtime-dir@1000.service
 EOF
 	chmod 0644 "${ROOT}/etc/systemd/system/deck.service.d/10-venus-deps.conf"
+
+	cat > "${ROOT}/etc/systemd/system/ModemManager.service.d/10-venus-remoteproc.conf" <<'EOF'
+[Unit]
+After=venus-remoteproc.service
+Wants=venus-remoteproc.service
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/ModemManager.service.d/10-venus-remoteproc.conf"
+
+	cat > "${ROOT}/etc/systemd/system/gnss-share.service.d/10-venus-deps.conf" <<'EOF'
+[Unit]
+After=ModemManager.service venus-remoteproc.service
+Wants=ModemManager.service
+EOF
+	chmod 0644 "${ROOT}/etc/systemd/system/gnss-share.service.d/10-venus-deps.conf"
+
+	if [ -f "${ROOT}/usr/lib/systemd/system/gnss-share.service" ]; then
+		ln -sf /usr/lib/systemd/system/gnss-share.service \
+			"${ROOT}/etc/systemd/system/multi-user.target.wants/gnss-share.service"
+	fi
 
 	if [ -f "${ROOT}/usr/lib/systemd/system/systemd-timesyncd.service" ]; then
 		ln -sf /usr/lib/systemd/system/systemd-timesyncd.service \

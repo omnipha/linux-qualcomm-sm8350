@@ -147,9 +147,9 @@ jobs:
           ccache -z
           ccache -s
 
-      - name: Run venus hybrid-DTB unit tests (stock-dependent tests skip cleanly)
+      - name: Run venus hybrid-DTB and GNSS unit tests (stock-dependent tests skip cleanly)
         run: |
-          python3 -m unittest -v tools.test_venus_hybrid_dtb 2>&1 | tee "${RUNNER_TEMP}/unittest.log"
+          python3 -m unittest -v tools.test_venus_hybrid_dtb tools.test_venus_gnss 2>&1 | tee "${RUNNER_TEMP}/unittest.log"
 
       - name: Compile and validate venus DTB (W=1 CHECK_DTBS=y)
         run: |
